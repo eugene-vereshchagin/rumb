@@ -31,7 +31,8 @@ import kotlin.math.hypot
  * двойной щелчок — приблизить, правая кнопка — поворот (влево-вправо) и наклон (вверх-вниз).
  */
 @Composable
-fun MapView(map: MapController, modifier: Modifier = Modifier) {
+fun MapView(map: MapController, modifier: Modifier = Modifier, onTap: (Offset) -> Unit = {}) {
+    val tap by androidx.compose.runtime.rememberUpdatedState(onTap)
     val image by map.image.collectAsState()
     val scope = rememberCoroutineScope()
     var inertia: Job? = null
@@ -93,6 +94,7 @@ fun MapView(map: MapController, modifier: Modifier = Modifier) {
                                     } else {
                                         lastClickTime = now
                                         lastClickPos = ch.position
+                                        tap(ch.position)
                                     }
                                 }
                             }

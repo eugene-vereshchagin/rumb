@@ -3,5 +3,6 @@
 build/
 /third_party/osmand-core/
 /third_party/osmand-styles/
+/third_party/osmand-icons/
 *.iml
 .idea/

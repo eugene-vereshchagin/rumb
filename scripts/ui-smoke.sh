@@ -5,6 +5,11 @@
 # Настройки и данные теста — в <папка>/xdg, чтобы не трогать настоящие. Кэш — настоящий:
 # там кэш шейдеров видеокарты, без него каждый прогон — холодный старт на ~35 с.
 set -u
+# Только виртуальный экран: скрипт жмёт клавиши и мышь — на настоящем экране это ввод
+# в чужие окна (однажды так и вышло: нажатия ушли в экран блокировки).
+if ! pgrep -a Xvfb | grep -qE " ${DISPLAY:-none}( |$)"; then
+  echo "ОТКАЗ: DISPLAY=${DISPLAY:-} — не Xvfb. Запускать через xvfb-run (см. выше)."; exit 2
+fi
 OUT=$(realpath -m "${1:-build/ui-smoke}")
 mkdir -p "$OUT/xdg"
 cd "$(dirname "$0")/.."
@@ -40,9 +45,14 @@ sleep 3; shot 4-rotated
 click 36 36
 sleep 1.5; shot 5-drawer
 xdotool key Escape; sleep 1
+# «Мои места» (в свежем профиле — пусто, с кнопкой импорта) и диалог импорта
+click 36 36; sleep 1.5
+click 120 125; sleep 2; shot 5b-my-places
+click 230 300; sleep 1.5; shot 5c-import
+xdotool key Escape; sleep 1; xdotool key Escape; sleep 1
 # «Настройка карты» через меню: стиль Topo, ночь, обратно OsmAnd, маршруты
 click 36 36; sleep 1.5
-click 120 181; sleep 2; shot 6-configure-map
+click 120 237; sleep 2; shot 6-configure-map
 click 120 145; sleep 1.5; shot 6b-styles          # список стилей
 click 450 382; sleep 6; shot 6c-topo              # Topo
 click 120 210; sleep 1.5; click 450 390; sleep 1  # ночь
@@ -59,7 +69,7 @@ sleep 2; shot 8-debug
 xdotool key F3
 # панель «Карты» через меню
 click 36 36; sleep 1.5
-click 120 237; sleep 2; shot 9-maps
+click 120 293; sleep 2; shot 9-maps
 # вкладка «Скачать» (каталог OsmAnd)
 click 315 88; sleep 6; shot 10-catalog
 click 200 140; xdotool type --delay 80 "geor"; sleep 1.5; shot 11-search

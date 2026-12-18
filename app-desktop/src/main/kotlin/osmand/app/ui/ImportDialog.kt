@@ -1,0 +1,122 @@
+package osmand.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import osmand.app.i18n.LocalStrings
+import osmand.app.places.PlacesController
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * Импорт данных OsmAnd: папка бэкапа телефона или папка данных OsmAnd (с `favorites/` и
+ * `tracks/`). Выбор папки — системным диалогом KDE или GNOME, если он есть.
+ */
+@Composable
+fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
+    TrackPopup()
+    val t = LocalStrings.current
+    val state by places.import.collectAsState()
+    var path by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val running = state != null && state?.report == null && state?.error == null
+    val dir = File(path.trim())
+    val looksOk = dir.isDirectory && (File(dir, "favorites").isDirectory || File(dir, "tracks").isDirectory)
+
+    AlertDialog(
+        onDismissRequest = { if (!running) { places.dismissImport(); onClose() } },
+        modifier = Modifier.width(620.dp),
+        title = { Text(t("app_import_osmand")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val s = state
+                when {
+                    s?.report != null -> {
+                        val r = s.report
+                        Text(t("app_import_done"), style = MaterialTheme.typography.titleSmall)
+                        Text(t("app_import_points", r.pointsAdded, r.pointsSkipped, r.groupsAdded))
+                        Text(t("app_import_tracks", r.tracksAdded, r.tracksSkipped))
+                        if (r.errors.isNotEmpty()) {
+                            Text(t("app_import_errors", r.errors.size), color = MaterialTheme.colorScheme.error)
+                            r.errors.take(8).forEach { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        }
+                        Text(t("app_import_store", places.storePath), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    s?.error != null -> Text(t("app_error", s.error), color = MaterialTheme.colorScheme.error)
+                    running -> {
+                        Text(t("app_import_running"))
+                        LinearProgressIndicator({ if (s!!.total > 0) s.done / s.total.toFloat() else 0f }, Modifier.fillMaxWidth())
+                        Text(s!!.current, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    else -> {
+                        Text(t("app_import_hint"), style = MaterialTheme.typography.bodyMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(path, { path = it }, singleLine = true, label = { Text(t("app_path")) },
+                                modifier = Modifier.weight(1f),
+                                supportingText = {
+                                    if (path.isNotBlank()) Text(if (looksOk) t("app_import_folder_ok") else t("app_import_folder_bad"),
+                                        color = if (looksOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                                })
+                            OutlinedButton(onClick = {
+                                scope.launch { pickFolder(t("app_import_osmand"))?.let { path = it } }
+                            }, modifier = Modifier.padding(top = 8.dp)) { Text(t("app_browse")) }
+                        }
+                        Text(t("app_import_note"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val s = state
+            if (s?.report != null || s?.error != null) {
+                Button(onClick = { places.dismissImport(); onClose() }) { Text(t("shared_string_close")) }
+            } else if (!running) {
+                Button(onClick = { places.importFrom(dir) }, enabled = dir.isDirectory) { Text(t("shared_string_import")) }
+            }
+        },
+        dismissButton = {
+            if (state == null) TextButton(onClick = onClose) { Text(t("shared_string_cancel")) }
+        },
+    )
+}
+
+/** Системный выбор папки (kdialog, иначе zenity); null — отменено или нечем. */
+private suspend fun pickFolder(title: String): String? = withContext(Dispatchers.IO) {
+    val home = System.getProperty("user.home")
+    val cmds = listOf(
+        listOf("kdialog", "--title", title, "--getexistingdirectory", home),
+        listOf("zenity", "--file-selection", "--directory", "--title=$title"),
+    )
+    for (c in cmds) {
+        val p = runCatching { ProcessBuilder(c).redirectErrorStream(false).start() }.getOrNull() ?: continue
+        val out = p.inputStream.bufferedReader().readText().trim()
+        p.waitFor(10, TimeUnit.MINUTES)
+        return@withContext out.takeIf { p.exitValue() == 0 && it.isNotEmpty() }
+    }
+    null
+}

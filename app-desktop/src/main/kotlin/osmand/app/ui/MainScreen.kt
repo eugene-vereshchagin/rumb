@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
@@ -57,17 +58,22 @@ import kotlinx.coroutines.launch
 import osmand.app.AppSettings
 import osmand.app.MapController
 import osmand.app.MapsManager
+import osmand.app.places.PlacesController
 import osmand.app.i18n.tr
 import osmand.bridge.style.MapStyles
 import kotlin.math.abs
 
 /** Боковые панели; [titleKey] — строка OsmAnd. */
-enum class Panel(val titleKey: String) { MAPS("shared_string_maps"), CONFIGURE_MAP("configure_map"), SETTINGS("shared_string_settings") }
+enum class Panel(val titleKey: String) {
+    MY_PLACES("shared_string_my_places"), MAPS("shared_string_maps"), CONFIGURE_MAP("configure_map"), SETTINGS("shared_string_settings"),
+}
 
 /** Состояние экрана, которое нужно и окну (горячие клавиши). */
 class ScreenState {
     var panel by mutableStateOf<Panel?>(null)
     val drawer = DrawerState(DrawerValue.Closed)
+    val places = PlacesSelection()
+    var importOpen by mutableStateOf(false)
 }
 
 @Composable
@@ -79,6 +85,7 @@ fun MainScreen(
     startError: String?,
     styles: MapStyles?,
     night: Boolean,
+    places: PlacesController,
 ) {
     val s by settings.collectAsState()
     val camera by map.camera.collectAsState()
@@ -86,6 +93,11 @@ fun MainScreen(
     val metersPerPixel by map.metersPerPixel.collectAsState()
     val coreError by map.error.collectAsState()
     val installed by maps.installed.collectAsState()
+    val placesData by places.data.collectAsState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val uiScope = androidx.compose.runtime.rememberCoroutineScope()
+    if (screen.importOpen) ImportDialog(places, onClose = { screen.importOpen = false })
+    map.leftInsetPx = if (screen.panel != null) with(density) { PANEL_WIDTH.toPx() } else 0f
     val drawer = screen.drawer
     val scope = rememberCoroutineScope()
     var about by remember { mutableStateOf(false) }
@@ -113,10 +125,18 @@ fun MainScreen(
                 HorizontalDivider()
                 Spacer(Modifier.height(8.dp))
                 NavigationDrawerItem(
-                    label = { Text(tr("app_my_places_soon")) },
+                    label = { Text(tr("shared_string_my_places")) },
                     icon = { Icon(Icons.Filled.Place, null) },
+                    selected = screen.panel == Panel.MY_PLACES,
+                    onClick = { open(Panel.MY_PLACES) },
+                    badge = { if (placesData.points.isNotEmpty()) Text("${placesData.points.size}") },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text(tr("app_import_osmand")) },
+                    icon = { Icon(Icons.Filled.FileDownload, null) },
                     selected = false,
-                    onClick = {},
+                    onClick = { scope.launch { screen.drawer.close() }; screen.importOpen = true },
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
                 NavigationDrawerItem(
@@ -152,7 +172,18 @@ fun MainScreen(
         },
     ) {
         Box(Modifier.fillMaxSize()) {
-            MapView(map)
+            MapView(map, onTap = { pos ->
+                // Щелчок по своей точке — её карточка в «Моих местах»
+                val radius = 18.0 * density.density
+                map.locate(pos.x, pos.y) { ll, upp ->
+                    val p = ll?.let { places.pick(it.first, it.second, upp, radius) } ?: return@locate
+                    uiScope.launch {
+                        screen.places.trackId = null
+                        screen.places.pointId = p.id
+                        screen.panel = Panel.MY_PLACES
+                    }
+                }
+            })
 
             // Левый верхний угол: меню
             Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,7 +209,7 @@ fun MainScreen(
             }
 
             // Низ: линейка и отладка
-            ScaleBar(metersPerPixel, s.units, night, Modifier.align(Alignment.BottomStart).padding(start = 16.dp + (if (screen.panel != null) PANEL_WIDTH else 0.dp), bottom = 14.dp)
+            ScaleBar(metersPerPixel, s.units, night, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 14.dp)
                 .padding(start = if (screen.panel != null) PANEL_WIDTH else 0.dp))
             if (s.showDebug) {
                 DebugStats(stats, camera, Modifier.align(Alignment.BottomEnd).padding(12.dp))
@@ -234,6 +265,8 @@ fun MainScreen(
                 SidePanel(tr(p.titleKey), onClose = { screen.panel = null }) {
                     when (p) {
                         Panel.MAPS -> MapsPanel(maps)
+                        Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
+                            onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true })
                         Panel.CONFIGURE_MAP -> ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SETTINGS -> SettingsPanel(
                             settings = s,

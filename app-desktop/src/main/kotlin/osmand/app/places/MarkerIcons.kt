@@ -1,0 +1,153 @@
+package osmand.app.places
+
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.Data
+import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.Paint
+import org.jetbrains.skia.PaintMode
+import org.jetbrains.skia.Path
+import org.jetbrains.skia.PathBuilder
+import org.jetbrains.skia.PathDirection
+import org.jetbrains.skia.RRect
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.Surface
+import org.jetbrains.skia.svg.SVGDOM
+import osmand.bridge.MarkerIcon
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Значки точек как в OsmAnd: фон — форма ([background]: circle, square, octagon) цветом точки,
+ * поверх — белый символ OsmAnd (`mx_<icon>.svg` из third_party/osmand-icons).
+ */
+object MarkerIcons {
+    /** Цвет точки OsmAnd по умолчанию. */
+    const val DEFAULT_COLOR = 0xFFEECC22.toInt()
+
+    private val iconsDir: File? by lazy {
+        System.getProperty("osmand.iconsDir")?.let(::File)?.takeIf { it.isDirectory }
+    }
+    /** Пустой массив — значка нет (ConcurrentHashMap не хранит null). */
+    private val svgCache = ConcurrentHashMap<String, ByteArray>()
+    private val markerCache = ConcurrentHashMap<String, MarkerIcon>()
+    private val bitmapCache = ConcurrentHashMap<String, ImageBitmap>()
+
+    /** «#RRGGBB» или «#AARRGGBB» → ARGB. */
+    fun parseColor(s: String?): Int? {
+        val h = s?.trim()?.removePrefix("#") ?: return null
+        val v = h.toLongOrNull(16) ?: return null
+        return when (h.length) {
+            6 -> (0xFF000000 or v).toInt()
+            8 -> v.toInt()
+            else -> null
+        }
+    }
+
+    /** Значок для карты (пиксели для ядра). */
+    fun marker(icon: String?, color: Int, background: String?, sizePx: Int): MarkerIcon {
+        val key = "$icon|$color|$background|$sizePx"
+        return markerCache.getOrPut(key) {
+            val (w, h, px) = render(icon, color, background, sizePx)
+            MarkerIcon(key, w, h, px)
+        }
+    }
+
+    /** Тот же значок для списков интерфейса. */
+    fun bitmap(icon: String?, color: Int, background: String?, sizePx: Int): ImageBitmap {
+        val key = "$icon|$color|$background|$sizePx"
+        return bitmapCache.getOrPut(key) {
+            val (w, h, px) = render(icon, color, background, sizePx)
+            val bmp = Bitmap()
+            bmp.allocPixels(ImageInfo(w, h, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+            bmp.installPixels(px)
+            org.jetbrains.skia.Image.makeFromBitmap(bmp).toComposeImageBitmap()
+        }
+    }
+
+    /** Кольцо выделения выбранной точки. */
+    fun ring(sizePx: Int, argb: Int): MarkerIcon = markerCache.getOrPut("ring|$sizePx|$argb") {
+        val s = sizePx
+        val surface = Surface.makeRaster(ImageInfo(s, s, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+        val c = surface.canvas
+        val stroke = s * 0.09f
+        c.drawCircle(s / 2f, s / 2f, s / 2f - stroke, Paint().apply {
+            color = 0xFFFFFFFF.toInt(); mode = PaintMode.STROKE; strokeWidth = stroke * 2.2f; isAntiAlias = true
+        })
+        c.drawCircle(s / 2f, s / 2f, s / 2f - stroke, Paint().apply {
+            color = argb; mode = PaintMode.STROKE; strokeWidth = stroke; isAntiAlias = true
+        })
+        MarkerIcon("ring|$s|$argb", s, s, pixels(surface, s, s))
+    }
+
+    private fun render(icon: String?, color: Int, background: String?, sizePx: Int): Triple<Int, Int, ByteArray> {
+        val pad = (sizePx * 0.12f).toInt().coerceAtLeast(2)
+        val s = sizePx + pad * 2
+        val surface = Surface.makeRaster(ImageInfo(s, s, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+        val c = surface.canvas
+        val cx = s / 2f
+        val r = sizePx / 2f
+        val shape = shapePath(background, cx, cx, r)
+        // тень и белая обводка, как у значков OsmAnd
+        c.save(); c.translate(0f, pad * 0.35f)
+        c.drawPath(shape, Paint().apply { this.color = 0x40000000; isAntiAlias = true })
+        c.restore()
+        c.drawPath(shape, Paint().apply { this.color = color; isAntiAlias = true })
+        c.drawPath(shape, Paint().apply {
+            this.color = 0xFFFFFFFF.toInt(); mode = PaintMode.STROKE; strokeWidth = sizePx * 0.07f; isAntiAlias = true
+        })
+        val svg = svg(icon) ?: svg("special_star")
+        if (svg != null) {
+            runCatching {
+                val dom = SVGDOM(Data.makeFromBytes(svg))
+                val g = sizePx * 0.58f
+                dom.setContainerSize(g, g)
+                c.save()
+                c.translate(cx - g / 2, cx - g / 2)
+                // символы OsmAnd нарисованы в квадрате 12×12
+                val vb = 12f
+                c.scale(g / vb, g / vb)
+                dom.setContainerSize(vb, vb)
+                dom.render(c)
+                c.restore()
+            }
+        }
+        return Triple(s, s, pixels(surface, s, s))
+    }
+
+    private fun shapePath(background: String?, cx: Float, cy: Float, r: Float): Path = when (background) {
+        "square" -> PathBuilder().addRRect(
+            RRect.makeLTRB(cx - r * 0.9f, cy - r * 0.9f, cx + r * 0.9f, cy + r * 0.9f, r * 0.25f), PathDirection.CLOCKWISE, 0,
+        ).detach()
+        "octagon" -> PathBuilder().apply {
+            for (i in 0 until 8) {
+                val a = PI / 8 + i * PI / 4
+                val x = cx + (r * cos(a)).toFloat()
+                val y = cy + (r * sin(a)).toFloat()
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            closePath()
+        }.detach()
+        else -> PathBuilder().addOval(Rect.makeLTRB(cx - r, cy - r, cx + r, cy + r), PathDirection.CLOCKWISE, 0).detach()
+    }
+
+    private fun svg(icon: String?): ByteArray? {
+        if (icon.isNullOrBlank()) return null
+        return svgCache.getOrPut(icon) {
+            iconsDir?.let { File(it, "mx_$icon.svg") }?.takeIf { it.isFile }?.readBytes() ?: ByteArray(0)
+        }.takeIf { it.isNotEmpty() }
+    }
+
+    private fun pixels(surface: Surface, w: Int, h: Int): ByteArray {
+        val bmp = Bitmap()
+        bmp.allocPixels(ImageInfo(w, h, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+        surface.readPixels(bmp, 0, 0)
+        return bmp.readPixels() ?: ByteArray(w * h * 4)
+    }
+}

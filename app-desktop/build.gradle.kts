@@ -23,12 +23,15 @@ val coreDir = "${rootDir}/third_party/osmand-core/linux-x64"
 // Папка карт при первом запуске (дальше — из настроек); для разработки — карты этапа 0
 val mapsDir = (findProperty("mapsDir") as String?) ?: "${rootDir}/../tmp/obf"
 val stylesDir = "${rootDir}/third_party/osmand-styles"
+val iconsDir = "${rootDir}/third_party/osmand-icons"
 
 compose.desktop {
     application {
         mainClass = "osmand.app.MainKt"
-        jvmArgs += listOf("-Xmx1g", "-Dosmand.coreDir=$coreDir", "-Dosmand.initialMapsDir=$mapsDir", "-Dosmand.stylesDir=$stylesDir")
+        jvmArgs += listOf("-Xmx1g", "-Dosmand.coreDir=$coreDir", "-Dosmand.initialMapsDir=$mapsDir", "-Dosmand.stylesDir=$stylesDir",
+            "-Dosmand.iconsDir=$iconsDir")
         (findProperty("skikoApi") as String?)?.let { jvmArgs += "-Dskiko.renderApi=$it" }
+        (findProperty("jvmExtra") as String?)?.let { jvmArgs += it.split(" ") }
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Dmg)
             packageName = "osmand-desktop"

@@ -18,6 +18,8 @@ object AppPaths {
     val dataDir: File get() = xdg("XDG_DATA_HOME", ".local/share")
     val cacheDir: File get() = xdg("XDG_CACHE_HOME", ".cache")
     val defaultMapsDir: File get() = File(dataDir, "maps")
+    /** Хранилище точек и треков (git-репозиторий). */
+    val defaultStoreDir: File get() = File(dataDir, "store")
 }
 
 /** Дневной/ночной режим карты (как в OsmAnd; «авто» — по восходу и закату в центре карты). */
@@ -50,6 +52,12 @@ data class AppSettings(
     val uiScale: Float = 0f,
     /** Окно: положение и размер в пикселях экрана; пусто — по умолчанию. */
     val window: WindowPlacement? = null,
+    /** Хранилище точек и треков. */
+    val storeDir: File = AppPaths.defaultStoreDir,
+    /** Треки, показанные на карте (id). */
+    val visibleTracks: Set<String> = emptySet(),
+    /** Группы точек, скрытые с карты (id). */
+    val hiddenGroups: Set<String> = emptySet(),
 ) {
     /** Действующий масштаб: заданный или системный. */
     val effectiveScale: Float get() = if (uiScale > 0f) uiScale else UiScale.system
@@ -74,6 +82,9 @@ data class AppSettings(
         p["map.showLocal"] = labels.showLocal.toString()
         p["uiScale"] = uiScale.toString()
         window?.let { p["window"] = it.encode() }
+        p["storeDir"] = storeDir.absolutePath
+        p["places.visibleTracks"] = visibleTracks.joinToString(",")
+        p["places.hiddenGroups"] = hiddenGroups.joinToString(",")
         styleValues.forEach { (k, v) -> p["style.$k"] = v }
         file.parentFile.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
@@ -85,11 +96,14 @@ data class AppSettings(
     }
 
     companion object {
+        private fun ids(s: String?): Set<String> = s?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+
         val defaultFile: File get() = File(AppPaths.configDir, "settings.properties")
 
         fun load(file: File = defaultFile): AppSettings {
             val initialMaps = System.getProperty("osmand.initialMapsDir")?.let { File(it).absoluteFile.normalize() } ?: AppPaths.defaultMapsDir
-            val def = AppSettings(mapsDir = initialMaps)
+            val def = AppSettings(mapsDir = initialMaps,
+                storeDir = System.getProperty("osmand.storeDir")?.let(::File) ?: AppPaths.defaultStoreDir)
             if (!file.isFile) return def
             val p = Properties()
             file.inputStream().use { p.load(it) }
@@ -132,6 +146,10 @@ data class AppSettings(
                 ) else oldLabels ?: def.labels,
                 uiScale = f("uiScale") ?: 0f,
                 window = p.getProperty("window")?.let(WindowPlacement::decode),
+                storeDir = p.getProperty("storeDir")?.let { File(it).absoluteFile.normalize() }
+                    ?: System.getProperty("osmand.storeDir")?.let(::File) ?: AppPaths.defaultStoreDir,
+                visibleTracks = ids(p.getProperty("places.visibleTracks")),
+                hiddenGroups = ids(p.getProperty("places.hiddenGroups")),
             )
         }
     }

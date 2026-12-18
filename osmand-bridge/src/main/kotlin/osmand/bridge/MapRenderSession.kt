@@ -187,6 +187,22 @@ class MapRenderSession(
     private fun attachProviders() {
         if (symbols) renderer.addSymbolsProvider(providers.symbols)
         renderer.setMapLayerProvider(0, providers.raster)
+        overlays?.reattach()
+    }
+
+    // Свои слои: точки и треки (см. MapOverlays)
+    private var overlays: MapOverlays? = null
+    private fun overlays() = overlays ?: MapOverlays(renderer).also { overlays = it }
+
+    fun setMarkers(list: List<MapPointMarker>) = overlays().setMarkers(list)
+    fun setLines(list: List<MapTrackLine>) = overlays().setLines(list)
+    fun setHighlight(lat: Double?, lon: Double?, ring: MarkerIcon?) = overlays().setHighlight(lat, lon, ring)
+
+    /** Координаты (широта, долгота) точки экрана или null, если она вне карты (над горизонтом). */
+    fun locate(px: Float, py: Float): Pair<Double, Double>? {
+        val out = PointI()
+        if (!renderer.getLocationFromScreenPoint(PointI(px.toInt(), py.toInt()), out)) return null
+        return MercatorMath.lat(out.y) to MercatorMath.lon(out.x)
     }
 
     private fun replaceProviders() {

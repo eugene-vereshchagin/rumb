@@ -30,6 +30,9 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import osmand.app.ui.AppTheme
 import osmand.app.ui.MainScreen
+import osmand.app.places.MarkerIcons
+import osmand.app.places.PlacesController
+import androidx.compose.runtime.Composable
 import osmand.app.ui.OpenPopups
 import osmand.app.ui.Panel
 import osmand.app.ui.ScreenState
@@ -68,8 +71,9 @@ fun main() {
     val map = MapController(settings.value, settings.value.mapLook(styles, isNight(settings.value, settings.value.camera)), stylesDir)
     val startError = map.awaitReady()?.let { it.message ?: it.toString() }
     val maps = MapsManager(settings.value.mapsDir, onMapsChanged = map::rescanMaps)
+    val places = PlacesController(settings.value.storeDir)
 
-    runApp(settings, map, maps, startError, styles)
+    runApp(settings, map, maps, startError, styles, places)
 
     // Освобождение нативных ресурсов ядра при выходе роняет драйвер — выходим без деструкторов,
     // сохранив настройки и положение карты
@@ -84,6 +88,7 @@ private fun runApp(
     maps: MapsManager,
     startError: String?,
     styles: MapStyles?,
+    places: PlacesController,
 ) = application(exitProcessOnExit = false) {
     val screen = remember { ScreenState() }
     // Выход — только так: Compose после закрытия окна вызвал бы System.exit, а он запускает
@@ -185,8 +190,30 @@ private fun runApp(
         val density = remember(base, s.effectiveScale) { Density(base.density * s.effectiveScale, base.fontScale) }
         CompositionLocalProvider(LocalStrings provides strings, LocalDensity provides density) {
             AppTheme(dark) {
-                MainScreen(map, maps, settings, screen, startError, styles, night)
+                MainScreen(map, maps, settings, screen, startError, styles, night, places)
+                PlacesOnMap(places, map, s, screen)
             }
         }
+    }
+}
+
+/** Свои точки и треки на карте: следуют за данными, видимостью и масштабом интерфейса. */
+@Composable
+private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSettings, screen: ScreenState) {
+    val data by places.data.collectAsState()
+    val px = LocalDensity.current.density
+    LaunchedEffect(data.revision, s.hiddenGroups, px) {
+        map.setMarkers(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            places.markers(data, s.hiddenGroups, (26 * px).toInt())
+        })
+    }
+    LaunchedEffect(data.revision, s.visibleTracks, px) {
+        map.setLines(places.lines(data, s.visibleTracks, 5f * px))
+    }
+    val selected = screen.places.pointId?.let { id -> data.points.firstOrNull { it.id == id } }
+        ?.takeIf { screen.panel == Panel.MY_PLACES }
+    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, px) {
+        if (selected == null) map.setHighlight(null, null, null)
+        else map.setHighlight(selected.lat, selected.lon, MarkerIcons.ring((44 * px).toInt(), 0xFF2E6B4F.toInt()))
     }
 }
