@@ -63,6 +63,18 @@ fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit,
                 Chip(t("app_quick_buildings"), !style("hideBuildings")) { v -> setStyle("hideBuildings", !v) }
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Text(t("app_quick_trails"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip(t("app_quick_horse"), style("horseRoutes")) { v -> setStyle("horseRoutes", v) }
+                Chip(t("app_quick_hiking"), !s.styleValues["hikingRoutesOSMC"].isNullOrEmpty() && s.styleValues["hikingRoutesOSMC"] != "disabled") { v ->
+                    onChange { it.copy(styleValues = it.styleValues + ("hikingRoutesOSMC" to if (v) "walkingRoutesOSMC" else "")) }
+                }
+                Chip(t("app_quick_cycle"), style("showCycleRoutes")) { v -> setStyle("showCycleRoutes", v) }
+                Chip(t("app_quick_mtb"), style("showMtbRoutes")) { v -> setStyle("showMtbRoutes", v) }
+                Chip(t("app_quick_surfaces"), style("showSurfaces")) { v -> setStyle("showSurfaces", v) }
+                Chip(t("app_quick_surface_grade"), style("showSurfaceGrade")) { v -> setStyle("showSurfaceGrade", v) }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Text(t("app_quick_look"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (p in LookPreset.entries) FilterChip(selected = p.matches(s), onClick = { onChange { p.apply(it) } }, label = { Text(t(p.key)) })
