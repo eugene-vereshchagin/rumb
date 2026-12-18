@@ -525,9 +525,12 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
     fun markers(d: PlacesData, hiddenGroups: Set<String>, sizePx: Int,
                 statuses: Set<PointStatus> = PointStatus.entries.toSet() - PointStatus.ARCHIVED,
                 look: MarkerIcons.Look = MarkerIcons.Look.NORMAL, pin: Boolean = false): List<MapPointMarker> {
-        val list = d.points.filter { p ->
+        val visible = d.points.filter { p ->
             osmand.model.visits.VisitRules.statusOf(p) in statuses && (p.groupId == null || p.groupId !in hiddenGroups)
         }
+        // своя точка, выложенная в общий репозиторий, — там копия на том же месте с тем же именем: рисуем одну
+        val own = visible.filter { SharedIds.unwrap(it.id) == null }.map { Triple(Math.round(it.lat * 1e5), Math.round(it.lon * 1e5), it.name) }.toHashSet()
+        val list = visible.filter { p -> SharedIds.unwrap(p.id) == null || Triple(Math.round(p.lat * 1e5), Math.round(p.lon * 1e5), p.name) !in own }
         shownPoints = list
         return list.mapIndexed { i, p ->
             val g = d.group(p)

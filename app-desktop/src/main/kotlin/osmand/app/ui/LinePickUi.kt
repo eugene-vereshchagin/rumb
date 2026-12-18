@@ -61,7 +61,7 @@ fun LinePickCard(
             )
             Text(sub.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (l.info.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                for ((k, v) in l.info) Text("${t.or("app_line_tag_" + k.replace(":", "_"), k)}: ${v.replace('_', ' ')}",
+                for ((k, v) in l.info) Text("${t.or("app_line_tag_" + k.replace(":", "_"), k)}: ${tagValue(t, k, v)}",
                     style = MaterialTheme.typography.bodySmall)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -101,4 +101,16 @@ suspend fun saveLinePlan(l: PickedLine, name: String, places: osmand.app.places.
     }
     places.savePlanTrack(id, name, gpx)
     return id
+}
+
+
+/**
+ * Значение тега по-человечески: своя строка `app_val_<тег>_<значение>` (шкала SAC, tracktype…),
+ * иначе фраза OsmAnd `poi_<тег>_<значение>` («Поверхность: гравий» → «гравий»), иначе как есть.
+ */
+fun tagValue(t: osmand.app.i18n.Strings, k: String, v: String): String {
+    val key = k.replace(":", "_") + "_" + v
+    t.or("app_val_$key", "").takeIf { it.isNotEmpty() }?.let { return it }
+    osmand.app.search.SearchService.phrases(t.tag)["poi_$key"]?.let { return it.substringBefore(';').substringAfter(": ") }
+    return v.replace('_', ' ')
 }

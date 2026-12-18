@@ -461,10 +461,12 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     val found = screen.search.selected?.takeIf { screen.panel == Panel.SEARCH }
     // в «Был тут?» — точка из выбранного предложения
     val visit = screen.visits.shown?.takeIf { screen.panel == Panel.VISITS }?.let { v -> data.points.firstOrNull { it.id == v.pointId } }
-    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, found, visit?.id, px) {
+    // у булавок кольцо — вокруг головки, а не на острие (как в MarkerIcons.render: головка на 0.95 размера выше)
+    val ringLift = if (osmand.app.OwnMark.PIN_OWN in s.ownMarks) (s.pointSize * px * 0.95f).toInt() else 0
+    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, found, visit?.id, px, ringLift) {
         when {
-            selected != null -> map.setHighlight(selected.lat, selected.lon, MarkerIcons.ring((44 * px).toInt(), 0xFF2E6B4F.toInt()))
-            visit != null -> map.setHighlight(visit.lat, visit.lon, MarkerIcons.ring((44 * px).toInt(), 0xFFD84315.toInt()))
+            selected != null -> map.setHighlight(selected.lat, selected.lon, MarkerIcons.ring((44 * px).toInt(), 0xFF2E6B4F.toInt(), ringLift))
+            visit != null -> map.setHighlight(visit.lat, visit.lon, MarkerIcons.ring((44 * px).toInt(), 0xFFD84315.toInt(), ringLift))
             found != null -> map.setHighlight(found.lat, found.lon, MarkerIcons.pin((30 * px).toInt(), 0xFFD84315.toInt()))
             else -> map.setHighlight(null, null, null)
         }

@@ -98,10 +98,14 @@ object MarkerIcons {
         }
     }
 
-    /** Кольцо выделения выбранной точки. */
-    fun ring(sizePx: Int, argb: Int): MarkerIcon = markerCache.getOrPut("ring|$sizePx|$argb") {
+    /**
+     * Кольцо выделения выбранной точки; [liftPx] — поднять кольцо над точкой (у булавки точка —
+     * остриё, а значок выше): картинка выше на 2×lift, кольцо в её верхней части.
+     */
+    fun ring(sizePx: Int, argb: Int, liftPx: Int = 0): MarkerIcon = markerCache.getOrPut("ring|$sizePx|$argb|$liftPx") {
         val s = sizePx
-        val surface = Surface.makeRaster(ImageInfo(s, s, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+        val h = s + 2 * liftPx
+        val surface = Surface.makeRaster(ImageInfo(s, h, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
         val c = surface.canvas
         val stroke = s * 0.09f
         c.drawCircle(s / 2f, s / 2f, s / 2f - stroke, Paint().apply {
@@ -110,7 +114,7 @@ object MarkerIcons {
         c.drawCircle(s / 2f, s / 2f, s / 2f - stroke, Paint().apply {
             color = argb; mode = PaintMode.STROKE; strokeWidth = stroke; isAntiAlias = true
         })
-        MarkerIcon("ring|$s|$argb", s, s, pixels(surface, s, s))
+        MarkerIcon("ring|$s|$argb|$liftPx", s, h, pixels(surface, s, h))
     }
 
     /** Своё место на стоянке: синяя точка с белой обводкой (как в OsmAnd). */
