@@ -1,7 +1,21 @@
 package osmand.model.store
 
+import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.api.MergeCommand
+import org.eclipse.jgit.api.MergeResult
+import org.eclipse.jgit.api.ResetCommand
+import org.eclipse.jgit.lib.Constants
+import org.eclipse.jgit.lib.ObjectId
+import org.eclipse.jgit.lib.PersonIdent
+import org.eclipse.jgit.merge.ContentMergeStrategy
+import org.eclipse.jgit.revwalk.RevWalk
+import org.eclipse.jgit.revwalk.filter.RevFilter
+import org.eclipse.jgit.transport.CredentialsProvider
+import org.eclipse.jgit.transport.RefSpec
+import org.eclipse.jgit.transport.RemoteRefUpdate
+import org.eclipse.jgit.transport.URIish
+import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 /** Состояние синхронизации хранилища с сервером. */
 data class SyncStatus(
@@ -25,103 +39,132 @@ sealed class SyncResult {
 enum class Prefer { MINE, THEIRS }
 
 /**
- * Синхронизация хранилища с git-сервером (например, приватный репозиторий на GitHub) — через
- * системный `git`: ключи SSH и пароли — как у пользователя в git, приложение их не хранит.
- * Ветка `main`, сервер — `origin`. Порядок: получить → слить → отправить.
+ * Вход на git-сервер по HTTPS: логин и пароль или токен (GitHub: токен — пароль, логин любой).
  */
-class StoreSync(private val dir: File, private val git: String = "git") {
+data class GitAuth(val user: String, val secret: String) {
+    fun provider(): CredentialsProvider = UsernamePasswordCredentialsProvider(user.ifBlank { "x-access-token" }, secret)
+}
+
+/**
+ * Синхронизация хранилища с git-сервером — git внутри приложения (JGit), без системного git и
+ * SSH: так же работает на Windows, macOS и Android. Адрес — HTTPS (или папка — для проверки),
+ * вход — [auth]. Ветка `main`, сервер — `origin`. Порядок: получить → слить → отправить.
+ */
+class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
     private val branch = "main"
+    private val remoteRef = "refs/remotes/origin/$branch"
 
-    private class Out(val code: Int, val out: String, val err: String)
+    private fun <T> git(block: (Git) -> T): T = Git.open(dir).use(block)
 
-    /** Нет имени и почты в настройках git — для коммита слияния подставим свои. */
-    private val identity: List<String> by lazy {
-        val p = ProcessBuilder(git, "config", "user.email").directory(dir).start()
-        val has = p.inputStream.bufferedReader().readText().isNotBlank().also { p.waitFor() }
-        if (has) emptyList() else listOf("-c", "user.name=Rumb", "-c", "user.email=rumb@localhost")
-    }
-
-    private fun run(vararg args: String, timeoutSec: Long = 120): Out {
-        val pb = ProcessBuilder(listOf(git) + identity + args).directory(dir)
-        // никогда не спрашивать пароль в терминале — его нет; ssh — без вопросов
-        pb.environment()["GIT_TERMINAL_PROMPT"] = "0"
-        pb.environment().putIfAbsent("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=15")
-        val p = pb.start()
-        val out = p.inputStream.bufferedReader().readText()
-        val err = p.errorStream.bufferedReader().readText()
-        if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) { p.destroyForcibly(); return Out(-1, out, "timeout") }
-        return Out(p.exitValue(), out.trim(), err.trim())
-    }
-
-    fun remote(): String? = run("remote", "get-url", "origin").takeIf { it.code == 0 }?.out?.ifBlank { null }
+    fun remote(): String? = git { it.repository.config.getString("remote", "origin", "url")?.ifBlank { null } }
 
     /** Задать адрес сервера; пусто — отключить синхронизацию. */
-    fun setRemote(url: String?) {
+    fun setRemote(url: String?) = git { g ->
         val u = url?.trim().orEmpty()
-        val has = remote() != null
+        val has = g.repository.config.getString("remote", "origin", "url") != null
         when {
-            u.isEmpty() && has -> run("remote", "remove", "origin")
+            u.isEmpty() && has -> g.remoteRemove().setRemoteName("origin").call()
             u.isEmpty() -> {}
-            has -> run("remote", "set-url", "origin", u)
-            else -> run("remote", "add", "origin", u)
+            has -> g.remoteSetUrl().setRemoteName("origin").setRemoteUri(URIish(u)).call()
+            else -> g.remoteAdd().setName("origin").setUri(URIish(u)).call()
+        }
+        Unit
+    }
+
+    private fun count(g: Git, from: ObjectId?, notIn: ObjectId?): Int {
+        if (from == null) return 0
+        RevWalk(g.repository).use { w ->
+            w.revFilter = RevFilter.ALL
+            w.markStart(w.parseCommit(from))
+            if (notIn != null) w.markUninteresting(w.parseCommit(notIn))
+            return w.count()
         }
     }
 
-    private fun remoteHasBranch() = run("rev-parse", "--verify", "-q", "refs/remotes/origin/$branch").code == 0
-
     /** Состояние без обращения к серверу (по последнему получению). */
-    fun status(): SyncStatus {
-        val r = remote() ?: return SyncStatus(null)
-        if (!remoteHasBranch()) return SyncStatus(r, ahead = run("rev-list", "--count", branch).out.toIntOrNull() ?: 0, remoteEmpty = true)
-        val c = run("rev-list", "--left-right", "--count", "$branch...origin/$branch").out.split(Regex("\\s+"))
-        return SyncStatus(r, c.getOrNull(0)?.toIntOrNull() ?: 0, c.getOrNull(1)?.toIntOrNull() ?: 0)
+    fun status(): SyncStatus = git { g ->
+        val r = g.repository.config.getString("remote", "origin", "url") ?: return@git SyncStatus(null)
+        val head = g.repository.resolve(Constants.HEAD)
+        val rem = g.repository.resolve(remoteRef)
+        if (rem == null) SyncStatus(r, ahead = count(g, head, null), remoteEmpty = true)
+        else SyncStatus(r, count(g, head, rem), count(g, rem, head))
     }
 
-    private fun fail(what: String, o: Out) = SyncResult.Failed("$what: " + (o.err.ifBlank { o.out }).lines().filter { it.isNotBlank() }.takeLast(3).joinToString(" "))
+    private fun ident(g: Git): PersonIdent {
+        val c = g.repository.config
+        return PersonIdent(c.getString("user", null, "name") ?: "Rumb", c.getString("user", null, "email") ?: "rumb@localhost")
+    }
+
+    private fun message(e: Throwable): String {
+        val all = generateSequence(e) { it.cause }.mapNotNull { it.message }.joinToString(" — ")
+        return when {
+            "not authorized" in all.lowercase() || "authentication" in all.lowercase() || "401" in all -> "сервер не пустил: проверьте вход (токен)"
+            "403" in all -> "нет прав на этот репозиторий"
+            "not found" in all.lowercase() || "404" in all -> "репозиторий не найден: проверьте адрес и права токена"
+            "ssh" in all.lowercase() -> "адрес SSH не поддерживается: нужен https://"
+            else -> all.ifBlank { e.toString() }
+        }
+    }
 
     /**
      * Получить, слить и (если [send]) отправить. [prefer] — как решать конфликт; null —
      * не решать, а вернуть [SyncResult.Conflict]. Служебные файлы (README, .gitignore) при
      * конфликте всегда берутся свои.
      */
-    fun sync(send: Boolean = true, prefer: Prefer? = null): SyncResult {
-        remote() ?: return SyncResult.Failed("сервер не задан")
-        if (run("status", "--porcelain").out.lines().any { it.isNotBlank() && !it.endsWith(".tmp") }) {
-            return SyncResult.Failed("в хранилище несохранённые изменения")
-        }
-        val f = run("fetch", "origin", timeoutSec = 300)
-        if (f.code != 0) return fail("не удалось получить", f)
+    fun sync(send: Boolean = true, prefer: Prefer? = null): SyncResult = git { g ->
+        val remote = g.repository.config.getString("remote", "origin", "url") ?: return@git SyncResult.Failed("сервер не задан")
+        if (remote.startsWith("git@") || remote.startsWith("ssh://")) return@git SyncResult.Failed("адрес SSH не поддерживается: нужен https://")
+        if (g.status().call().uncommittedChanges.any { !it.endsWith(".tmp") }) return@git SyncResult.Failed("в хранилище несохранённые изменения")
+        try {
+            g.fetch().setRemote("origin").setRefSpecs(RefSpec("+refs/heads/*:refs/remotes/origin/*"))
+                .setCredentialsProvider(auth?.provider()).setTimeout(60).call()
+        } catch (e: Exception) { return@git SyncResult.Failed("не удалось получить: " + message(e)) }
         var received = 0
-        if (remoteHasBranch()) {
-            received = run("rev-list", "--count", "$branch..origin/$branch").out.toIntOrNull() ?: 0
+        val rem = g.repository.resolve(remoteRef)
+        if (rem != null) {
+            received = count(g, rem, g.repository.resolve(Constants.HEAD))
             if (received > 0) {
-                val args = mutableListOf("merge", "--no-edit", "--allow-unrelated-histories", "-m", "Слияние с сервером")
-                when (prefer) { Prefer.MINE -> args += listOf("-X", "ours"); Prefer.THEIRS -> args += listOf("-X", "theirs"); null -> {} }
-                args += "origin/$branch"
-                val m = run(*args.toTypedArray())
-                if (m.code != 0) {
-                    val files = run("diff", "--name-only", "--diff-filter=U").out.lines().filter { it.isNotBlank() }
+                val m = g.merge().include(rem).setCommit(true).setMessage("Слияние с сервером")
+                    .setFastForward(MergeCommand.FastForwardMode.FF)
+                    .apply { when (prefer) { Prefer.MINE -> setContentMergeStrategy(ContentMergeStrategy.OURS); Prefer.THEIRS -> setContentMergeStrategy(ContentMergeStrategy.THEIRS); null -> {} } }
+                    .call()
+                if (!m.mergeStatus.isSuccessful) {
+                    val files = (m.conflicts?.keys ?: emptySet()).sorted()
                     val service = setOf("README.md", ".gitignore", ".gitattributes")
-                    if (files.isNotEmpty() && files.all { it in service }) {
-                        files.forEach { run("checkout", "--ours", "--", it); run("add", "--", it) }
-                        val c = run("commit", "--no-edit")
-                        if (c.code != 0) { run("merge", "--abort"); return fail("слияние", c) }
+                    if (m.mergeStatus == MergeResult.MergeStatus.CONFLICTING && files.isNotEmpty() && files.all { it in service }) {
+                        g.checkout().setStage(org.eclipse.jgit.api.CheckoutCommand.Stage.OURS).also { c -> files.forEach { c.addPath(it) } }.call()
+                        g.add().also { a -> files.forEach { a.addFilepattern(it) } }.call()
+                        g.commit().setMessage("Слияние с сервером").setAuthor(ident(g)).setCommitter(ident(g)).call()
                     } else {
-                        run("merge", "--abort")
-                        return if (files.isNotEmpty()) SyncResult.Conflict(files) else fail("слияние", m)
+                        g.reset().setMode(ResetCommand.ResetType.HARD).setRef(Constants.HEAD).call()
+                        g.repository.writeMergeHeads(null); g.repository.writeMergeCommitMsg(null)
+                        return@git if (files.isNotEmpty()) SyncResult.Conflict(files) else SyncResult.Failed("слияние: ${m.mergeStatus}")
                     }
                 }
             }
         }
         var sent = 0
         if (send) {
-            sent = if (remoteHasBranch()) run("rev-list", "--count", "origin/$branch..$branch").out.toIntOrNull() ?: 0
-                   else run("rev-list", "--count", branch).out.toIntOrNull() ?: 0
+            val head = g.repository.resolve(Constants.HEAD)
+            sent = count(g, head, g.repository.resolve(remoteRef))
             if (sent > 0) {
-                val p = run("push", "-u", "origin", branch, timeoutSec = 300)
-                if (p.code != 0) return fail("не удалось отправить", p)
+                try {
+                    val res = g.push().setRemote("origin").setRefSpecs(RefSpec("refs/heads/$branch:refs/heads/$branch"))
+                        .setCredentialsProvider(auth?.provider()).setTimeout(60).call()
+                    val bad = res.flatMap { it.remoteUpdates }.firstOrNull {
+                        it.status != RemoteRefUpdate.Status.OK && it.status != RemoteRefUpdate.Status.UP_TO_DATE
+                    }
+                    if (bad != null) return@git SyncResult.Failed("не удалось отправить: ${bad.status} ${bad.message.orEmpty()}".trim())
+                    // отметка «что на сервере» — как после fetch
+                    g.repository.updateRef(remoteRef).apply { setNewObjectId(head); forceUpdate() }
+                } catch (e: Exception) { return@git SyncResult.Failed("не удалось отправить: " + message(e)) }
             }
         }
-        return SyncResult.Ok(received, sent)
+        SyncResult.Ok(received, sent)
+    }
+
+    companion object {
+        /** Пустой голый репозиторий (для проверок и «сервера в папке»). */
+        fun initBare(dir: File) { Git.init().setBare(true).setDirectory(dir).setInitialBranch("main").call().close() }
     }
 }

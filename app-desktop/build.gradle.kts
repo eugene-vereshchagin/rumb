@@ -11,6 +11,8 @@ kotlin { jvmToolchain(21) }
 dependencies {
     implementation(project(":model"))
     implementation(project(":osmand-bridge"))
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("org.eclipse.jgit:org.eclipse.jgit:7.8.1.202611041320-r")
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation("org.jetbrains.compose.material:material-icons-extended-desktop:1.7.3")

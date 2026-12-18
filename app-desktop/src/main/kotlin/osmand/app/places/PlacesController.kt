@@ -64,7 +64,8 @@ data class ImportState(val done: Int, val total: Int, val current: String, val r
  * «Мои места»: хранилище (git), импорт, правка, вывод на карту. Всё обращение к хранилищу —
  * в одном фоновом потоке; интерфейс видит [data].
  */
-class PlacesController(storeDir: File, private val syncOnStart: Boolean = false) {
+class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
+                       val accounts: osmand.app.sync.GitAccounts = osmand.app.sync.GitAccounts()) {
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "places").apply { isDaemon = true } }
     private val ioDispatcher = io.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -141,7 +142,10 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false)
     private val _sync = MutableStateFlow(SyncState())
     val sync: StateFlow<SyncState> = _sync
 
-    private fun syncer() = store?.let { osmand.model.store.StoreSync(it.dir) }
+    private fun syncer() = store?.let { s ->
+        val url = runCatching { osmand.model.store.StoreSync(s.dir).remote() }.getOrNull()
+        osmand.model.store.StoreSync(s.dir, accounts.forUrl(url))
+    }
 
     fun refreshSync() = scope.launch {
         val sy = syncer() ?: return@launch
@@ -160,7 +164,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false)
         _sync.value = _sync.value.copy(running = true)
         scope.launch {
             val s = store ?: return@launch
-            val sy = osmand.model.store.StoreSync(s.dir)
+            val sy = syncer() ?: return@launch
             val r = runCatching { sy.sync(send, prefer) }.getOrElse { osmand.model.store.SyncResult.Failed(it.message ?: it.toString()) }
             if (r is osmand.model.store.SyncResult.Ok && r.received > 0) { s.reload(); publish() }
             _sync.value = SyncState(running = false, status = runCatching { sy.status() }.getOrNull(), result = r,
