@@ -24,6 +24,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -133,7 +137,8 @@ private const val GRAB_POINT = -2
 
 class ScreenState {
     var panel by mutableStateOf<Panel?>(null)
-    val drawer = DrawerState(DrawerValue.Closed)
+    /** Главное меню открыто (колонка у левого края; закреплённое — всегда). */
+    var menuOpen by mutableStateOf(false)
     val places = PlacesSelection()
     val search = SearchSelection()
     val visits = VisitsSelection()
@@ -188,7 +193,9 @@ fun MainScreen(
     var dragWidth by remember { mutableStateOf<Float?>(null) }
     val panelWidth = (dragWidth ?: s.panelWidth.toFloat()).dp
     map.leftInsetPx = if (screen.panel != null) with(density) { panelWidth.toPx() } else 0f
-    val drawer = screen.drawer
+    // закреплённое меню открыто всегда
+    LaunchedEffect(s.menuPinned) { if (s.menuPinned) screen.menuOpen = true }
+    fun closeMenu() { if (!s.menuPinned) screen.menuOpen = false }
     val scope = rememberCoroutineScope()
     val noRoadText = LocalStrings.current("app_avoid_none")
     val noteQueuedText = LocalStrings.current("app_osm_note_queued")
@@ -210,7 +217,7 @@ fun MainScreen(
     fun open(p: Panel) {
         screen.panel = p
         p.group?.let { screen.openGroups += it }
-        scope.launch { drawer.close() }
+        closeMenu()
     }
 
     // Профиль: свои настройки карты и экрана; «Автомобиль» сразу ведёт карту за местом
@@ -219,21 +226,26 @@ fun MainScreen(
         screen.following = p == osmand.app.AppProfile.MOVING && settings.value.location.kind != osmand.app.location.LocationKind.OFF
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        drawerContent = {
-            ModalDrawerSheet(Modifier.width(300.dp)) {
-                Text(
-                    tr("app_name"),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.padding(start = 28.dp, top = 24.dp, bottom = 4.dp),
-                )
-                Text(
-                    tr("app_tagline"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 28.dp, bottom = 16.dp),
-                )
+    // Главное меню — колонка у левого края: панели и карта сдвигаются, а не прячутся под него.
+    // Закрыть: ✕, ≡, Esc; незакреплённое закрывается и после выбора пункта и щелчка по карте.
+    Row(Modifier.fillMaxSize()) {
+        AnimatedVisibility(screen.menuOpen, enter = androidx.compose.animation.expandHorizontally(), exit = androidx.compose.animation.shrinkHorizontally()) {
+            Surface(Modifier.width(280.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 2.dp) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(Modifier.padding(start = 28.dp, top = 12.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("app_name"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Hint(tr(if (s.menuPinned) "app_menu_unpin" else "app_menu_pin")) {
+                        IconButton(onClick = { settings.value = settings.value.copy(menuPinned = !s.menuPinned) }) {
+                            Icon(if (s.menuPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, null,
+                                tint = if (s.menuPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Hint(tr("app_menu_close") + " (Esc, F10)") {
+                        IconButton(onClick = { screen.menuOpen = false; if (s.menuPinned) settings.value = settings.value.copy(menuPinned = false) }) {
+                            Icon(Icons.Filled.Close, null)
+                        }
+                    }
+                }
                 HorizontalDivider()
                 Spacer(Modifier.height(8.dp))
                 // Мои данные: точки и треки, «Был тут?», импорт; потом синхронизация
@@ -276,7 +288,7 @@ fun MainScreen(
                         label = { Text(tr("app_import_osmand")) },
                         icon = { Icon(Icons.Filled.FileDownload, null) },
                         selected = false,
-                        onClick = { scope.launch { screen.drawer.close() }; screen.importOpen = true },
+                        onClick = { closeMenu(); screen.importOpen = true },
                         modifier = Modifier.padding(start = 28.dp, end = 12.dp),
                     )
                 }
@@ -325,13 +337,13 @@ fun MainScreen(
                     label = { Text(tr("shared_string_about")) },
                     icon = { Icon(Icons.Filled.Info, null) },
                     selected = false,
-                    onClick = { about = true; scope.launch { drawer.close() } },
+                    onClick = { about = true; closeMenu() },
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
             }
-        },
-    ) {
-        Box(Modifier.fillMaxSize()) {
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
             val uiLangNow = LocalStrings.current.locale.language
             MapView(map, onUserMove = { screen.following = false }, onHover = { pos ->
                 if (s.widgets.none { it.kind == osmand.app.WidgetKind.COORDS_CURSOR }) return@MapView
@@ -363,6 +375,7 @@ fun MainScreen(
                     if (ll != null) uiScope.launch { pick = MapPick(pos, ll.first, ll.second) }
                 }
             }, onTap = { pos ->
+                closeMenu()
                 // в линейке щелчок ставит точку
                 if (screen.measure.active) {
                     map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.measure.add(ll.first, ll.second) } }
@@ -524,9 +537,9 @@ fun MainScreen(
 
             // Левый верхний угол: меню
             Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (s.shows(osmand.app.ScreenElement.MENU) || screen.panel != null) Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                if (!screen.menuOpen && (s.shows(osmand.app.ScreenElement.MENU) || screen.panel != null)) Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                     Hint(tr("app_menu") + " (F10)") {
-                        IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = { screen.menuOpen = true }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Filled.Menu, tr("app_menu"))
                         }
                     }
@@ -850,7 +863,7 @@ fun MainScreen(
             }
 
             // Боковая панель
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = screen.panel != null,
                 enter = slideInHorizontally { -it },
                 exit = slideOutHorizontally { -it },
@@ -859,7 +872,7 @@ fun MainScreen(
                 // в карточке своей точки или трека — один заголовок, карточки
                 val card = p == Panel.MY_PLACES && screen.places.let { it.draft != null || it.pointId != null || it.trackId != null }
                 // «назад» в панели — обратно в меню, как в OsmAnd
-                SidePanel(tr(p.titleKey) + if (p.perProfile) " · " + tr(s.profile.titleKey) else "", onClose = { screen.panel = null; if (p != Panel.SEARCH) scope.launch { drawer.open() } }, showHeader = !card,
+                SidePanel(tr(p.titleKey) + if (p.perProfile) " · " + tr(s.profile.titleKey) else "", onClose = { screen.panel = null; if (p != Panel.SEARCH) screen.menuOpen = true }, showHeader = !card,
                     width = panelWidth,
                     onResize = { dx ->
                         dragWidth = ((dragWidth ?: s.panelWidth.toFloat()) + dx)

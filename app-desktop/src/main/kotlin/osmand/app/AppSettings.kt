@@ -142,6 +142,8 @@ data class AppSettings(
     val uiScale: Float = 0f,
     /** Ширина боковой панели (dp), меняется перетаскиванием её края. */
     val panelWidth: Int = PANEL_WIDTH_DEFAULT,
+    /** Главное меню закреплено: открыто постоянно, панели — справа от него. */
+    val menuPinned: Boolean = false,
     /** Окно: положение и размер в пикселях экрана; пусто — по умолчанию. */
     val window: WindowPlacement? = null,
     /** Хранилище точек и треков. */
@@ -265,6 +267,7 @@ data class AppSettings(
         p["map.labelRules"] = encodeLabelRules(labelRules)
         p["uiScale"] = uiScale.toString()
         p["ui.panelWidth"] = panelWidth.toString()
+        p["ui.menuPinned"] = menuPinned.toString()
         window?.let { p["window"] = it.encode() }
         p["storeDir"] = storeDir.absolutePath
         p["places.visibleTracks"] = visibleTracks.joinToString(",")
@@ -429,7 +432,8 @@ data class AppSettings(
             raw.stringPropertyNames().filter { !isProfileKey(it) && !it.startsWith("profile.") }.forEach { p[it] = raw.getProperty(it) }
             (stash[active] ?: ((stash[AppProfile.BROWSE] ?: emptyMap()) + profileDefaults(active))).forEach { (k, v) -> p[k] = v }
             p["profile"] = active.name
-            return fromProperties(p, def).copy(profileStash = stash)
+            // в запасе — только неактивные профили: значения активного живут в самих полях
+            return fromProperties(p, def).copy(profileStash = stash - active)
         }
 
         /** Настройки из плоских ключей (текущий профиль — без префикса); чего нет — из [def]. */
@@ -475,6 +479,7 @@ data class AppSettings(
                 labelsByCountry = b("map.labelsByCountry") ?: false,
                 labelRules = decodeLabelRules(p.getProperty("map.labelRules")),
                 uiScale = f("uiScale") ?: 0f,
+                menuPinned = p.getProperty("ui.menuPinned") == "true",
                 panelWidth = (p.getProperty("ui.panelWidth")?.toIntOrNull() ?: PANEL_WIDTH_DEFAULT).coerceIn(PANEL_WIDTH_MIN, PANEL_WIDTH_MAX),
                 window = p.getProperty("window")?.let(WindowPlacement::decode),
                 storeDir = p.getProperty("storeDir")?.let { File(it).absoluteFile.normalize() }

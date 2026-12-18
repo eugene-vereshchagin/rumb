@@ -578,30 +578,42 @@ private fun PointCard(
     p: Point, data: PlacesData, places: PlacesController, map: MapController, coords: osmand.app.CoordFormat, sel: PlacesSelection,
     isNew: Boolean = false, onBack: () -> Unit, onSaved: (Point) -> Unit = {},
 ) {
-    // перетащенная мышью — новое место (до сохранения); другая точка — сбросить
+    // перетащенная мышью — новое место, пока не сохранилось; другая точка — сбросить
     androidx.compose.runtime.LaunchedEffect(p.id) { sel.moved = null }
+    androidx.compose.runtime.LaunchedEffect(p.lat, p.lon) { if (sel.moved == (p.lat to p.lon)) sel.moved = null }
     val pos = sel.moved ?: (p.lat to p.lon)
     val t = LocalStrings.current
-    var name by remember(p.id, p) { mutableStateOf(p.name) }
-    var desc by remember(p.id, p) { mutableStateOf(p.description.orEmpty()) }
-    var tags by remember(p.id, p) { mutableStateOf(p.tags.joinToString(", ")) }
-    var status by remember(p.id, p) { mutableStateOf(p.status) }
-    var groupId by remember(p.id, p) { mutableStateOf(p.groupId) }
-    var color by remember(p.id, p) { mutableStateOf(p.color) }
-    var icon by remember(p.id, p) { mutableStateOf(p.icon) }
+    // поля живут, пока открыта эта точка: автосохранение обновляет p, а набранное не сбрасывается
+    val opened = remember(p.id) { p }
+    var name by remember(p.id) { mutableStateOf(p.name) }
+    var desc by remember(p.id) { mutableStateOf(p.description.orEmpty()) }
+    var tags by remember(p.id) { mutableStateOf(p.tags.joinToString(", ")) }
+    var status by remember(p.id) { mutableStateOf(p.status) }
+    var groupId by remember(p.id) { mutableStateOf(p.groupId) }
+    var color by remember(p.id) { mutableStateOf(p.color) }
+    var icon by remember(p.id) { mutableStateOf(p.icon) }
     var confirmDelete by remember { mutableStateOf(false) }
     var pickIcon by remember { mutableStateOf(false) }
     val edited = p.copy(name = name.trim(), description = desc.trim().ifEmpty { null }, tags = tagsOf(tags), status = status,
         groupId = groupId, background = status?.osmandBackground ?: p.background, color = color, icon = icon, lat = pos.first, lon = pos.second)
-    val changed = isNew || edited != p
     val movedM = if (sel.moved == null) 0.0 else osmand.model.gpx.GpxReader.distanceMeters(p.lat, p.lon, pos.first, pos.second)
     val g = data.groupById[groupId]
     val argb = MarkerIcons.parseColor(color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
     val iconPx = with(LocalDensity.current) { 40.dp.roundToPx() }
-    fun reset() {
-        name = p.name; desc = p.description.orEmpty(); tags = p.tags.joinToString(", "); status = p.status
-        groupId = p.groupId; color = p.color; icon = p.icon
+    fun message(e: Point, saved: Point): String {
+        val m = osmand.model.gpx.GpxReader.distanceMeters(saved.lat, saved.lon, e.lat, e.lon)
+        return if (m > 0.01) "Точка «${e.name}»: перемещена на %.0f м".format(Locale.ROOT, m) else "Точка «${e.name}»: правка"
+    }
+    // правки сохраняются сами (через секунду после последней и при уходе из карточки)
+    // удалена — больше не сохранять (иначе правка при закрытии карточки вернула бы точку)
+    val gone = remember(p.id) { booleanArrayOf(false) }
+    AutoSave(p.id, edited, p, enabled = !isNew && name.isNotBlank(), stopped = { gone[0] }) { e -> places.savePoint(e, message(e, p)) }
+    /** Вернуть, как было при открытии карточки (фото и журнал — нынешние). */
+    fun revert() {
+        name = opened.name; desc = opened.description.orEmpty(); tags = opened.tags.joinToString(", "); status = opened.status
+        groupId = opened.groupId; color = opened.color; icon = opened.icon
         sel.moved = null
+        places.savePoint(opened.copy(photos = p.photos, photoInfo = p.photoInfo, log = p.log), "Точка «${opened.name}»: правки отменены")
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -655,17 +667,16 @@ private fun PointCard(
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!isNew) TextButton(onClick = { confirmDelete = true }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.weight(1f))
-            OutlinedButton(onClick = { if (isNew) onBack() else reset() }, enabled = changed) { Text(t("shared_string_cancel")) }
-            Button(onClick = {
-                places.savePoint(edited, when {
-                    isNew -> "Точка «${edited.name}»: новая"
-                    movedM > 0 -> "Точка «${edited.name}»: перемещена на %.0f м".format(java.util.Locale.ROOT, movedM)
-                    else -> "Точка «${edited.name}»: правка"
-                })
-                sel.moved = null
-                onSaved(edited)
-            }, enabled = changed && name.isNotBlank()) {
-                Text(t("shared_string_save"))
+            if (isNew) {
+                OutlinedButton(onClick = onBack) { Text(t("shared_string_cancel")) }
+                Button(onClick = { places.savePoint(edited, "Точка «${edited.name}»: новая"); sel.moved = null; onSaved(edited) },
+                    enabled = name.isNotBlank()) { Text(t("shared_string_save")) }
+            } else {
+                Text(t(if (edited != p) "app_saving" else "app_saved_auto"), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically))
+                OutlinedButton(onClick = { revert() }, enabled = edited != opened.copy(photos = p.photos, photoInfo = p.photoInfo, log = p.log)) {
+                    Text(t("app_revert"))
+                }
             }
         }
     }
@@ -677,7 +688,7 @@ private fun PointCard(
             onDismissRequest = { confirmDelete = false },
             title = { Text(t("app_delete_point_title")) },
             text = { Text(t("app_delete_point_text", p.name)) },
-            confirmButton = { TextButton(onClick = { places.savePoint(p.copy(deleted = true), "Точка «${p.name}»: удалена"); confirmDelete = false; onBack() }) {
+            confirmButton = { TextButton(onClick = { gone[0] = true; places.savePoint(p.copy(deleted = true), "Точка «${p.name}»: удалена"); confirmDelete = false; onBack() }) {
                 Text(t("shared_string_delete")) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(t("shared_string_cancel")) } },
         )
@@ -691,14 +702,17 @@ private fun TrackCard(
     onSnap: (List<Pair<Double, Double>>, String) -> Unit = { _, _ -> },
 ) {
     val t = LocalStrings.current
-    var name by remember(tr.id, tr) { mutableStateOf(tr.name) }
-    var folder by remember(tr.id, tr) { mutableStateOf(tr.folder) }
-    var tags by remember(tr.id, tr) { mutableStateOf(tr.tags.joinToString(", ")) }
-    var kind by remember(tr.id, tr) { mutableStateOf(tr.kind) }
-    var status by remember(tr.id, tr) { mutableStateOf(tr.status) }
+    val opened = remember(tr.id) { tr }
+    var name by remember(tr.id) { mutableStateOf(tr.name) }
+    var folder by remember(tr.id) { mutableStateOf(tr.folder) }
+    var tags by remember(tr.id) { mutableStateOf(tr.tags.joinToString(", ")) }
+    var kind by remember(tr.id) { mutableStateOf(tr.kind) }
+    var status by remember(tr.id) { mutableStateOf(tr.status) }
     var confirmDelete by remember { mutableStateOf(false) }
     val edited = tr.copy(name = name.trim(), folder = folder.trim().trim('/'), tags = tagsOf(tags), kind = kind, status = status)
-    val changed = edited != tr
+    val gone = remember(tr.id) { booleanArrayOf(false) }
+    AutoSave(tr.id, edited, tr, enabled = name.isNotBlank(), stopped = { gone[0] }) { e -> places.saveTrack(e, "Трек «${e.name}»: правка") }
+    val revertTo = tr.copy(name = opened.name, folder = opened.folder, tags = opened.tags, kind = opened.kind, status = opened.status)
     val visible = tr.id in settings.visibleTracks
     val st = tr.stats
     fun fit() {
@@ -753,11 +767,12 @@ private fun TrackCard(
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { confirmDelete = true }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.weight(1f))
-            OutlinedButton(onClick = { name = tr.name; folder = tr.folder; tags = tr.tags.joinToString(", "); kind = tr.kind; status = tr.status },
-                enabled = changed) { Text(t("shared_string_cancel")) }
-            Button(onClick = { places.saveTrack(edited, "Трек «${edited.name}»: правка") }, enabled = changed && name.isNotBlank()) {
-                Text(t("shared_string_save"))
-            }
+            Text(t(if (edited != tr) "app_saving" else "app_saved_auto"), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically))
+            OutlinedButton(onClick = {
+                name = opened.name; folder = opened.folder; tags = opened.tags.joinToString(", "); kind = opened.kind; status = opened.status
+                places.saveTrack(revertTo, "Трек «${opened.name}»: правки отменены")
+            }, enabled = edited != revertTo) { Text(t("app_revert")) }
         }
     }
     if (confirmDelete) {
@@ -767,6 +782,7 @@ private fun TrackCard(
             title = { Text(t("app_delete_track_title")) },
             text = { Text(t("app_delete_point_text", tr.name)) },
             confirmButton = { TextButton(onClick = {
+                gone[0] = true
                 places.saveTrack(tr.copy(deleted = true), "Трек «${tr.name}»: удалён")
                 onSettings { s -> s.copy(visibleTracks = s.visibleTracks - tr.id) }
                 confirmDelete = false; onBack()
@@ -794,4 +810,20 @@ fun PublishRow(places: PlacesController, pointIds: List<String>, trackIds: List<
         }
         done?.let { Text(t("app_share_published", it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
     }
+}
+
+/**
+ * Автосохранение: [value] отличается от сохранённого [saved] — записать через [delayMs] после
+ * последней правки, а при уходе (смене [key] или закрытии) — сразу.
+ */
+@Composable
+fun <T> AutoSave(key: Any, value: T, saved: T, enabled: Boolean, delayMs: Long = 1000, stopped: () -> Boolean = { false }, save: (T) -> Unit) {
+    val latest by androidx.compose.runtime.rememberUpdatedState(value)
+    val latestSaved by androidx.compose.runtime.rememberUpdatedState(saved)
+    val latestSave by androidx.compose.runtime.rememberUpdatedState(save)
+    val on by androidx.compose.runtime.rememberUpdatedState(enabled)
+    androidx.compose.runtime.LaunchedEffect(key, value, enabled) {
+        if (enabled && value != saved) { kotlinx.coroutines.delay(delayMs); if (!stopped()) save(value) }
+    }
+    androidx.compose.runtime.DisposableEffect(key) { onDispose { if (on && !stopped() && latest != latestSaved) latestSave(latest) } }
 }

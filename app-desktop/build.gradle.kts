@@ -17,6 +17,7 @@ dependencies {
     implementation(compose.material3)
     implementation("org.jetbrains.compose.material:material-icons-extended-desktop:1.7.3")
     testImplementation(kotlin("test"))
+    testImplementation(kotlin("reflect"))
 }
 
 tasks.test { useJUnitPlatform() }

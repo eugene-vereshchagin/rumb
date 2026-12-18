@@ -229,11 +229,11 @@ private fun runApp(
                     settings.value = settings.value.copy(uiScale = 0f); true
                 }
                 // F10 — меню (и когда его кнопка скрыта)
-                e.key == Key.F10 -> { uiScope.launch { if (screen.drawer.isOpen) screen.drawer.close() else screen.drawer.open() }; true }
+                e.key == Key.F10 -> { screen.menuOpen = !screen.menuOpen; if (!screen.menuOpen && settings.value.menuPinned) settings.value = settings.value.copy(menuPinned = false); true }
                 e.key == Key.F3 -> { settings.value = settings.value.copy(showDebug = !settings.value.showDebug); true }
                 // Открыто меню или диалог — Escape закрывает только его
                 e.key == Key.Escape && OpenPopups.count > 0 -> false
-                e.key == Key.Escape && screen.drawer.isOpen -> { uiScope.launch { screen.drawer.close() }; true }
+                e.key == Key.Escape && screen.menuOpen && !settings.value.menuPinned -> { screen.menuOpen = false; true }
                 // линейка: Esc — закрыть, Backspace / Ctrl+Z — убрать последнюю точку
                 e.key == Key.Escape && screen.areaSelect -> { screen.areaSelect = false; true }
                 e.key == Key.Escape && screen.measure.active -> { screen.measure.close(); true }
@@ -256,11 +256,9 @@ private fun runApp(
                 }
                 e.isCtrlPressed && e.key == Key.Comma -> {
                     screen.panel = Panel.SETTINGS
-                    uiScope.launch { screen.drawer.close() }
+                    if (!settings.value.menuPinned) screen.menuOpen = false
                     true
                 }
-                // Открыто меню — карту клавишами не трогаем
-                screen.drawer.isOpen -> false
                 // Клавиши карты — только когда не открыта панель (там могут вводить текст)
                 screen.panel != null -> false
                 e.key == Key.Plus || e.key == Key.Equals || e.key == Key.NumPadAdd -> { map.zoomBy(1f); true }
@@ -320,7 +318,8 @@ private fun LocationOnMap(location: osmand.app.location.LocationService, map: Ma
     androidx.compose.runtime.DisposableEffect(keepOn) {
         val proc = if (keepOn) runCatching {
             ProcessBuilder("systemd-inhibit", "--what=idle:sleep", "--who=Rumb", "--why=Карта ведётся за местом",
-                "--mode=block", "sleep", "infinity").redirectErrorStream(true).start()
+                // держится, пока жив процесс приложения: при падении или жёстком выходе не остаётся висеть
+                "--mode=block", "tail", "--pid=${ProcessHandle.current().pid()}", "-f", "/dev/null").redirectErrorStream(true).start()
         }.getOrNull() else null
         onDispose { proc?.destroy() }
     }
