@@ -123,9 +123,9 @@ class PlacesSelection {
     val openGroups = mutableStateListOf<String>()
     val openFolders = mutableStateListOf<String>()
 
-    fun newPoint(lat: Double, lon: Double) {
+    fun newPoint(lat: Double, lon: Double, name: String = "") {
         pointId = null; trackId = null
-        draft = Point(id = newId(), lat = lat, lon = lon, name = "", groupId = lastGroupId, time = Instant.now().toString())
+        draft = Point(id = newId(), lat = lat, lon = lon, name = name, groupId = lastGroupId, time = Instant.now().toString())
     }
 
     /** Закрыть открытую карточку (true — была открыта). */

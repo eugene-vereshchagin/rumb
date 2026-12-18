@@ -73,8 +73,9 @@ fun main() {
     val startError = map.awaitReady()?.let { it.message ?: it.toString() }
     val maps = MapsManager(settings.value.mapsDir, onMapsChanged = map::rescanMaps)
     val places = PlacesController(settings.value.storeDir)
+    val search = osmand.app.search.SearchService()
 
-    runApp(settings, map, maps, startError, styles, places)
+    runApp(settings, map, maps, startError, styles, places, search)
 
     // Освобождение нативных ресурсов ядра при выходе роняет драйвер — выходим без деструкторов,
     // сохранив настройки и положение карты
@@ -90,6 +91,7 @@ private fun runApp(
     startError: String?,
     styles: MapStyles?,
     places: PlacesController,
+    search: osmand.app.search.SearchService,
 ) = application(exitProcessOnExit = false) {
     val screen = remember { ScreenState() }
     // Выход — только так: Compose после закрытия окна вызвал бы System.exit, а он запускает
@@ -172,7 +174,9 @@ private fun runApp(
                 e.key == Key.Escape && screen.drawer.isOpen -> { uiScope.launch { screen.drawer.close() }; true }
                 // в карточке своей точки или трека — обратно к списку
                 e.key == Key.Escape && screen.panel == Panel.MY_PLACES && screen.places.closeCard() -> true
+                e.key == Key.Escape && screen.panel == Panel.SEARCH && screen.search.selected != null -> { screen.search.selected = null; true }
                 e.key == Key.Escape && screen.panel != null -> { screen.panel = null; true }
+                e.isCtrlPressed && e.key == Key.F -> { screen.panel = Panel.SEARCH; true }
                 e.isCtrlPressed && e.key == Key.Comma -> {
                     screen.panel = Panel.SETTINGS
                     uiScope.launch { screen.drawer.close() }
@@ -193,7 +197,7 @@ private fun runApp(
         val density = remember(base, s.effectiveScale) { Density(base.density * s.effectiveScale, base.fontScale) }
         CompositionLocalProvider(LocalStrings provides strings, LocalDensity provides density) {
             AppTheme(dark) {
-                MainScreen(map, maps, settings, screen, startError, styles, night, places)
+                MainScreen(map, maps, settings, screen, startError, styles, night, places, search)
                 PlacesOnMap(places, map, s, screen)
             }
         }
@@ -213,11 +217,15 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     LaunchedEffect(data.revision, s.visibleTracks, px) {
         map.setLines(places.lines(data, s.visibleTracks, 5f * px))
     }
-    // выбранная точка или новая, ещё не сохранённая
+    // выбранная точка или новая, ещё не сохранённая; в поиске — найденное место
     val selected = (screen.places.draft ?: screen.places.pointId?.let { id -> data.points.firstOrNull { it.id == id } })
         ?.takeIf { screen.panel == Panel.MY_PLACES }
-    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, px) {
-        if (selected == null) map.setHighlight(null, null, null)
-        else map.setHighlight(selected.lat, selected.lon, MarkerIcons.ring((44 * px).toInt(), 0xFF2E6B4F.toInt()))
+    val found = screen.search.selected?.takeIf { screen.panel == Panel.SEARCH }
+    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, found, px) {
+        when {
+            selected != null -> map.setHighlight(selected.lat, selected.lon, MarkerIcons.ring((44 * px).toInt(), 0xFF2E6B4F.toInt()))
+            found != null -> map.setHighlight(found.lat, found.lon, MarkerIcons.pin((30 * px).toInt(), 0xFFD84315.toInt()))
+            else -> map.setHighlight(null, null, null)
+        }
     }
 }

@@ -1,0 +1,29 @@
+plugins {
+    id 'base'
+    id 'de.undercouch.download' version '5.7.0' apply false
+}
+// build.gradle OsmAnd-java ссылается на класс задачи Download
+subprojects { ext.Download = de.undercouch.gradle.tasks.download.Download }
+allprojects { repositories { mavenCentral(); google() } }
+
+// Ресурсы OsmAnd-java (типы POI, правила поиска, маршрутизация) — из клона OsmAnd-resources;
+// собираем их в отдельный jar, не трогая исходники клона.
+def res = file('../../OsmAnd-resources')
+tasks.register('resourcesJar', Jar) {
+    archiveFileName = 'osmand-resources.jar'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    from("$res/routing") { include '*.xml'; into 'net/osmand/router' }
+    from("$res/abbr") { include 'rules*.xml'; into 'net/osmand/search/rules' }
+    from("$res/obf_creation") { include 'rendering_types.xml'; into 'net/osmand/osm' }
+    from("$res/poi") { include 'poi_types.xml', 'activities.json'; into 'net/osmand/osm' }
+}
+
+tasks.register('dist', Sync) {
+    dependsOn ':OsmAnd-java:jar', ':OsmAnd-shared:jvmJar', 'resourcesJar'
+    into '../third_party/osmand-java'
+    from(project(':OsmAnd-java').tasks.named('jar'))
+    from(project(':OsmAnd-shared').tasks.named('jvmJar'))
+    from(tasks.named('resourcesJar'))
+    from({ project(':OsmAnd-java').configurations.runtimeClasspath.filter { it.name.endsWith('.jar') && !it.name.startsWith('OsmAnd-shared') } })
+    preserve { include 'VERSION' }
+}

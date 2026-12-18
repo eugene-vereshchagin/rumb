@@ -102,6 +102,19 @@ object MarkerIcons {
         MarkerIcon("ring|$s|$argb", s, s, pixels(surface, s, s))
     }
 
+    /** Метка найденного места: цветной круг с белой обводкой и точкой. */
+    fun pin(sizePx: Int, argb: Int): MarkerIcon = markerCache.getOrPut("pin|$sizePx|$argb") {
+        val s = sizePx
+        val surface = Surface.makeRaster(ImageInfo(s, s, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+        val c = surface.canvas
+        val r = s / 2f
+        c.drawCircle(r, r, r - 1f, Paint().apply { color = 0x55000000; isAntiAlias = true })
+        c.drawCircle(r, r, r - 2f, Paint().apply { color = 0xFFFFFFFF.toInt(); isAntiAlias = true })
+        c.drawCircle(r, r, r * 0.72f, Paint().apply { color = argb; isAntiAlias = true })
+        c.drawCircle(r, r, r * 0.22f, Paint().apply { color = 0xFFFFFFFF.toInt(); isAntiAlias = true })
+        MarkerIcon("pin|$s|$argb", s, s, pixels(surface, s, s))
+    }
+
     private fun render(icon: String?, color: Int, background: String?, sizePx: Int): Triple<Int, Int, ByteArray> {
         val pad = (sizePx * 0.12f).toInt().coerceAtLeast(2)
         val s = sizePx + pad * 2

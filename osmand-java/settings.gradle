@@ -1,0 +1,12 @@
+pluginManagement { repositories { gradlePluginPortal(); mavenCentral(); google() } }
+// Отдельная сборка OsmAnd-java и OsmAnd-shared (цель jvm) из клона ../../OsmAnd:
+// у них свой Kotlin 2.0 и свои плагины, в общую сборку приложения их не смешиваем.
+// Результат — jar-файлы в ../third_party/osmand-java (scripts/build-osmand-java.sh).
+rootProject.name = "osmand-java-build"
+gradle.ext.java_shared_conf = 'jvmPublicConfig'
+include ':OsmAnd-java'
+project(':OsmAnd-java').projectDir = new File(settingsDir, '../../OsmAnd/OsmAnd-java')
+include ':OsmAnd-shared'
+// свой файл сборки (shared/build.gradle) над исходниками клона: jvm.build.gradle из клона
+// публикует components.java, которого у KMP-проекта на новом Gradle нет
+project(':OsmAnd-shared').projectDir = new File(settingsDir, 'shared')

@@ -16,6 +16,18 @@ dependencies {
     api("org.lwjgl:lwjgl-opengl")
     runtimeOnly("org.lwjgl:lwjgl::$lwjglNatives")
     runtimeOnly("org.lwjgl:lwjgl-opengl::$lwjglNatives")
+
+    // OsmAnd-java и OsmAnd-shared (поиск, позже маршруты): собираются отдельно —
+    // scripts/build-osmand-java.sh → third_party/osmand-java. Kotlin и kotlinx берём
+    // обычными зависимостями, чтобы Gradle выбрал одну (новую) версию на всё приложение.
+    api(fileTree("${rootDir}/third_party/osmand-java") {
+        include("*.jar")
+        exclude("kotlin-stdlib*", "kotlinx-*", "annotations-*")
+    })
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.6.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-io-core:0.7.0")
 }
 
 dependencies {
@@ -29,5 +41,15 @@ tasks.test {
     (findProperty("netTest") as String?)?.let {
         systemProperty("osmand.netTest", it)
         outputs.upToDateWhen { false }
+    }
+}
+
+// Поиск по настоящим картам — только по запросу: -PsearchObf=<папка с .obf>
+tasks.test {
+    (findProperty("searchObf") as String?)?.let {
+        systemProperty("osmand.searchObf", it)
+        outputs.upToDateWhen { false }
+        testLogging { showStandardStreams = true }
+        maxHeapSize = "1g"
     }
 }

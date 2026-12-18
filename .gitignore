@@ -6,3 +6,4 @@ build/
 /third_party/osmand-icons/
 *.iml
 .idea/
+/third_party/osmand-java/

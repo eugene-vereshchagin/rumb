@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerState
@@ -66,7 +67,7 @@ import kotlin.math.abs
 
 /** Боковые панели; [titleKey] — строка OsmAnd. */
 enum class Panel(val titleKey: String) {
-    MY_PLACES("shared_string_my_places"), MAPS("shared_string_maps"), CONFIGURE_MAP("configure_map"),
+    SEARCH("shared_string_search"), MY_PLACES("shared_string_my_places"), MAPS("shared_string_maps"), CONFIGURE_MAP("configure_map"),
     CONFIGURE_SCREEN("layer_map_appearance"), SETTINGS("shared_string_settings"),
 }
 
@@ -75,6 +76,7 @@ class ScreenState {
     var panel by mutableStateOf<Panel?>(null)
     val drawer = DrawerState(DrawerValue.Closed)
     val places = PlacesSelection()
+    val search = SearchSelection()
     var importOpen by mutableStateOf(false)
 }
 
@@ -88,6 +90,7 @@ fun MainScreen(
     styles: MapStyles?,
     night: Boolean,
     places: PlacesController,
+    search: osmand.app.search.SearchService,
 ) {
     val s by settings.collectAsState()
     val camera by map.camera.collectAsState()
@@ -236,6 +239,14 @@ fun MainScreen(
                         }
                     }
                 }
+                // поиск, как в OsmAnd, — отдельной кнопкой на карте (и Ctrl+F)
+                if (screen.panel == null) Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                    Hint(tr("shared_string_search") + " (Ctrl+F)") {
+                        IconButton(onClick = { screen.panel = Panel.SEARCH }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Filled.Search, tr("shared_string_search"))
+                        }
+                    }
+                }
             }
 
             // Правый край: компас и зум
@@ -323,8 +334,12 @@ fun MainScreen(
                 // в карточке своей точки или трека — один заголовок, карточки
                 val card = p == Panel.MY_PLACES && screen.places.let { it.draft != null || it.pointId != null || it.trackId != null }
                 // «назад» в панели — обратно в меню, как в OsmAnd
-                SidePanel(tr(p.titleKey), onClose = { screen.panel = null; scope.launch { drawer.open() } }, showHeader = !card) {
+                SidePanel(tr(p.titleKey), onClose = { screen.panel = null; if (p != Panel.SEARCH) scope.launch { drawer.open() } }, showHeader = !card) {
                     when (p) {
+                        Panel.SEARCH -> SearchPanel(search, screen.search, map, s, installed.map { it.file }, onAddPoint = { f ->
+                            screen.places.newPoint(f.lat, f.lon, f.name)
+                            screen.panel = Panel.MY_PLACES
+                        })
                         Panel.MAPS -> MapsPanel(maps)
                         Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
                             onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true })

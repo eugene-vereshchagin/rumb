@@ -149,3 +149,8 @@ shared_string_other
 shared_string_next_event
 shared_string_map_center
 shared_string_add
+nothing_found
+nothing_found_descr
+search_hint
+search_categories
+shared_string_show_on_map
