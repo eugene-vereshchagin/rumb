@@ -1,0 +1,114 @@
+package osmand.model
+
+import kotlinx.serialization.Serializable
+import java.util.UUID
+
+/** Постоянный идентификатор: не зависит от имени и файла, не меняется при переименовании. */
+fun newId(): String = UUID.randomUUID().toString()
+
+/** Запись журнала точки или трека: что случилось и когда (ISO-8601, UTC). */
+@Serializable
+data class LogEntry(
+    val time: String,
+    val text: String,
+    /** Ссылка на трек, если запись о нём («был рядом …»). */
+    val trackId: String? = null,
+)
+
+/**
+ * Точка (избранное OsmAnd). Хранится в `points/<id>.json`.
+ *
+ * Иконка, цвет и форма значка — как в OsmAnd; форма кодирует [status] (см. [PointStatus]).
+ * Всё, чего модель не понимает (адреса, amenity_*, osm_tag_* …), лежит в [extensions]
+ * без изменений и возвращается при выгрузке в GPX.
+ */
+@Serializable
+data class Point(
+    val id: String,
+    val lat: Double,
+    val lon: Double,
+    val name: String,
+    val groupId: String? = null,
+    val ele: Double? = null,
+    val description: String? = null,
+    /** Время создания из GPX (`<time>`), ISO-8601. */
+    val time: String? = null,
+    val icon: String? = null,
+    val color: String? = null,
+    /** Форма значка OsmAnd: circle, square, octagon … */
+    val background: String? = null,
+    val status: PointStatus? = null,
+    val address: String? = null,
+    val tags: List<String> = emptyList(),
+    /** Прочие расширения OsmAnd (`osmand:<имя>` → значение) — как были. */
+    val extensions: Map<String, String> = emptyMap(),
+    val log: List<LogEntry> = emptyList(),
+    /** Удаление — пометка, а не стирание. */
+    val deleted: Boolean = false,
+)
+
+/** Группа точек (`groups/<id>.json`). Имя как в OsmAnd: подгруппы через «/» («Plans/Сванети»). */
+@Serializable
+data class Group(
+    val id: String,
+    val name: String,
+    val color: String? = null,
+    val icon: String? = null,
+    val background: String? = null,
+    val pinned: Boolean = false,
+    val hidden: Boolean = false,
+    val deleted: Boolean = false,
+)
+
+/** Вид трека: пройденный (запись) или план. */
+@Serializable
+enum class TrackKind { RECORDED, PLAN }
+
+/** Статус трека сверх вида. */
+@Serializable
+enum class TrackStatus {
+    /** План выполнен: связан с реальным треком ([Track.doneByTrackId]). */
+    PLAN_DONE,
+    NEEDS_SCOUTING,
+}
+
+/** Сводка по содержимому трека — для списков и карты без чтения GPX. */
+@Serializable
+data class TrackStats(
+    val points: Int = 0,
+    val segments: Int = 0,
+    val waypoints: Int = 0,
+    val routePoints: Int = 0,
+    val lengthMeters: Double = 0.0,
+    val start: String? = null,
+    val end: String? = null,
+    val minLat: Double? = null,
+    val minLon: Double? = null,
+    val maxLat: Double? = null,
+    val maxLon: Double? = null,
+    /** Файл читается не до конца (битая разметка); содержимое хранится как есть. */
+    val damaged: Boolean = false,
+)
+
+/**
+ * Трек: `tracks/<id>.gpx` (содержимое как есть) и `tracks/<id>.json` (это).
+ * У пройденных меняются только имя, папка, метки и статус; у планов — и содержимое.
+ */
+@Serializable
+data class Track(
+    val id: String,
+    /** Имя как в OsmAnd — имя файла без «.gpx», пробелы и всё прочее как есть. */
+    val name: String,
+    /** Папка, «/» между уровнями; пусто — корень. */
+    val folder: String = "",
+    val kind: TrackKind = TrackKind.RECORDED,
+    val status: TrackStatus? = null,
+    val doneByTrackId: String? = null,
+    val tags: List<String> = emptyList(),
+    /** SHA-256 содержимого GPX: узнавать тот же трек при повторном импорте. */
+    val sha256: String,
+    val sizeBytes: Long = 0,
+    val stats: TrackStats = TrackStats(),
+    val log: List<LogEntry> = emptyList(),
+    val deleted: Boolean = false,
+)

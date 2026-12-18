@@ -1,0 +1,160 @@
+package osmand.model.store
+
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
+import org.eclipse.jgit.api.Git
+import org.eclipse.jgit.lib.PersonIdent
+import osmand.model.Group
+import osmand.model.Point
+import osmand.model.Track
+import java.io.Closeable
+import java.io.File
+import java.time.Instant
+
+/** Коммит хранилища: для истории изменений. */
+data class StoreCommit(val id: String, val time: Instant, val message: String)
+
+/**
+ * Хранилище точек и треков — git-репозиторий (раскладка из плана):
+ * ```
+ * points/<id>.json   groups/<id>.json   tracks/<id>.gpx + tracks/<id>.json
+ * ```
+ * Каждое изменение — коммит ([change]). Удаление — пометка `deleted`, файлы не стираются.
+ * Всё держится в памяти (сотни точек и треков — мелочь), содержимое GPX читается с диска.
+ */
+class DataStore private constructor(val dir: File, private val git: Git) : Closeable {
+    private val points = LinkedHashMap<String, Point>()
+    private val groups = LinkedHashMap<String, Group>()
+    private val tracks = LinkedHashMap<String, Track>()
+
+    /** Все точки, включая помеченные удалёнными. */
+    val allPoints: Collection<Point> get() = points.values
+    val allGroups: Collection<Group> get() = groups.values
+    val allTracks: Collection<Track> get() = tracks.values
+
+    fun point(id: String) = points[id]
+    fun group(id: String) = groups[id]
+    fun track(id: String) = tracks[id]
+
+    /** Файл содержимого трека. */
+    fun trackFile(id: String) = File(dir, "tracks/$id.gpx")
+
+    /** Правка внутри одного коммита. */
+    inner class Change internal constructor() {
+        internal val touched = LinkedHashSet<String>()
+
+        fun put(p: Point) { points[p.id] = p; write("points/${p.id}.json", json.encodeToString(Point.serializer(), p)) }
+        fun put(g: Group) { groups[g.id] = g; write("groups/${g.id}.json", json.encodeToString(Group.serializer(), g)) }
+
+        /** Сведения о треке; [gpx] — новое содержимое (при импорте и правке плана). */
+        fun put(t: Track, gpx: File? = null) {
+            if (gpx != null) {
+                val target = trackFile(t.id)
+                target.parentFile.mkdirs()
+                val tmp = File(target.parentFile, target.name + ".tmp")
+                gpx.copyTo(tmp, overwrite = true)
+                replace(tmp, target)
+                touched += "tracks/${t.id}.gpx"
+            }
+            require(trackFile(t.id).isFile) { "Нет содержимого трека ${t.id}" }
+            tracks[t.id] = t
+            write("tracks/${t.id}.json", json.encodeToString(Track.serializer(), t))
+        }
+
+        private fun write(path: String, text: String) {
+            val f = File(dir, path)
+            f.parentFile.mkdirs()
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(text + "\n")
+            replace(tmp, f)
+            touched += path
+        }
+    }
+
+    /**
+     * Применить правку и закоммитить её с сообщением [message]. Если ничего не изменилось —
+     * коммита нет, возвращается null.
+     */
+    @Synchronized
+    fun change(message: String, block: Change.() -> Unit): StoreCommit? {
+        val c = Change()
+        c.block()
+        if (c.touched.isEmpty()) return null
+        val add = git.add()
+        c.touched.forEach { add.addFilepattern(it) }
+        add.call()
+        if (git.status().call().isClean) return null
+        val commit = git.commit().setMessage(message).setAuthor(author()).setCommitter(author()).call()
+        return StoreCommit(commit.name, Instant.ofEpochSecond(commit.commitTime.toLong()), commit.fullMessage)
+    }
+
+    /** История изменений, новые сверху. */
+    fun history(limit: Int = 100): List<StoreCommit> =
+        git.log().setMaxCount(limit).call().map { StoreCommit(it.name, Instant.ofEpochSecond(it.commitTime.toLong()), it.fullMessage) }
+
+    override fun close() = git.close()
+
+    private fun load() {
+        fun <T> each(sub: String, parse: (String) -> T, put: (T) -> Unit) {
+            File(dir, sub).listFiles { f -> f.name.endsWith(".json") }?.sortedBy { it.name }?.forEach { f ->
+                runCatching { put(parse(f.readText())) }
+                    .onFailure { System.err.println("Хранилище: не прочитан ${f.path}: ${it.message}") }
+            }
+        }
+        each("groups", { json.decodeFromString(Group.serializer(), it) }) { groups[it.id] = it }
+        each("points", { json.decodeFromString(Point.serializer(), it) }) { points[it.id] = it }
+        each("tracks", { json.decodeFromString(Track.serializer(), it) }) { tracks[it.id] = it }
+    }
+
+    companion object {
+        @OptIn(ExperimentalSerializationApi::class)
+        val json = Json {
+            prettyPrint = true
+            prettyPrintIndent = "  "
+            encodeDefaults = false
+            explicitNulls = false
+            ignoreUnknownKeys = true
+        }
+
+        /** Открыть хранилище; если папки или репозитория нет — создать. */
+        fun open(dir: File): DataStore {
+            dir.mkdirs()
+            val git = if (File(dir, ".git").isDirectory) Git.open(dir) else Git.init().setDirectory(dir).setInitialBranch("main").call()
+            val store = DataStore(dir, git)
+            if (!git.repository.resolve("HEAD").let { it != null }) {
+                File(dir, "README.md").writeText(
+                    """
+                    |# Точки и треки OsmAnd Desktop
+                    |
+                    |Хранилище приложения: каждое изменение — коммит. Руками не править.
+                    |
+                    |- `points/<id>.json` — точки, `groups/<id>.json` — группы точек;
+                    |- `tracks/<id>.gpx` — содержимое трека как есть, `tracks/<id>.json` — имя, папка, вид, статус.
+                    |
+                    |Удаление — пометка `"deleted": true`, файлы не стираются.
+                    |""".trimMargin()
+                )
+                File(dir, ".gitignore").writeText("*.tmp\n")
+                git.add().addFilepattern("README.md").addFilepattern(".gitignore").call()
+                git.commit().setMessage("Новое хранилище").setAuthor(store.author()).setCommitter(store.author()).call()
+            }
+            store.load()
+            return store
+        }
+
+        private fun replace(tmp: File, target: File) {
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+
+    /** Автор коммитов: из настроек git пользователя, иначе — приложение. */
+    private fun author(): PersonIdent {
+        val cfg = git.repository.config
+        val name = cfg.getString("user", null, "name") ?: "OsmAnd Desktop"
+        val email = cfg.getString("user", null, "email") ?: "osmand-desktop@localhost"
+        return PersonIdent(name, email)
+    }
+}
