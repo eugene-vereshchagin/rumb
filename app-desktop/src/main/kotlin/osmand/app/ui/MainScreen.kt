@@ -26,6 +26,15 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ExpandMore
@@ -133,7 +142,10 @@ fun MainScreen(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val uiScope = androidx.compose.runtime.rememberCoroutineScope()
     if (screen.importOpen) ImportDialog(places, onClose = { screen.importOpen = false })
-    map.leftInsetPx = if (screen.panel != null) with(density) { PANEL_WIDTH.toPx() } else 0f
+    // ширина боковой панели: при перетаскивании — своя, в настройки — по отпусканию
+    var dragWidth by remember { mutableStateOf<Float?>(null) }
+    val panelWidth = (dragWidth ?: s.panelWidth.toFloat()).dp
+    map.leftInsetPx = if (screen.panel != null) with(density) { panelWidth.toPx() } else 0f
     val drawer = screen.drawer
     val scope = rememberCoroutineScope()
     var about by remember { mutableStateOf(false) }
@@ -327,7 +339,7 @@ fun MainScreen(
             }
 
             // Виджеты: панели OsmAnd; верх и низ — по центру видимой части карты (правее боковой панели)
-            val inset = if (screen.panel != null) PANEL_WIDTH else 0.dp
+            val inset = if (screen.panel != null) panelWidth else 0.dp
             val wd = WidgetData(camera, cursor, loc)
             WidgetPanelColumn(s, osmand.app.WidgetPanel.TOP, wd,
                 Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 12.dp))
@@ -395,7 +407,17 @@ fun MainScreen(
                 // в карточке своей точки или трека — один заголовок, карточки
                 val card = p == Panel.MY_PLACES && screen.places.let { it.draft != null || it.pointId != null || it.trackId != null }
                 // «назад» в панели — обратно в меню, как в OsmAnd
-                SidePanel(tr(p.titleKey) + if (p.perProfile) " · " + tr(s.profile.titleKey) else "", onClose = { screen.panel = null; if (p != Panel.SEARCH) scope.launch { drawer.open() } }, showHeader = !card) {
+                SidePanel(tr(p.titleKey) + if (p.perProfile) " · " + tr(s.profile.titleKey) else "", onClose = { screen.panel = null; if (p != Panel.SEARCH) scope.launch { drawer.open() } }, showHeader = !card,
+                    width = panelWidth,
+                    onResize = { dx ->
+                        dragWidth = ((dragWidth ?: s.panelWidth.toFloat()) + dx)
+                            .coerceIn(AppSettings.PANEL_WIDTH_MIN.toFloat(), AppSettings.PANEL_WIDTH_MAX.toFloat())
+                    },
+                    onResizeEnd = { reset ->
+                        val w = if (reset) AppSettings.PANEL_WIDTH_DEFAULT else (dragWidth ?: s.panelWidth.toFloat()).toInt()
+                        settings.value = settings.value.copy(panelWidth = w)
+                        dragWidth = null
+                    }) {
                     when (p) {
                         Panel.SEARCH -> SearchPanel(search, screen.search, map, s, installed.map { it.file }, onAddPoint = { f ->
                             screen.places.newPoint(f.lat, f.lon, f.name)
@@ -438,22 +460,49 @@ fun MainScreen(
     }
 }
 
-val PANEL_WIDTH = 420.dp
-
+/**
+ * Боковая панель; правый край тянется мышью ([onResize] — сдвиг в dp, [onResizeEnd] — отпустили;
+ * двойной щелчок по краю — ширина по умолчанию).
+ */
 @Composable
-private fun SidePanel(title: String, onClose: () -> Unit, showHeader: Boolean = true, content: @Composable () -> Unit) {
-    Surface(
-        Modifier.fillMaxHeight().width(PANEL_WIDTH),
-        shadowElevation = 8.dp,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    ) {
-        Column {
-            if (showHeader) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("shared_string_back")) }
-                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp))
+private fun SidePanel(
+    title: String, onClose: () -> Unit, showHeader: Boolean = true,
+    width: androidx.compose.ui.unit.Dp, onResize: (Float) -> Unit, onResizeEnd: (reset: Boolean) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    Box(Modifier.fillMaxHeight().width(width)) {
+        Surface(
+            Modifier.fillMaxSize(),
+            shadowElevation = 8.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        ) {
+            Column {
+                if (showHeader) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("shared_string_back")) }
+                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp))
+                }
+                content()
             }
-            content()
         }
+        // край для перетаскивания: курсор «↔», полоска видна при наведении
+        val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val hovered by hover.collectIsHoveredAsState()
+        var dragging by remember { mutableStateOf(false) }
+        Box(
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(8.dp)
+                .hoverable(hover)
+                .pointerHoverIcon(PointerIcon(java.awt.Cursor(java.awt.Cursor.E_RESIZE_CURSOR)))
+                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onResizeEnd(true) }) }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { dragging = true },
+                        onDragEnd = { dragging = false; onResizeEnd(false) },
+                        onDragCancel = { dragging = false; onResizeEnd(false) },
+                    ) { ch, dx -> ch.consume(); onResize(dx / density) }
+                }
+                .background(if (hovered || dragging) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color.Transparent),
+        )
     }
 }
 

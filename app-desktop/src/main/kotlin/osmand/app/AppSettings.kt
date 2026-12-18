@@ -120,6 +120,8 @@ data class AppSettings(
     val labels: MapLabels = MapLabels(locale = "ru"),
     /** Масштаб интерфейса и карты; 0 — как в системе ([UiScale.system]). */
     val uiScale: Float = 0f,
+    /** Ширина боковой панели (dp), меняется перетаскиванием её края. */
+    val panelWidth: Int = PANEL_WIDTH_DEFAULT,
     /** Окно: положение и размер в пикселях экрана; пусто — по умолчанию. */
     val window: WindowPlacement? = null,
     /** Хранилище точек и треков. */
@@ -179,6 +181,7 @@ data class AppSettings(
         p["map.transliterate"] = labels.transliterate.toString()
         p["map.showLocal"] = labels.showLocal.toString()
         p["uiScale"] = uiScale.toString()
+        p["ui.panelWidth"] = panelWidth.toString()
         window?.let { p["window"] = it.encode() }
         p["storeDir"] = storeDir.absolutePath
         p["places.visibleTracks"] = visibleTracks.joinToString(",")
@@ -249,6 +252,10 @@ data class AppSettings(
         }.distinctBy { it.kind }
 
         val defaultFile: File get() = File(AppPaths.configDir, "settings.properties")
+
+        const val PANEL_WIDTH_DEFAULT = 420
+        const val PANEL_WIDTH_MIN = 320
+        const val PANEL_WIDTH_MAX = 960
 
         /** Ключи, свои у каждого профиля. */
         private val PROFILE_PREFIXES = listOf("theme", "units", "coordFormat", "map.", "style.", "widgets", "screen.", "nav.")
@@ -338,6 +345,7 @@ data class AppSettings(
                     showLocal = b("map.showLocal") ?: false,
                 ) else oldLabels ?: def.labels,
                 uiScale = f("uiScale") ?: 0f,
+                panelWidth = (p.getProperty("ui.panelWidth")?.toIntOrNull() ?: PANEL_WIDTH_DEFAULT).coerceIn(PANEL_WIDTH_MIN, PANEL_WIDTH_MAX),
                 window = p.getProperty("window")?.let(WindowPlacement::decode),
                 storeDir = p.getProperty("storeDir")?.let { File(it).absoluteFile.normalize() }
                     ?: System.getProperty("osmand.storeDir")?.let(::File) ?: AppPaths.defaultStoreDir,
