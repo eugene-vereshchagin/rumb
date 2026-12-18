@@ -197,6 +197,7 @@ private fun runApp(
                 e.key == Key.Escape && OpenPopups.count > 0 -> false
                 e.key == Key.Escape && screen.drawer.isOpen -> { uiScope.launch { screen.drawer.close() }; true }
                 // линейка: Esc — закрыть, Backspace / Ctrl+Z — убрать последнюю точку
+                e.key == Key.Escape && screen.areaSelect -> { screen.areaSelect = false; true }
                 e.key == Key.Escape && screen.measure.active -> { screen.measure.close(); true }
                 screen.measure.active && (e.key == Key.Backspace || e.isCtrlPressed && e.key == Key.Z) -> { screen.measure.undo(); true }
                 e.isCtrlPressed && e.key == Key.M -> { screen.measure.toggle(); true }

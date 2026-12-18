@@ -63,3 +63,12 @@ tasks.test {
         testLogging { showStandardStreams = true }
     }
 }
+
+// Разбор regions.ocbf — только по запросу: -PregionsProbe=<папка>
+tasks.test {
+    (findProperty("regionsProbe") as String?)?.let {
+        systemProperty("osmand.regionsProbe", it)
+        outputs.upToDateWhen { false }
+        testLogging { showStandardStreams = true }
+    }
+}

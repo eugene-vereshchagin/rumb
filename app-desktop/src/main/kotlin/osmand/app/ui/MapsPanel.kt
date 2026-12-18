@@ -69,17 +69,22 @@ private const val BASEMAP = "World_basemap_2.obf.zip"
 fun continentName(key: String) = LocalStrings.current.or("app_continent_$key", key)
 
 @Composable
-fun MapsPanel(manager: MapsManager) {
+fun MapsPanel(manager: MapsManager, onSelectArea: () -> Unit = {}) {
     val installed by manager.installed.collectAsState()
     val catalog by manager.catalogState.collectAsState()
     val downloads by manager.downloads.collectAsState()
     var tab by rememberSaveable { mutableStateOf(if (installed.isEmpty()) 1 else 0) }
     var toDelete by remember { mutableStateOf<InstalledMap?>(null) }
 
+    val lang = LocalStrings.current.locale.language
+    val selection by manager.selection.collectAsState()
     LaunchedEffect(Unit) {
         manager.refreshInstalled()
         manager.loadCatalog()
     }
+    LaunchedEffect(lang) { manager.loadRegions(lang) }
+    // после выделения на карте — сразу во вкладку «Скачать»
+    LaunchedEffect(selection) { if (selection != null) tab = 1 }
 
     Column(Modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = tab) {
@@ -93,7 +98,7 @@ fun MapsPanel(manager: MapsManager) {
         }
         when (tab) {
             0 -> InstalledList(installed, catalog, downloads, manager, onDelete = { toDelete = it })
-            else -> CatalogList(catalog, installed, downloads, manager)
+            else -> RegionCatalog(catalog, installed, downloads, manager, onSelectArea)
         }
     }
 
@@ -191,89 +196,10 @@ private fun InstalledList(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CatalogList(
-    catalog: CatalogState,
-    installed: List<InstalledMap>,
-    downloads: Map<String, DownloadState>,
-    manager: MapsManager,
-) {
-    var query by rememberSaveable { mutableStateOf("") }
-    // что показывать: карты или файлы высот (OsmAnd: «Карты рельефа 3D»)
-    var kind by rememberSaveable { mutableStateOf(MapKind.MAP) }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(start = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (k in MapKind.entries) {
-                androidx.compose.material3.FilterChip(selected = kind == k, onClick = { kind = k },
-                    label = { Text(tr(when (k) {
-                        MapKind.MAP -> "app_kind_maps"
-                        MapKind.HEIGHTMAP -> "app_kind_heightmaps"
-                        MapKind.CONTOURS -> "app_kind_contours"
-                    })) })
-            }
-        }
-        if (kind != MapKind.MAP) Text(tr(if (kind == MapKind.HEIGHTMAP) "app_heightmaps_descr" else "app_contours_descr"), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Search, null) },
-                placeholder = { Text(tr("app_search_regions")) },
-                modifier = Modifier.weight(1f),
-            )
-            Hint(tr("app_refresh_catalog")) {
-                IconButton(onClick = { manager.loadCatalog(refresh = true) }) { Icon(Icons.Filled.Refresh, tr("app_refresh_catalog")) }
-            }
-        }
-        when (catalog) {
-            CatalogState.Idle, CatalogState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            is CatalogState.Failed -> Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(tr("app_catalog_failed", catalog.message), color = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = { manager.loadCatalog(refresh = true) }) { Text(tr("retry")) }
-            }
-            is CatalogState.Loaded -> {
-                val installedNames = installed.map { it.path }.toSet()
-                val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-                val filtered = catalog.maps.filter { it.kind == kind }.filter { m ->
-                    val hay = (m.title + " " + m.fileName).lowercase()
-                    words.all { it in hay }
-                }
-                val groups = filtered.groupBy { it.continent }
-                LazyColumn(Modifier.fillMaxSize()) {
-                    groups.forEach { (continent, maps) ->
-                        stickyHeader(key = "h-$continent") {
-                            Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    "${continentName(continent)} · ${maps.size}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                        items(maps, key = { it.fileName }) { m ->
-                            CatalogRow(m, m.targetPath in installedNames, downloads[m.fileName], manager)
-                        }
-                    }
-                    if (filtered.isEmpty()) {
-                        item { Text(tr("app_nothing_found"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CatalogRow(m: CatalogMap, isInstalled: Boolean, dl: DownloadState?, manager: MapsManager) {
+internal fun CatalogRow(m: CatalogMap, isInstalled: Boolean, dl: DownloadState?, manager: MapsManager, title: String = m.title) {
     ListItem(
-        headlineContent = { Text(m.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
             Column {
                 Text(tr("app_catalog_line", LocalStrings.current.formatSize(m.sizeBytes), m.date))
@@ -307,8 +233,8 @@ private fun DownloadProgress(dl: DownloadState?, onCancel: () -> Unit, onDismiss
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LinearProgressIndicator({ dl.progress }, Modifier.weight(1f))
-        Text("%d%%".format((dl.progress * 100).toInt()), style = MaterialTheme.typography.labelSmall)
+        if (dl.queued) LinearProgressIndicator(Modifier.weight(1f)) else LinearProgressIndicator({ dl.progress }, Modifier.weight(1f))
+        Text(if (dl.queued) tr("app_queued") else "%d%%".format((dl.progress * 100).toInt()), style = MaterialTheme.typography.labelSmall)
         IconButton(onClick = onCancel, modifier = Modifier.size(28.dp)) { Icon(Icons.Filled.Close, tr("shared_string_cancel"), Modifier.width(18.dp)) }
     }
 }
@@ -320,7 +246,7 @@ private fun KindTitle(title: String, kind: MapKind) {
         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (kind != MapKind.MAP) Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer,
             modifier = Modifier.padding(start = 8.dp)) {
-            Text(tr(if (kind == MapKind.HEIGHTMAP) "app_kind_heightmap_tag" else "app_kind_contours_tag"), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+            Text(tr(when (kind) { MapKind.HEIGHTMAP -> "app_kind_heightmap_tag"; MapKind.WIKI -> "app_kind_wiki_tag"; MapKind.ROADS -> "app_kind_roads_tag"; else -> "app_kind_contours_tag" }), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
         }
     }
 }

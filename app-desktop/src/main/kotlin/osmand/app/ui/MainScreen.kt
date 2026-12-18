@@ -1,5 +1,13 @@
 package osmand.app.ui
 
+import androidx.compose.material.icons.filled.Close
+
+import androidx.compose.material.icons.filled.CropFree
+
+import androidx.compose.ui.geometry.Offset
+
+import androidx.compose.foundation.gestures.detectDragGestures
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -115,6 +123,8 @@ class ScreenState {
     var importOpen by mutableStateOf(false)
     /** Линейка (измерение расстояния). */
     val measure = MeasureState()
+    /** Выделение области на карте для скачивания. */
+    var areaSelect by mutableStateOf(false)
     /** Раскрытые группы меню; «Мои данные» — главное, раскрыта сразу. */
     var openGroups by mutableStateOf(setOf(MenuGroup.DATA))
 }
@@ -381,6 +391,25 @@ fun MainScreen(
                 onToggleCenterMark = { settings.value = settings.value.copy(centerMark = !settings.value.centerMark) })
             // отметка центра карты: крестик (центр окна карты — точка, куда смотрит камера)
             if (s.centerMark) CenterMark(night, Modifier.align(Alignment.Center))
+            if (screen.areaSelect) AreaSelectOverlay(
+                onCancel = { screen.areaSelect = false },
+                onArea = { a, b ->
+                    // углы прямоугольника → широты/долготы (при наклоне карты — все четыре угла)
+                    val corners = listOf(a, Offset(a.x, b.y), b, Offset(b.x, a.y))
+                    val got = java.util.Collections.synchronizedList(ArrayList<Pair<Double, Double>>())
+                    var left = corners.size
+                    for (c in corners) map.locate(c.x, c.y) { ll, _ ->
+                        if (ll != null) got += ll
+                        uiScope.launch {
+                            if (--left > 0) return@launch
+                            screen.areaSelect = false
+                            val cat = (maps.catalogState.value as? osmand.app.CatalogState.Loaded)?.maps ?: return@launch
+                            if (got.isEmpty()) return@launch
+                            maps.selectArea(got.minOf { it.first }, got.minOf { it.second }, got.maxOf { it.first }, got.maxOf { it.second }, cat)
+                            screen.panel = Panel.MAPS
+                        }
+                    }
+                })
             WidgetPanelColumn(s, osmand.app.WidgetPanel.TOP, wd,
                 Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 12.dp))
             WidgetPanelColumn(s, osmand.app.WidgetPanel.BOTTOM, wd,
@@ -468,7 +497,7 @@ fun MainScreen(
                             screen.panel = Panel.MY_PLACES
                         })
                         Panel.VISITS -> VisitsPanel(places, map, s, screen.visits)
-                        Panel.MAPS -> MapsPanel(maps)
+                        Panel.MAPS -> MapsPanel(maps, onSelectArea = { screen.areaSelect = true; screen.panel = null })
                         Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
                             onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true })
                         Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
@@ -678,3 +707,43 @@ private fun CenterMark(night: Boolean, modifier: Modifier) {
 
 /** Цвет линейки — оранжевый, как у измерения в OsmAnd. */
 const val MEASURE_COLOR = 0xFFF57C00.toInt()
+
+/** Выделение прямоугольника мышью поверх карты (для «скачать всё, что задевает»). */
+@Composable
+private fun AreaSelectOverlay(onCancel: () -> Unit, onArea: (Offset, Offset) -> Unit) {
+    var start by remember { mutableStateOf<Offset?>(null) }
+    var end by remember { mutableStateOf<Offset?>(null) }
+    val color = MaterialTheme.colorScheme.primary
+    Box(Modifier.fillMaxSize().pointerHoverIcon(PointerIcon.Crosshair).pointerInput(Unit) {
+        detectDragGestures(
+            onDragStart = { start = it; end = it },
+            onDrag = { ch, d -> ch.consume(); end = (end ?: return@detectDragGestures) + d },
+            onDragEnd = {
+                val a = start; val b = end
+                start = null; end = null
+                if (a != null && b != null && (a - b).getDistance() > 8f)
+                    onArea(Offset(minOf(a.x, b.x), minOf(a.y, b.y)), Offset(maxOf(a.x, b.x), maxOf(a.y, b.y)))
+            },
+            onDragCancel = { start = null; end = null },
+        )
+    }) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            drawRect(Color.Black.copy(alpha = 0.12f))
+            val a = start; val b = end
+            if (a != null && b != null) {
+                val tl = Offset(minOf(a.x, b.x), minOf(a.y, b.y))
+                val sz = androidx.compose.ui.geometry.Size(kotlin.math.abs(a.x - b.x), kotlin.math.abs(a.y - b.y))
+                drawRect(color.copy(alpha = 0.18f), tl, sz)
+                drawRect(color, tl, sz, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            }
+        }
+        Surface(Modifier.align(Alignment.TopCenter).padding(top = 64.dp), shape = RoundedCornerShape(12.dp), shadowElevation = 4.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.CropFree, null, tint = MaterialTheme.colorScheme.primary)
+                Text(tr("app_select_area_tip"), Modifier.padding(horizontal = 10.dp, vertical = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, tr("shared_string_cancel")) }
+            }
+        }
+    }
+}

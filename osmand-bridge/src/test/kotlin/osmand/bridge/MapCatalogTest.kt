@@ -26,7 +26,8 @@ class MapCatalogTest {
               <srtmfeetcountry type="srtm_map" containerSize="1" name="Georgia_asia_2.srtmf.obf.zip"/>
             </osmand_regions>"""
         val all = MapCatalog.parse(xml.byteInputStream())
-        assertEquals(3, all.size)
+        assertEquals(5, all.size)
+        assertEquals("https://download.osmand.net/download?wiki=yes&file=Georgia_asia_2.wiki.obf.zip", all.single { it.kind == osmand.bridge.maps.MapKind.WIKI }.downloadUrl)
         val c = all.single { it.kind == osmand.bridge.maps.MapKind.CONTOURS }
         assertEquals("Georgia" to "asia", c.title to c.continent)
         assertEquals("Georgia_asia_2.srtm.obf", c.targetPath)

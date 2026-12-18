@@ -13,7 +13,7 @@ import java.util.zip.GZIPInputStream
 import javax.xml.parsers.SAXParserFactory
 
 /** Вид файла каталога: обычная карта (.obf), высоты (GeoTIFF «Карты рельефа 3D») или изолинии (.srtm.obf, в метрах). */
-enum class MapKind { MAP, HEIGHTMAP, CONTOURS }
+enum class MapKind { MAP, ROADS, WIKI, CONTOURS, HEIGHTMAP }
 
 /** Карта из каталога OsmAnd (download.osmand.net). */
 data class CatalogMap(
@@ -35,10 +35,14 @@ data class CatalogMap(
     /** Путь готового файла в папке карт: высоты лежат в `geotiff/`, как у OsmAnd. */
     val targetPath: String get() = if (kind == MapKind.HEIGHTMAP) "$GEOTIFF_DIR/$obfName" else obfName
     val zipped: Boolean get() = fileName.endsWith(".zip")
+    /** Регион по-OsmAnd'овски (download name): russia_voronezh_asia. */
+    val regionKey: String get() = MapCatalog.regionKey(fileName)
     val downloadUrl: String get() = "https://download.osmand.net/download?" +
         (when (kind) {
             MapKind.HEIGHTMAP -> "heightmap=yes"
             MapKind.CONTOURS -> "srtmcountry=yes"
+            MapKind.WIKI -> "wiki=yes"
+            MapKind.ROADS -> "road=yes"
             MapKind.MAP -> "standard=yes"
         }) + "&file=$fileName"
 
@@ -103,8 +107,12 @@ class MapCatalog(private val cacheFile: File) {
                         "map" -> MapKind.MAP
                         "geotiff" -> MapKind.HEIGHTMAP
                         "srtm_map" -> MapKind.CONTOURS
+                        "wikimap" -> MapKind.WIKI
+                        "road_map" -> MapKind.ROADS
                         else -> return
                     }
+                    if (kind == MapKind.ROADS && !a.getValue("name").orEmpty().endsWith(".road.obf.zip")) return
+                    if (kind == MapKind.WIKI && !a.getValue("name").orEmpty().endsWith(".wiki.obf.zip")) return
                     val name = a.getValue("name") ?: return
                     if (kind == MapKind.MAP && !name.endsWith(".obf.zip")) return
                     // изолинии — в метрах (в футах — .srtmf, их не берём)
@@ -134,11 +142,18 @@ class MapCatalog(private val cacheFile: File) {
         fun kindOf(fileName: String): MapKind = when {
             fileName.endsWith(".tif") -> MapKind.HEIGHTMAP
             fileName.contains(".srtm.obf") -> MapKind.CONTOURS
+            fileName.contains(".wiki.obf") -> MapKind.WIKI
+            fileName.contains(".road.obf") -> MapKind.ROADS
             else -> MapKind.MAP
         }
 
+        /** «Russia_voronezh_asia_2.wiki.obf.zip», «Heightmap_Russia_voronezh_asia.tif» → «russia_voronezh_asia». */
+        fun regionKey(fileName: String): String = fileName.removeSuffix(".zip").removeSuffix(".obf")
+            .removeSuffix(".srtm").removeSuffix(".wiki").removeSuffix(".road").removeSuffix(".tif")
+            .removePrefix("Heightmap_").removeSuffix("_2").lowercase()
+
         fun describe(fileName: String): Pair<String, String> {
-            val base = fileName.removeSuffix(".zip").removeSuffix(".obf").removeSuffix(".srtm").removeSuffix(".tif")
+            val base = fileName.removeSuffix(".zip").removeSuffix(".obf").removeSuffix(".srtm").removeSuffix(".wiki").removeSuffix(".road").removeSuffix(".tif")
                 .removePrefix("Heightmap_").removeSuffix("_2")
             val parts = base.split('_')
             val last = parts.last().lowercase()

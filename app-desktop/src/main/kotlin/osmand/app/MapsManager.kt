@@ -12,6 +12,10 @@ import osmand.bridge.maps.CatalogMap
 import osmand.bridge.maps.MapCatalog
 import osmand.bridge.maps.MapDownloader
 import osmand.bridge.maps.MapKind
+import osmand.bridge.maps.Region
+import osmand.bridge.maps.Regions
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -22,6 +26,19 @@ data class InstalledMap(val file: File, val title: String, val continent: String
     val path: String get() = if (kind == MapKind.HEIGHTMAP) "${CatalogMap.GEOTIFF_DIR}/${file.name}" else file.name
 }
 
+/** Насколько подробно качать регион: готовые наборы видов файлов. */
+enum class DetailLevel(val key: String, val kinds: Set<MapKind>) {
+    ROADS("app_detail_roads", setOf(MapKind.ROADS)),
+    MAP("app_detail_map", setOf(MapKind.MAP)),
+    WIKI("app_detail_wiki", setOf(MapKind.MAP, MapKind.WIKI)),
+    MOUNTAINS("app_detail_mountains", setOf(MapKind.MAP, MapKind.CONTOURS, MapKind.HEIGHTMAP)),
+    ALL("app_detail_all", setOf(MapKind.MAP, MapKind.WIKI, MapKind.CONTOURS, MapKind.HEIGHTMAP));
+
+    companion object {
+        fun of(kinds: Set<MapKind>) = entries.firstOrNull { it.kinds == kinds }
+    }
+}
+
 sealed interface CatalogState {
     data object Idle : CatalogState
     data object Loading : CatalogState
@@ -29,8 +46,8 @@ sealed interface CatalogState {
     data class Failed(val message: String) : CatalogState
 }
 
-/** Состояние скачивания одной карты. */
-data class DownloadState(val progress: Float, val error: String? = null)
+/** Состояние скачивания одной карты; [queued] — ждёт очереди. */
+data class DownloadState(val progress: Float, val error: String? = null, val queued: Boolean = false)
 
 /**
  * Управление картами: список установленных, каталог OsmAnd, скачивание и удаление.
@@ -56,8 +73,68 @@ class MapsManager(mapsDir: File, private val onMapsChanged: () -> Unit) {
     private val _downloads = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
     val downloads: StateFlow<Map<String, DownloadState>> = _downloads
 
+    // не больше двух скачиваний сразу, остальные ждут
+    private val queue = Semaphore(2)
+
+    private val _regions = MutableStateFlow<Regions?>(null)
+    /** Дерево регионов OsmAnd (названия на языке интерфейса). */
+    val regions: StateFlow<Regions?> = _regions
+    private var regionsLang: String? = null
+
+    /** Что входит в «Скачать всё» (по умолчанию — всё, кроме облегчённой карты дорог). */
+    val bundleKinds = MutableStateFlow(DetailLevel.ALL.kinds)
+
+    /** Регионы, задетые выделением на карте; null — выделения нет. */
+    val selection = MutableStateFlow<List<Region>?>(null)
+
     init {
         refreshInstalled()
+    }
+
+    fun loadRegions(lang: String) {
+        if (regionsLang == lang) return
+        regionsLang = lang
+        scope.launch {
+            _regions.value = runCatching { Regions.load(AppPaths.cacheDir, lang) }
+                .onFailure { System.err.println("regions: $it") }.getOrNull()
+            refreshInstalled()
+        }
+    }
+
+    /** Файлы каталога по региону и виду. */
+    fun filesByRegion(maps: List<CatalogMap>): Map<String, Map<MapKind, CatalogMap>> =
+        maps.groupBy { it.regionKey }.mapValues { (_, l) -> l.associateBy { it.kind } }
+
+    /**
+     * «Всё» для региона: его файлы выбранных видов; чего нет у самого региона (Википедия у
+     * областей России — по федеральному округу) — берётся у ближайшего старшего региона.
+     * Регион без своей карты (Россия, Канада) — набор всех его частей.
+     */
+    fun bundle(r: Region, files: Map<String, Map<MapKind, CatalogMap>>, kinds: Set<MapKind> = bundleKinds.value): List<CatalogMap> {
+        val own = r.downloadName?.let { files[it] }
+        if (own?.get(MapKind.MAP) == null) return r.children.flatMap { bundle(it, files, kinds) }.distinct()
+        val have = _installed.value.map { it.path }.toSet()
+        return kinds.sorted().mapNotNull { k ->
+            // облегчённая карта не нужна, если полная уже есть
+            if (k == MapKind.ROADS && own[MapKind.MAP]?.targetPath in have) return@mapNotNull own[MapKind.MAP]
+            own[k] ?: if (k == MapKind.MAP || k == MapKind.ROADS) null
+            else generateSequence(r.parent) { it.parent }.firstNotNullOfOrNull { a -> a.downloadName?.let { files[it]?.get(k) } }
+        }
+    }
+
+    /** Выделение на карте: самые мелкие регионы со своими картами, которые оно задевает. */
+    fun selectArea(latMin: Double, lonMin: Double, latMax: Double, lonMax: Double, maps: List<CatalogMap>) {
+        val reg = _regions.value ?: return
+        val files = filesByRegion(maps)
+        val hit = reg.intersecting(latMin, lonMin, latMax, lonMax).filter { r -> r.downloadName?.let { files[it]?.get(MapKind.MAP) } != null }
+        val set = hit.toSet()
+        selection.value = hit.filter { r -> r.descendants().none { it in set } }.sortedBy { it.name }
+    }
+
+    /** Скачать всё из списка, чего ещё нет и что не качается. */
+    fun downloadAll(list: List<CatalogMap>) {
+        val have = _installed.value.map { it.path }.toSet()
+        list.filter { it.targetPath !in have }.forEach(::download)
     }
 
     /** Папка файлов высот (как `geotiff/` у OsmAnd). */
@@ -72,12 +149,15 @@ class MapsManager(mapsDir: File, private val onMapsChanged: () -> Unit) {
         val files = _mapsDir.value.listFiles { f -> f.isFile && f.name.endsWith(".obf") && !f.name.startsWith(".") }
             ?: emptyArray()
         val heights = heightmapDir.listFiles { f -> f.isFile && f.name.endsWith(".tif") && !f.name.startsWith(".") } ?: emptyArray()
+        val reg = _regions.value
+        // название — из дерева регионов («Воронежская область»), иначе по имени файла
+        fun title(name: String, fallback: String) = reg?.byDownloadName(MapCatalog.regionKey(name))?.name ?: fallback
         _installed.value = (files.map { f ->
             val (title, continent) = MapCatalog.describe(f.name + ".zip")
-            InstalledMap(f, title, continent, f.length(), f.lastModified(), MapCatalog.kindOf(f.name))
+            InstalledMap(f, title(f.name, title), continent, f.length(), f.lastModified(), MapCatalog.kindOf(f.name))
         } + heights.map { f ->
             val (title, continent) = MapCatalog.describe(f.name)
-            InstalledMap(f, title, continent, f.length(), f.lastModified(), MapKind.HEIGHTMAP)
+            InstalledMap(f, title(f.name, title), continent, f.length(), f.lastModified(), MapKind.HEIGHTMAP)
         }).sortedWith(compareBy({ it.title }, { it.kind }))
     }
 
@@ -97,9 +177,12 @@ class MapsManager(mapsDir: File, private val onMapsChanged: () -> Unit) {
         if (jobs[map.fileName]?.isActive == true) return
         val cancel = AtomicBoolean(false)
         cancels[map.fileName] = cancel
-        _downloads.update { it + (map.fileName to DownloadState(0f)) }
+        _downloads.update { it + (map.fileName to DownloadState(0f, queued = true)) }
         jobs[map.fileName] = scope.launch {
             try {
+              queue.withPermit {
+                if (cancel.get()) throw MapDownloader.Cancelled()
+                _downloads.update { it + (map.fileName to DownloadState(0f)) }
                 var last = 0L
                 downloader.download(map, _mapsDir.value, cancel) { p ->
                     val now = System.currentTimeMillis()
@@ -111,6 +194,7 @@ class MapsManager(mapsDir: File, private val onMapsChanged: () -> Unit) {
                 _downloads.update { it - map.fileName }
                 refreshInstalled()
                 onMapsChanged()
+              }
             } catch (_: MapDownloader.Cancelled) {
                 _downloads.update { it - map.fileName }
             } catch (e: Exception) {
