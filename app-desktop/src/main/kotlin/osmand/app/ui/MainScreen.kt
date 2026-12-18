@@ -857,7 +857,11 @@ fun MainScreen(
                                     settings.value = settings.value.copy(visibleTracks = settings.value.visibleTracks + id)
                                 }
                             },
-                            onShowPoint = { map.showPoint(it.first, it.second) })
+                            onShowPoint = { map.showPoint(it.first, it.second) },
+                            extra = {
+                                val obf = remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }
+                                RouteAlongSection(screen.route, search.poi, obf, map, s)
+                            })
                         Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
                             onEditPlan = { tr ->
                                 uiScope.launch {

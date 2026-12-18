@@ -119,7 +119,8 @@ fun RouteComputer(plan: RoutePlanState, service: RouteService, s: AppSettings, m
 /** Боковая панель «Маршрут»: профиль, параметры, точки, итоги, сохранение. */
 @Composable
 fun RoutePanel(plan: RoutePlanState, service: RouteService, s: AppSettings, elevation: ElevationService,
-               onChange: ((AppSettings) -> AppSettings) -> Unit, onSave: (String) -> Unit, onShowPoint: (Pair<Double, Double>) -> Unit) {
+               onChange: ((AppSettings) -> AppSettings) -> Unit, onSave: (String) -> Unit, onShowPoint: (Pair<Double, Double>) -> Unit,
+               extra: @Composable () -> Unit = {}) {
     val t = LocalStrings.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Text(t("app_route_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -200,6 +201,7 @@ fun RoutePanel(plan: RoutePlanState, service: RouteService, s: AppSettings, elev
             if (plan.editingTrackId != null) Text(t("app_route_overwrite"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
         }
+        extra()
     }
 }
 

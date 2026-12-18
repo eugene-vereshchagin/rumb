@@ -38,7 +38,7 @@ class PoiFinder : Closeable {
      */
     @Synchronized
     fun find(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double, subtypes: Set<String>, limit: Int,
-             cancelled: () -> Boolean = { false }): Result {
+             cancelled: () -> Boolean = { false }, lang: String = "", translit: Boolean = false): Result {
         if (subtypes.isEmpty()) return Result(emptyList(), true)
         val out = ArrayList<PoiHit>()
         val seen = HashSet<Long>()
@@ -59,7 +59,8 @@ class PoiFinder : Closeable {
                 val tags = HashMap<String, String>()
                 runCatching { a.getAdditionalInfoKeys().forEach { k -> a.getAdditionalInfo(k)?.let { v -> tags[k] = v } } }
                 // category — тег OSM («amenity»), чтобы и значок (mx_amenity_drinking_water), и описание были по нему
-                out += PoiHit(id, a.location.latitude, a.location.longitude, a.name.orEmpty(), pt?.osmValue ?: st,
+                out += PoiHit(id, a.location.latitude, a.location.longitude,
+                    (if (lang.isEmpty()) a.name else a.getName(lang, translit)).orEmpty().ifEmpty { a.name.orEmpty() }, pt?.osmValue ?: st,
                     pt?.osmTag ?: a.type?.keyName, pt?.iconKeyName, pt?.translation, tags, st)
                 return true
             }

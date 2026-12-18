@@ -29,6 +29,9 @@ enum class PoiPreset(val titleKey: String, val color: Int, val subtypes: Set<Str
     }
 }
 
+/** Место вдоль маршрута: где на маршруте (м от начала) и как далеко от него (м). */
+data class AlongHit(val hit: PoiHit, val preset: PoiPreset, val atM: Double, val offM: Double)
+
 /** Что показано слоем: места, обрезан ли список, идёт ли поиск. */
 data class PoiLayerState(val hits: List<Pair<PoiHit, PoiPreset>> = emptyList(), val complete: Boolean = true, val busy: Boolean = false)
 
@@ -54,9 +57,67 @@ class PoiService {
             if (mk != mapsKey) { f.setMaps(maps); mapsKey = mk }
             val bySub = HashMap<String, PoiPreset>()
             presets.forEach { p -> p.subtypes.forEach { bySub.putIfAbsent(it, p) } }
-            val r = runCatching { f.find(minLat, minLon, maxLat, maxLon, bySub.keys, limit) { gen.get() != my } }.getOrNull() ?: return@execute
+            val r = runCatching { f.find(minLat, minLon, maxLat, maxLon, bySub.keys, limit, cancelled = { gen.get() != my }) }.getOrNull() ?: return@execute
             if (gen.get() == my) _state.value = PoiLayerState(r.hits.mapNotNull { h -> (bySub[h.key] ?: bySub[h.subtype])?.let { h to it } }, r.complete, busy = false)
         }
+    }
+
+    private val alongGen = AtomicInteger()
+
+    /**
+     * Места наборов [presets] не дальше [maxOffM] м от линии маршрута [lats]/[lons] — по порядку вдоль
+     * маршрута. Ищем кусками по ~5 км (у длинного маршрута рамка огромна). Ответ — в [onDone].
+     */
+    fun along(lats: DoubleArray, lons: DoubleArray, presets: Set<PoiPreset>, maxOffM: Double, maps: List<File>,
+              lang: String = "", translit: Boolean = false, onDone: (List<AlongHit>) -> Unit) {
+        val my = alongGen.incrementAndGet()
+        if (presets.isEmpty() || lats.size < 2) { onDone(emptyList()); return }
+        worker.execute {
+            if (alongGen.get() != my) return@execute
+            val f = finder ?: PoiFinder().also { finder = it }
+            val mk = maps.map { it.absolutePath to it.lastModified() }
+            if (mk != mapsKey) { f.setMaps(maps); mapsKey = mk }
+            val bySub = HashMap<String, PoiPreset>()
+            presets.forEach { p -> p.subtypes.forEach { bySub.putIfAbsent(it, p) } }
+            // пройденное до каждой точки
+            val cum = DoubleArray(lats.size)
+            for (i in 1 until lats.size) cum[i] = cum[i - 1] + osmand.model.gpx.GpxReader.distanceMeters(lats[i - 1], lons[i - 1], lats[i], lons[i])
+            val found = LinkedHashMap<Long, Pair<PoiHit, PoiPreset>>()
+            var start = 0
+            while (start < lats.size - 1 && alongGen.get() == my) {
+                var end = start + 1
+                while (end < lats.size - 1 && cum[end] - cum[start] < 5000) end++
+                var a = 90.0; var b = 180.0; var c = -90.0; var d = -180.0
+                for (i in start..end) { a = minOf(a, lats[i]); b = minOf(b, lons[i]); c = maxOf(c, lats[i]); d = maxOf(d, lons[i]) }
+                val dLat = maxOffM / 111_000.0; val dLon = maxOffM / (111_000.0 * kotlin.math.cos(Math.toRadians((a + c) / 2)).coerceAtLeast(0.1))
+                val r = runCatching { f.find(a - dLat, b - dLon, c + dLat, d + dLon, bySub.keys, 3000, { alongGen.get() != my }, lang, translit) }.getOrNull()
+                r?.hits?.forEach { h -> (bySub[h.key] ?: bySub[h.subtype])?.let { found.putIfAbsent(h.id, h to it) } }
+                start = end
+            }
+            if (alongGen.get() != my) return@execute
+            val out = found.values.mapNotNull { (h, p) ->
+                val (at, off) = project(lats, lons, cum, h.lat, h.lon)
+                if (off <= maxOffM) AlongHit(h, p, at, off) else null
+            }.sortedBy { it.atM }
+            if (alongGen.get() == my) onDone(out)
+        }
+    }
+
+    /** Ближайшее место линии к точке: (м от начала, м до линии) — в плоском приближении. */
+    private fun project(lats: DoubleArray, lons: DoubleArray, cum: DoubleArray, lat: Double, lon: Double): Pair<Double, Double> {
+        val kx = 111_320.0 * kotlin.math.cos(Math.toRadians(lat)); val ky = 110_540.0
+        var best = Double.MAX_VALUE; var at = 0.0
+        for (i in 0 until lats.size - 1) {
+            val ax = (lons[i] - lon) * kx; val ay = (lats[i] - lat) * ky
+            val bx = (lons[i + 1] - lon) * kx; val by = (lats[i + 1] - lat) * ky
+            val dx = bx - ax; val dy = by - ay
+            val len2 = dx * dx + dy * dy
+            val t = if (len2 == 0.0) 0.0 else (-(ax * dx + ay * dy) / len2).coerceIn(0.0, 1.0)
+            val px = ax + t * dx; val py = ay + t * dy
+            val dd = px * px + py * py
+            if (dd < best) { best = dd; at = cum[i] + t * (cum[i + 1] - cum[i]) }
+        }
+        return at to kotlin.math.sqrt(best)
     }
 
     /** Место слоя у точки щелчка в пределах [radiusPx]; [upp] — единиц сетки на пиксель. */
