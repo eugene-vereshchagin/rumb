@@ -24,6 +24,8 @@ class SearchService {
     val poi = PoiService()
     /** Щелчок по линии карты (река, тропа). */
     val lines = LineService()
+    /** Слой «Википедия». */
+    val wiki = WikiService()
     private val _results = MutableStateFlow(SearchResults())
     val results: StateFlow<SearchResults> = _results
 

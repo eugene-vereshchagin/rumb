@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.SatelliteAlt
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Timeline
@@ -70,6 +71,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
     RINGS("app_quick_rings", androidx.compose.material.icons.Icons.Filled.TrackChanges),
     UTM_GRID("app_quick_utm_grid", androidx.compose.material.icons.Icons.Filled.GridOn),
     SATELLITE("app_quick_satellite", androidx.compose.material.icons.Icons.Filled.SatelliteAlt),
+    WIKI("app_quick_wiki", androidx.compose.material.icons.Icons.AutoMirrored.Filled.MenuBook),
     BUILDINGS("app_quick_buildings", androidx.compose.material.icons.Icons.Filled.Apartment),
     HORSE("app_quick_horse", androidx.compose.material.icons.Icons.Filled.Pets, trail = true),
     HIKING("app_quick_hiking", androidx.compose.material.icons.Icons.Filled.Hiking, trail = true),
@@ -94,6 +96,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             RINGS -> s.rings
             UTM_GRID -> s.utmGrid
             SATELLITE -> s.onlineSource == "esri-sat"
+            WIKI -> s.wikiLayer
             BUILDINGS -> !style("hideBuildings")
             HORSE -> style("horseRoutes")
             HIKING -> !s.styleValues["hikingRoutesOSMC"].isNullOrEmpty() && s.styleValues["hikingRoutesOSMC"] != "disabled"
@@ -120,6 +123,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             RINGS -> s.copy(rings = v)
             UTM_GRID -> s.copy(utmGrid = v)
             SATELLITE -> s.copy(onlineSource = if (v) "esri-sat" else "", onlineOverlay = false)
+            WIKI -> s.copy(wikiLayer = v)
             BUILDINGS -> style("hideBuildings", !v)
             HORSE -> style("horseRoutes", v)
             HIKING -> s.copy(styleValues = s.styleValues + ("hikingRoutesOSMC" to if (v) "walkingRoutesOSMC" else ""))

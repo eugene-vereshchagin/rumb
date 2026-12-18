@@ -188,6 +188,8 @@ data class AppSettings(
     val onlineOverlay: Boolean = false,
     val onlineOpacity: Float = 0.6f,
     val onlineOffline: Boolean = false,
+    /** Слой «Википедия» (по скачанным `.wiki.obf`). */
+    val wikiLayer: Boolean = false,
     /** Сетка UTM/MGRS поверх карты. */
     val utmGrid: Boolean = false,
     /** Круги-радиусы вокруг своего места (или центра карты). */
@@ -293,6 +295,7 @@ data class AppSettings(
         p["targets"] = targets.joinToString(";") { "${it.lat},${it.lon},${it.name.replace(';', ' ').replace(',', ' ')}" }
         p["map.rings"] = rings.toString()
         p["map.utmGrid"] = utmGrid.toString()
+        p["map.wiki"] = wikiLayer.toString()
         p["map.online"] = onlineSource
         p["map.onlineOverlay"] = onlineOverlay.toString()
         p["map.onlineOpacity"] = onlineOpacity.toString()
@@ -512,6 +515,7 @@ data class AppSettings(
                 },
                 rings = p.getProperty("map.rings")?.toBoolean() ?: false,
                 utmGrid = p.getProperty("map.utmGrid")?.toBoolean() ?: false,
+                wikiLayer = p.getProperty("map.wiki")?.toBoolean() ?: false,
                 onlineSource = p.getProperty("map.online") ?: "",
                 onlineOverlay = p.getProperty("map.onlineOverlay")?.toBoolean() ?: false,
                 onlineOpacity = p.getProperty("map.onlineOpacity")?.toFloatOrNull() ?: 0.6f,

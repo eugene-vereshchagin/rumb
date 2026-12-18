@@ -185,6 +185,7 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     var about by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<MapPick?>(null) }
+    var wikiShown by remember { mutableStateOf<osmand.bridge.search.WikiHit?>(null) }
     var grabIndex by remember { mutableStateOf(-1) }
     var cursor by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var hoverPos by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
@@ -357,9 +358,11 @@ fun MainScreen(
                     // трек — если щёлкнули прямо по линии (ближе, чем значок карты)
                     val track = if (own == null && s.showTracks) ll?.let { places.pickTrack(it.first, it.second, upp, 9.0 * density.density) } else null
                     val layerPoi = if (own == null && track == null && s.poiLayerOn) ll?.let { search.poi.at(it.first, it.second, upp, radius) } else null
-                    val poi = if (own == null && track == null && layerPoi == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
+                    val wikiHit = if (own == null && track == null && layerPoi == null && s.wikiLayer) ll?.let { search.wiki.at(it.first, it.second, upp, radius) } else null
+                    val poi = if (own == null && track == null && layerPoi == null && wikiHit == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
                     uiScope.launch {
                         search.lines.clear()
+                        wikiShown = null
                         when {
                             own != null -> {
                                 screen.places.trackId = null
@@ -372,6 +375,7 @@ fun MainScreen(
                                 screen.places.trackId = track
                                 screen.panel = Panel.MY_PLACES
                             }
+                            wikiHit != null -> wikiShown = wikiHit
                             layerPoi != null -> pick = MapPick(pos, layerPoi.lat, layerPoi.lon,
                                 layerPoi.name.ifBlank { osmand.app.search.SearchService.poiName(uiLangNow, layerPoi.key) },
                                 poiInfo(layerPoi.tags + listOfNotNull(layerPoi.category?.let { it to layerPoi.subtype }), uiLangNow))
@@ -554,6 +558,32 @@ fun MainScreen(
                     onVisits = { screen.panel = Panel.VISITS; record.dismissSaved() },
                     onClose = { record.dismissSaved() },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 110.dp))
+            }
+
+            // слой «Википедия»: самые важные статьи в видимой области; щелчок — карточка статьи
+            val wikiHits by search.wiki.hits.collectAsState()
+            val wikiDensity = androidx.compose.ui.platform.LocalDensity.current.density
+            val wikiFiles = remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.WIKI }.map { it.file } }
+            val wikiLang = LocalStrings.current.locale.language
+            LaunchedEffect(s.wikiLayer, wikiFiles, wikiLang) {
+                if (!s.wikiLayer) { search.wiki.clear(); return@LaunchedEffect }
+                map.camera.debounce(500).collect {
+                    map.visibleArea { b -> if (b != null) search.wiki.query(b.minLat, b.minLon, b.maxLat, b.maxLon, wikiFiles, wikiLang) }
+                }
+            }
+            LaunchedEffect(wikiHits, s.wikiLayer) {
+                val size = (24 * wikiDensity).toInt()
+                map.setLayer("wiki", emptyList(), if (!s.wikiLayer) emptyList() else wikiHits.mapIndexed { i, h ->
+                    osmand.bridge.MapPointMarker(970000 + i, h.lat, h.lon,
+                        osmand.app.places.MarkerIcons.marker("wiki_place", 0xFF37474F.toInt(), "circle", size, osmand.app.places.MarkerIcons.Look.INVERTED))
+                }, osmand.bridge.LayerOrder.POI)
+            }
+            wikiShown?.let { h ->
+                WikiCard(h, search.wiki, wikiLang,
+                    onTarget = { settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(h.lat, h.lon, h.title)).takeLast(5)) },
+                    onAddPoint = { screen.places.newPoint(h.lat, h.lon, h.title); screen.panel = Panel.MY_PLACES; wikiShown = null },
+                    onClose = { wikiShown = null },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
             }
 
             // выбранная щелчком линия карты (река, тропа): подсветка и карточка
