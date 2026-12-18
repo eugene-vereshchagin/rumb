@@ -1,0 +1,7 @@
+.gradle/
+.kotlin/
+build/
+/third_party/osmand-core/
+/third_party/osmand-styles/
+*.iml
+.idea/

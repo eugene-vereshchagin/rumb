@@ -1,0 +1,373 @@
+package osmand.bridge
+
+import net.osmand.core.jni.AreaI
+import net.osmand.core.jni.AtlasMapRendererConfiguration
+import net.osmand.core.jni.IMapRenderer
+import net.osmand.core.jni.MapObjectsSymbolsProvider
+import net.osmand.core.jni.MapPresentationEnvironment
+import net.osmand.core.jni.MapPresentationEnvironment.LanguagePreference
+import net.osmand.core.jni.MapPrimitivesProvider
+import net.osmand.core.jni.MapPrimitiviser
+import net.osmand.core.jni.MapRasterLayerProvider_Software
+import net.osmand.core.jni.MapRendererClass
+import net.osmand.core.jni.MapRendererSetupOptions
+import net.osmand.core.jni.MapStylesCollection
+import net.osmand.core.jni.ObfMapObjectsProvider
+import net.osmand.core.jni.ObfsCollection
+import net.osmand.core.jni.OsmAndCore
+import net.osmand.core.jni.PointI
+import net.osmand.core.jni.QStringStringHash
+import net.osmand.core.jni.ZoomLevel
+import net.osmand.core.jni.FColorRGB
+import org.lwjgl.BufferUtils
+import org.lwjgl.opengl.GL11.*
+import org.lwjgl.opengl.GL30.*
+import java.io.File
+import java.nio.ByteBuffer
+import kotlin.math.pow
+
+/**
+ * Подписи на карте — как «Язык карты» в OsmAnd: язык ([locale], пусто — местные названия),
+ * «латиница, если нет названия» и «показывать местные названия» (MapRenderRepositories).
+ */
+data class MapLabels(
+    val locale: String = "ru",
+    val transliterate: Boolean = false,
+    val showLocal: Boolean = false,
+) {
+    val preference: LanguagePreference
+        get() = when {
+            locale.isEmpty() -> LanguagePreference.NativeOnly
+            !transliterate && !showLocal -> LanguagePreference.LocalizedOrNative
+            showLocal && !transliterate -> LanguagePreference.LocalizedAndNative
+            showLocal -> LanguagePreference.LocalizedOrTransliteratedAndNative
+            else -> LanguagePreference.LocalizedOrTransliterated
+        }
+}
+
+/**
+ * Вид карты: стиль, его настройки (уже в виде для ядра, см. [osmand.bridge.style.styleSettingsFor]),
+ * подписи, увеличение карты и размер текста (MAP_DENSITY и TEXT_SCALE в OsmAnd).
+ */
+data class MapLook(
+    val style: String = "default",
+    val styleSettings: Map<String, String> = emptyMap(),
+    val labels: MapLabels = MapLabels(),
+    val magnifier: Float = 1f,
+    val textScale: Float = 1f,
+)
+
+/** Положение камеры. */
+data class Camera(
+    val lat: Double,
+    val lon: Double,
+    val zoom: Float,
+    val azimuth: Float = 0f,
+    val elevation: Float = 90f,
+)
+
+/** Кадр карты: пиксели RGBA, строки снизу вверх (как отдаёт glReadPixels). */
+class MapFrame(
+    val width: Int,
+    val height: Int,
+    val rgbaBottomUp: ByteArray,
+    val renderMs: Double,
+    val readbackMs: Double,
+    val idle: Boolean,
+    val frameNo: Long,
+    val camera: Camera,
+    /** Метров в экранном пикселе в центре карты (для масштабной линейки). */
+    val metersPerPixel: Double,
+)
+
+/**
+ * Сессия отрисовки нового ядра OsmAnd в свой framebuffer.
+ * Все методы вызывать из одного потока, в котором текущий [EglOffscreenContext].
+ */
+class MapRenderSession(
+    mapsDir: File,
+    look: MapLook = MapLook(),
+    /** Папка стилей OsmAnd (*.render.xml); без неё — только встроенный в ядро default. */
+    stylesDir: File? = null,
+    private val density: Float = 1f,
+    private val symbols: Boolean = true,
+) : AutoCloseable {
+
+    val tileSizePx = 256f * density
+
+    // Ссылки на объекты ядра держим, чтобы сборщик мусора не освободил их раньше рендерера.
+    // Заменённые наборы поставщиков тоже не отпускаем: рендерер может ещё доделывать их задачи.
+    private val styles = MapStylesCollection()
+    private var obfs = ObfsCollection()
+    private var providers: Providers
+    private val retired = ArrayList<Any>()
+    private val setupOptions = MapRendererSetupOptions()
+    val renderer: IMapRenderer
+
+    var mapsDir: File = mapsDir
+        private set
+    var look: MapLook = look
+        private set
+
+    // Сколько единиц 31-битной сетки в экранном пикселе — замер по ядру после кадра (учитывает
+    // увеличение карты); между кадрами пересчитывается по зуму
+    private var measuredUpp = 0.0
+    private var measuredZoom = 0f
+
+    private var fbo = 0
+    private var colorRb = 0
+    private var depthRb = 0
+    var width = 0
+        private set
+    var height = 0
+        private set
+    private var readBuffer: ByteBuffer = BufferUtils.createByteBuffer(4)
+    private var initialized = false
+    private var frameNo = 0L
+
+    var target31: PointI = PointI(MercatorMath.x31(44.8015), MercatorMath.y31(41.6941))
+        private set
+    var zoom: Float = 12f
+        private set
+    var azimuth: Float = 0f
+        private set
+    var elevation: Float = 90f
+        private set
+
+    private class Providers(
+        val env: MapPresentationEnvironment,
+        val primitiviser: MapPrimitiviser,
+        val objects: ObfMapObjectsProvider,
+        val primitives: MapPrimitivesProvider,
+        val symbols: MapObjectsSymbolsProvider,
+        val raster: MapRasterLayerProvider_Software,
+    )
+
+    init {
+        if (stylesDir != null && stylesDir.isDirectory) {
+            val catalog = osmand.bridge.style.MapStyles(stylesDir)
+            (catalog.addonFiles + catalog.styleFilesForCore).forEach { styles.addStyleFromFile(it.absolutePath) }
+        }
+        obfs.addDirectory(mapsDir.absolutePath, false)
+        providers = buildProviders()
+        renderer = OsmAndCore.createMapRenderer(MapRendererClass.AtlasMapRenderer_OpenGL2plus)
+            ?: error("Нет рендерера AtlasMapRenderer_OpenGL2plus")
+        setupOptions.gpuWorkerThreadEnabled = false
+        check(renderer.setup(setupOptions)) { "renderer.setup" }
+        val cfg = AtlasMapRendererConfiguration.Casts.upcastFrom(renderer.configuration)
+        cfg.referenceTileSizeOnScreenInPixels = tileSizePx
+        renderer.setConfiguration(AtlasMapRendererConfiguration.Casts.downcastTo_MapRendererConfiguration(cfg))
+        renderer.setAzimuth(azimuth)
+        renderer.setElevationAngle(elevation)
+        renderer.setTarget(target31)
+        renderer.setZoom(zoom)
+        attachProviders()
+        applyLookToRenderer()
+    }
+
+    private fun buildProviders(): Providers {
+        val style = styles.getResolvedStyleByName(look.style)
+            ?: styles.getResolvedStyleByName("default") ?: error("Стиль default не найден")
+        val env = MapPresentationEnvironment(style, density, look.magnifier, look.textScale)
+        env.setLocaleLanguageId(look.labels.locale.ifEmpty { "en" })
+        env.setLanguagePreference(look.labels.preference)
+        val hash = QStringStringHash()
+        look.styleSettings.forEach { (k, v) -> hash.set(k, v) }
+        env.setSettings(hash)
+        val primitiviser = MapPrimitiviser(env)
+        val objects = ObfMapObjectsProvider(obfs)
+        // Как MapRendererContext.getRasterTileSize в OsmAnd
+        val m = look.magnifier
+        val rasterTileSize = (tileSizePx * (if (m > 2f) 2f else minOf(m, 1f))).toInt()
+        val primitives = MapPrimitivesProvider(objects, primitiviser, rasterTileSize.toLong())
+        val symbolsProvider = MapObjectsSymbolsProvider(primitives, rasterTileSize.toFloat())
+        val raster = MapRasterLayerProvider_Software(primitives)
+        return Providers(env, primitiviser, objects, primitives, symbolsProvider, raster)
+    }
+
+    private fun attachProviders() {
+        if (symbols) renderer.addSymbolsProvider(providers.symbols)
+        renderer.setMapLayerProvider(0, providers.raster)
+    }
+
+    private fun replaceProviders() {
+        renderer.removeAllSymbolsProviders()
+        renderer.resetMapLayerProvider(0)
+        retired += providers
+        providers = buildProviders()
+        attachProviders()
+    }
+
+    /** Сменить вид карты: стиль, его настройки, подписи, увеличение, размер текста. */
+    fun setLook(l: MapLook) {
+        if (l == look) return
+        look = l
+        replaceProviders()
+        applyLookToRenderer()
+    }
+
+    /** Увеличение карты (как OsmAnd: сдвиг визуального зума) и цвет фона из стиля. */
+    private fun applyLookToRenderer() {
+        renderer.setVisualZoomShift(look.magnifier - 1f)
+        measuredUpp = 0.0
+        val c = providers.env.getDefaultBackgroundColor(ZoomLevel.ZoomLevel10)
+        renderer.setBackgroundColor(FColorRGB(c.r / 255f, c.g / 255f, c.b / 255f))
+    }
+
+    /** Сменить папку карт или перечитать её (после скачивания или удаления карты). */
+    fun setMapsDir(dir: File, force: Boolean = false) {
+        if (dir == mapsDir && !force) return
+        mapsDir = dir
+        retired += obfs
+        obfs = ObfsCollection()
+        obfs.addDirectory(dir.absolutePath, false)
+        replaceProviders()
+    }
+
+    fun resize(w: Int, h: Int) {
+        if (w == width && h == height || w <= 0 || h <= 0) return
+        width = w
+        height = h
+        if (fbo == 0) {
+            fbo = glGenFramebuffers()
+            colorRb = glGenRenderbuffers()
+            depthRb = glGenRenderbuffers()
+        }
+        glBindRenderbuffer(GL_RENDERBUFFER, colorRb)
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h)
+        glBindRenderbuffer(GL_RENDERBUFFER, depthRb)
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h)
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, colorRb)
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depthRb)
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) { "FBO не готов" }
+        readBuffer = BufferUtils.createByteBuffer(w * h * 4)
+        renderer.setWindowSize(PointI(w, h))
+        renderer.setViewport(AreaI(0, 0, h, w))
+        if (!initialized) {
+            check(renderer.initializeRendering(true)) { "initializeRendering" }
+            initialized = true
+        }
+    }
+
+    fun setTarget(x31: Int, y31: Int) {
+        target31 = PointI(x31, y31)
+        renderer.setTarget(target31)
+    }
+
+    fun setLatLon(lat: Double, lon: Double) = setTarget(MercatorMath.x31(lon), MercatorMath.y31(lat))
+
+    fun setCamera(c: Camera) {
+        setLatLon(c.lat, c.lon)
+        setZoomLevel(c.zoom)
+        setAzimuth(c.azimuth)
+        setElevationAngle(c.elevation)
+    }
+
+    val camera: Camera
+        get() = Camera(MercatorMath.lat(target31.y), MercatorMath.lon(target31.x), zoom, azimuth, elevation)
+
+    /**
+     * Сдвиг карты на (dx, dy) экранных пикселей — как при перетаскивании мышью.
+     * С учётом поворота карты; при наклоне сдвиг приблизительный.
+     */
+    /** Единиц 31-битной сетки в экранном пикселе при текущем зуме. */
+    fun unitsPerPixel(): Double =
+        if (measuredUpp > 0) measuredUpp * 2.0.pow((measuredZoom - zoom).toDouble())
+        else MercatorMath.unitsPerPixel(zoom, tileSizePx) / look.magnifier
+
+    fun panBy(dxPx: Float, dyPx: Float) {
+        val upp = unitsPerPixel()
+        val a = Math.toRadians(azimuth.toDouble())
+        val cos = Math.cos(a)
+        val sin = Math.sin(a)
+        // Экранный сдвиг → сдвиг на карте (поворот на азимут)
+        val mx = dxPx * cos - dyPx * sin
+        val my = dxPx * sin + dyPx * cos
+        val x = (target31.x - mx * upp).toLong().coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+        val y = (target31.y - my * upp).toLong().coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+        setTarget(x, y)
+    }
+
+    fun setZoomLevel(z: Float) {
+        zoom = z.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        renderer.setZoom(zoom)
+    }
+
+    /** Зум вокруг экранной точки (px, py): точка под курсором остаётся на месте. */
+    fun zoomAround(newZoom: Float, px: Float, py: Float) {
+        val nz = newZoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val k = 1.0 - 2.0.pow((zoom - nz).toDouble())
+        // Сдвигаем центр к точке под курсором на долю k экранного расстояния
+        panBy((-(px - width / 2f) * k).toFloat(), (-(py - height / 2f) * k).toFloat())
+        setZoomLevel(nz)
+    }
+
+    fun setAzimuth(deg: Float) {
+        azimuth = ((deg % 360f) + 360f) % 360f
+        renderer.setAzimuth(azimuth)
+    }
+
+    fun setElevationAngle(deg: Float) {
+        elevation = deg.coerceIn(MIN_ELEVATION, 90f)
+        renderer.setElevationAngle(elevation)
+    }
+
+    val isIdle: Boolean get() = renderer.isIdle
+
+    /**
+     * Один шаг: update + prepareFrame + renderFrame в свой framebuffer.
+     * Если [readback], пиксели читаются в [MapFrame]; иначе возвращается кадр без пикселей.
+     */
+    fun renderFrame(readback: Boolean = true): MapFrame? {
+        check(initialized) { "сначала resize()" }
+        val t0 = System.nanoTime()
+        renderer.update()
+        if (!renderer.prepareFrame()) return null
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo)
+        glViewport(0, 0, width, height)
+        renderer.renderFrame()
+        glFinish()
+        val t1 = System.nanoTime()
+        var pixels = EMPTY
+        if (readback) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo)
+            glPixelStorei(GL_PACK_ALIGNMENT, 1)
+            readBuffer.clear()
+            glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, readBuffer)
+            pixels = ByteArray(width * height * 4)
+            readBuffer.get(pixels)
+        }
+        val t2 = System.nanoTime()
+        measureScale()
+        val mpp = unitsPerPixel() * MercatorMath.metersPerUnit31(MercatorMath.lat(target31.y))
+        return MapFrame(width, height, pixels, (t1 - t0) / 1e6, (t2 - t1) / 1e6, renderer.isIdle, ++frameNo, camera, mpp)
+    }
+
+    /** Замер масштаба по ядру: расстояние между точками карты под двумя экранными точками. */
+    private fun measureScale() {
+        val cx = width / 2
+        val cy = height / 2
+        val a = PointI()
+        val b = PointI()
+        if (renderer.getLocationFromScreenPoint(PointI(cx, cy), a) &&
+            renderer.getLocationFromScreenPoint(PointI(cx + 100, cy), b)
+        ) {
+            val d = Math.hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()) / 100.0
+            if (d > 0) {
+                measuredUpp = d
+                measuredZoom = zoom
+            }
+        }
+    }
+
+    /** Ничего не освобождает: см. [EglOffscreenContext.close] — освобождение роняет драйвер. */
+    override fun close() {}
+
+    companion object {
+        private val EMPTY = ByteArray(0)
+        const val MIN_ZOOM = 2f
+        const val MAX_ZOOM = 21.9f
+        const val MIN_ELEVATION = 30f
+    }
+}

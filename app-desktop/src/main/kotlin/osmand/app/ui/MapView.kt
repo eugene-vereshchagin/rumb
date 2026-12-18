@@ -1,0 +1,135 @@
+package osmand.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import osmand.app.MapController
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.hypot
+
+/**
+ * Карта на весь размер: картинка из ядра + мышь.
+ * Левая кнопка — перетаскивание (с инерцией), колесо — зум вокруг курсора,
+ * двойной щелчок — приблизить, правая кнопка — поворот (влево-вправо) и наклон (вверх-вниз).
+ */
+@Composable
+fun MapView(map: MapController, modifier: Modifier = Modifier) {
+    val image by map.image.collectAsState()
+    val scope = rememberCoroutineScope()
+    var inertia: Job? = null
+
+    Canvas(
+        modifier
+            .fillMaxSize()
+            .onSizeChanged { map.resize(it.width, it.height) }
+            .pointerInput(Unit) {
+                val tracker = VelocityTracker()
+                var last = Offset.Zero
+                var pressPos = Offset.Zero
+                var rotating = false
+                var dragging = false
+                var moved = false
+                var lastClickTime = 0L
+                var lastClickPos = Offset.Zero
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val ch = e.changes.firstOrNull() ?: continue
+                        when (e.type) {
+                            PointerEventType.Press -> {
+                                inertia?.cancel()
+                                last = ch.position
+                                pressPos = ch.position
+                                rotating = e.buttons.isSecondaryPressed
+                                dragging = e.buttons.isPrimaryPressed || rotating
+                                moved = false
+                                tracker.resetTracking()
+                                tracker.addPosition(ch.uptimeMillis, ch.position)
+                            }
+                            PointerEventType.Move -> if (dragging) {
+                                val d = ch.position - last
+                                last = ch.position
+                                if (hypot(ch.position.x - pressPos.x, ch.position.y - pressPos.y) > 3) moved = true
+                                if (rotating) {
+                                    map.rotateBy(-d.x * 0.3f)
+                                    map.tiltBy(d.y * 0.25f)
+                                } else {
+                                    map.panBy(d.x, d.y)
+                                    tracker.addPosition(ch.uptimeMillis, ch.position)
+                                }
+                                ch.consume()
+                            }
+                            PointerEventType.Release -> if (dragging) {
+                                dragging = false
+                                if (!rotating && moved) {
+                                    val v = tracker.calculateVelocity()
+                                    if (hypot(v.x, v.y) > 300f) {
+                                        inertia = scope.launch { fling(map, v.x, v.y) }
+                                    }
+                                } else if (!rotating && !moved) {
+                                    // двойной щелчок — приблизить в точке
+                                    val now = ch.uptimeMillis
+                                    if (now - lastClickTime < 350 && (ch.position - lastClickPos).getDistance() < 8) {
+                                        map.zoomAround(1f, ch.position.x, ch.position.y)
+                                        lastClickTime = 0
+                                    } else {
+                                        lastClickTime = now
+                                        lastClickPos = ch.position
+                                    }
+                                }
+                            }
+                            PointerEventType.Scroll -> {
+                                inertia?.cancel()
+                                val dy = ch.scrollDelta.y
+                                if (abs(dy) > 0f) map.zoomAround(-dy * 0.25f, ch.position.x, ch.position.y)
+                                ch.consume()
+                            }
+                            else -> {}
+                        }
+                    }
+                }
+            }
+    ) {
+        drawRect(Color(0xFFEDEAE6)) // фон, пока нет кадра (цвет суши в стиле OsmAnd)
+        val img = image ?: return@Canvas
+        // glReadPixels отдаёт строки снизу вверх — отражаем по вертикали
+        scale(1f, -1f, pivot = Offset(size.width / 2, size.height / 2)) {
+            drawImage(img)
+        }
+    }
+}
+
+/** Инерция после перетаскивания: скорость затухает за ~0,3 с. */
+private suspend fun fling(map: MapController, vx0: Float, vy0: Float) {
+    var vx = vx0
+    var vy = vy0
+    var t = System.nanoTime()
+    while (kotlinx.coroutines.currentCoroutineContext().isActive && hypot(vx, vy) > 20f) {
+        delay(16)
+        val now = System.nanoTime()
+        val dt = (now - t) / 1e9f
+        t = now
+        map.panBy(vx * dt, vy * dt)
+        val k = exp(-dt / 0.3f)
+        vx *= k
+        vy *= k
+    }
+}

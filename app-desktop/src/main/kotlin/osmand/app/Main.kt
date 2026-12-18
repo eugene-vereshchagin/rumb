@@ -1,0 +1,144 @@
+package osmand.app
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
+import osmand.app.ui.AppTheme
+import osmand.app.ui.MainScreen
+import osmand.app.ui.Panel
+import osmand.app.ui.ScreenState
+import kotlinx.coroutines.delay
+import osmand.app.i18n.LocalStrings
+import osmand.app.i18n.Strings
+import osmand.bridge.Camera
+import osmand.bridge.NativeExit
+import osmand.bridge.OsmAndCoreRuntime
+import osmand.bridge.style.MapStyles
+
+/** Ночь ли сейчас для карты: по настройке или, в режиме «авто», по Солнцу в центре карты. */
+fun isNight(s: AppSettings, camera: Camera): Boolean = when (s.dayNight) {
+    DayNight.DAY -> false
+    DayNight.NIGHT -> true
+    DayNight.AUTO -> SunPosition.isNight(camera.lat, camera.lon)
+}
+
+fun main() {
+    // Интерфейс рисуем программно: попытка Skiko создать свой OpenGL-контекст (даже неудачная)
+    // ломает отрисовку ядра — карта выходит пустой. Карта и так приходит готовой картинкой.
+    // Поэкспериментировать: -Dskiko.renderApi=OPENGL (или ./gradlew :app-desktop:run -PskikoApi=OPENGL).
+    if (System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "SOFTWARE")
+    val settings = MutableStateFlow(AppSettings.load())
+    val stylesDir = OsmAndCoreRuntime.defaultStylesDir()
+    val styles = stylesDir?.let(::MapStyles)
+    // Ядро запускаем и ждём ДО создания окна: иначе OpenGL-контекст интерфейса мешает его запуску
+    val map = MapController(settings.value, settings.value.mapLook(styles, isNight(settings.value, settings.value.camera)), stylesDir)
+    val startError = map.awaitReady()?.let { it.message ?: it.toString() }
+    val maps = MapsManager(settings.value.mapsDir, onMapsChanged = map::rescanMaps)
+
+    runApp(settings, map, maps, startError, styles)
+
+    // Освобождение нативных ресурсов ядра при выходе роняет драйвер — выходим без деструкторов,
+    // сохранив настройки и положение карты
+    settings.value.copy(camera = map.camera.value).save()
+    NativeExit.now(0)
+}
+
+@OptIn(FlowPreview::class)
+private fun runApp(
+    settings: MutableStateFlow<AppSettings>,
+    map: MapController,
+    maps: MapsManager,
+    startError: String?,
+    styles: MapStyles?,
+) = application(exitProcessOnExit = false) {
+    val screen = remember { ScreenState() }
+    // Выход — только так: Compose после закрытия окна вызвал бы System.exit, а он запускает
+    // деструкторы ядра и драйвера NVIDIA — те падают, и система минутами пишет дамп памяти.
+    fun quit() {
+        map.stop()
+        settings.value.copy(camera = map.camera.value).save()
+        NativeExit.now(0)
+    }
+
+    // Сохранение настроек при изменении и положения карты — раз в пару секунд, пока её двигают
+    LaunchedEffect(Unit) {
+        settings.drop(1).debounce(300).collect { it.save() }
+    }
+    LaunchedEffect(Unit) {
+        map.camera.drop(1).debounce(2000).collect { cam -> settings.value.copy(camera = cam).save() }
+    }
+
+    // Ночной режим: «авто» — пересчёт раз в минуту по центру карты
+    val s by settings.collectAsState()
+    var night by remember { mutableStateOf(isNight(s, map.camera.value)) }
+    LaunchedEffect(s.dayNight) {
+        while (true) {
+            night = isNight(settings.value, map.camera.value)
+            if (settings.value.dayNight != DayNight.AUTO) break
+            delay(60_000)
+        }
+    }
+    // Вид карты следует за настройками
+    LaunchedEffect(s, night) { map.setLook(s.mapLook(styles, night)) }
+    val strings = remember(s.uiLanguage) { Strings.load(s.uiLanguage) }
+    val dark = when (s.theme) {
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+        ThemeMode.MAP -> night
+    }
+
+    val uiScope = rememberCoroutineScope()
+    Window(
+        onCloseRequest = ::quit,
+        title = "OsmAnd Desktop",
+        state = rememberWindowState(size = DpSize(1280.dp, 820.dp)),
+        onKeyEvent = { e ->
+            if (e.type != KeyEventType.KeyDown) return@Window false
+            when {
+                e.isCtrlPressed && e.key == Key.Q -> { quit(); true }
+                e.key == Key.F3 -> { settings.value = settings.value.copy(showDebug = !settings.value.showDebug); true }
+                e.key == Key.Escape && screen.drawer.isOpen -> { uiScope.launch { screen.drawer.close() }; true }
+                e.key == Key.Escape && screen.panel != null -> { screen.panel = null; true }
+                e.isCtrlPressed && e.key == Key.Comma -> {
+                    screen.panel = Panel.SETTINGS
+                    uiScope.launch { screen.drawer.close() }
+                    true
+                }
+                // Открыто меню — карту клавишами не трогаем
+                screen.drawer.isOpen -> false
+                // Клавиши карты — только когда не открыта панель (там могут вводить текст)
+                screen.panel != null -> false
+                e.key == Key.Plus || e.key == Key.Equals || e.key == Key.NumPadAdd -> { map.zoomBy(1f); true }
+                e.key == Key.Minus || e.key == Key.NumPadSubtract -> { map.zoomBy(-1f); true }
+                e.key == Key.N -> { map.resetNorth(); true }
+                else -> false
+            }
+        },
+    ) {
+        CompositionLocalProvider(LocalStrings provides strings) {
+            AppTheme(dark) {
+                MainScreen(map, maps, settings, screen, startError, styles, night)
+            }
+        }
+    }
+}

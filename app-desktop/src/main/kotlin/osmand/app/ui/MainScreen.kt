@@ -1,0 +1,314 @@
+package osmand.app.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerState
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import osmand.app.AppSettings
+import osmand.app.MapController
+import osmand.app.MapsManager
+import osmand.app.i18n.tr
+import osmand.bridge.style.MapStyles
+import kotlin.math.abs
+
+/** Боковые панели; [titleKey] — строка OsmAnd. */
+enum class Panel(val titleKey: String) { MAPS("shared_string_maps"), CONFIGURE_MAP("configure_map"), SETTINGS("shared_string_settings") }
+
+/** Состояние экрана, которое нужно и окну (горячие клавиши). */
+class ScreenState {
+    var panel by mutableStateOf<Panel?>(null)
+    val drawer = DrawerState(DrawerValue.Closed)
+}
+
+@Composable
+fun MainScreen(
+    map: MapController,
+    maps: MapsManager,
+    settings: MutableStateFlow<AppSettings>,
+    screen: ScreenState,
+    startError: String?,
+    styles: MapStyles?,
+    night: Boolean,
+) {
+    val s by settings.collectAsState()
+    val camera by map.camera.collectAsState()
+    val stats by map.stats.collectAsState()
+    val metersPerPixel by map.metersPerPixel.collectAsState()
+    val coreError by map.error.collectAsState()
+    val installed by maps.installed.collectAsState()
+    val drawer = screen.drawer
+    val scope = rememberCoroutineScope()
+    var about by remember { mutableStateOf(false) }
+
+    fun open(p: Panel) {
+        screen.panel = p
+        scope.launch { drawer.close() }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            ModalDrawerSheet(Modifier.width(300.dp)) {
+                Text(
+                    "OsmAnd Desktop",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(start = 28.dp, top = 24.dp, bottom = 4.dp),
+                )
+                Text(
+                    tr("app_tagline"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 28.dp, bottom = 16.dp),
+                )
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                NavigationDrawerItem(
+                    label = { Text(tr("app_my_places_soon")) },
+                    icon = { Icon(Icons.Filled.Place, null) },
+                    selected = false,
+                    onClick = {},
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text(tr("configure_map")) },
+                    icon = { Icon(Icons.Filled.Layers, null) },
+                    selected = screen.panel == Panel.CONFIGURE_MAP,
+                    onClick = { open(Panel.CONFIGURE_MAP) },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text(tr("shared_string_maps")) },
+                    icon = { Icon(Icons.Filled.Map, null) },
+                    badge = { Text("${installed.size}") },
+                    selected = screen.panel == Panel.MAPS,
+                    onClick = { open(Panel.MAPS) },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text(tr("shared_string_settings")) },
+                    icon = { Icon(Icons.Filled.Settings, null) },
+                    selected = screen.panel == Panel.SETTINGS,
+                    onClick = { open(Panel.SETTINGS) },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text(tr("shared_string_about")) },
+                    icon = { Icon(Icons.Filled.Info, null) },
+                    selected = false,
+                    onClick = { about = true; scope.launch { drawer.close() } },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
+        },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            MapView(map)
+
+            // Левый верхний угол: меню
+            Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                    Hint(tr("app_menu")) {
+                        IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Filled.Menu, tr("app_menu"))
+                        }
+                    }
+                }
+            }
+
+            // Правый край: компас и зум
+            Column(
+                Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (abs(camera.azimuth) > 0.5f && abs(camera.azimuth - 360f) > 0.5f || camera.elevation < 89.5f) {
+                    CompassButton(camera, onClick = map::resetNorth)
+                }
+                ZoomButtons(onZoomIn = { map.zoomBy(1f) }, onZoomOut = { map.zoomBy(-1f) })
+            }
+
+            // Низ: линейка и отладка
+            ScaleBar(metersPerPixel, s.units, night, Modifier.align(Alignment.BottomStart).padding(start = 16.dp + (if (screen.panel != null) PANEL_WIDTH else 0.dp), bottom = 14.dp)
+                .padding(start = if (screen.panel != null) PANEL_WIDTH else 0.dp))
+            if (s.showDebug) {
+                DebugStats(stats, camera, Modifier.align(Alignment.BottomEnd).padding(12.dp))
+            }
+
+            // Первый запуск: видеокарта компилирует шейдеры, карта пока пустая
+            WarmupNotice(map, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
+
+            // Нет карт — подсказка
+            if (installed.isEmpty() && screen.panel == null) {
+                Surface(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    shadowElevation = 4.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                ) {
+                    Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("app_no_maps"), style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.width(16.dp))
+                        FilledTonalButton(onClick = { screen.panel = Panel.MAPS }) { Text(tr("welmode_download_maps")) }
+                    }
+                }
+            }
+
+            // Ошибка ядра
+            (startError ?: coreError)?.let { err ->
+                Surface(
+                    Modifier.align(Alignment.Center).padding(24.dp).width(520.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shadowElevation = 6.dp,
+                ) {
+                    Column(Modifier.padding(20.dp)) {
+                        Text(tr("app_core_failed"), style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(8.dp))
+                        Text(err, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            tr("app_core_failed_descr"),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
+            // Боковая панель
+            AnimatedVisibility(
+                visible = screen.panel != null,
+                enter = slideInHorizontally { -it },
+                exit = slideOutHorizontally { -it },
+            ) {
+                val p = screen.panel ?: Panel.MAPS
+                SidePanel(tr(p.titleKey), onClose = { screen.panel = null }) {
+                    when (p) {
+                        Panel.MAPS -> MapsPanel(maps)
+                        Panel.CONFIGURE_MAP -> ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) })
+                        Panel.SETTINGS -> SettingsPanel(
+                            settings = s,
+                            installedCount = installed.size,
+                            onChange = { f -> settings.value = f(settings.value) },
+                            onMapsDir = { dir ->
+                                settings.value = settings.value.copy(mapsDir = dir)
+                                maps.setMapsDir(dir)
+                                map.setMapsDir(dir)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (about) {
+        AlertDialog(
+            onDismissRequest = { about = false },
+            title = { Text("OsmAnd Desktop") },
+            text = {
+                Text(tr("app_about_text"))
+            },
+            confirmButton = { TextButton(onClick = { about = false }) { Text(tr("shared_string_close")) } },
+        )
+    }
+}
+
+val PANEL_WIDTH = 420.dp
+
+@Composable
+private fun SidePanel(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
+    Surface(
+        Modifier.fillMaxHeight().width(PANEL_WIDTH),
+        shadowElevation = 8.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    ) {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("shared_string_close")) }
+                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp))
+            }
+            content()
+        }
+    }
+}
+
+/** Плашка «готовлю карту», если первый кадр не готов дольше 1,5 с (тёплый старт укладывается в ~0,6 с). */
+@Composable
+private fun WarmupNotice(map: MapController, modifier: Modifier) {
+    val ready by map.firstFrameReady.collectAsState()
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(1500)
+        slow = true
+    }
+    AnimatedVisibility(!ready && slow, modifier) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            shadowElevation = 4.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        ) {
+            Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(tr("app_warmup"), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        tr("app_warmup_descr"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
