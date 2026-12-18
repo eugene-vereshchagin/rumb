@@ -156,6 +156,8 @@ data class AppSettings(
     val compass: CompassMode = CompassMode.ROTATED,
     val zoomButtons: Boolean = true,
     val scaleBar: Boolean = true,
+    /** Быстрые переключатели, закреплённые на карте (свои у профиля). */
+    val quickPinned: List<osmand.app.ui.QuickToggle> = osmand.app.ui.QuickToggle.DEFAULT_PINNED,
     /** Отметка центра карты (крестик). */
     val centerMark: Boolean = false,
     /** Заливать скачанные регионы на мелких масштабах (OsmAnd: «Границы скачанных карт»). */
@@ -246,6 +248,7 @@ data class AppSettings(
         p["screen.zoomButtons"] = zoomButtons.toString()
         p["screen.scaleBar"] = scaleBar.toString()
         p["screen.centerMark"] = centerMark.toString()
+        p["screen.quickPinned"] = quickPinned.joinToString(",") { it.name }
         p["map.downloadedRegions"] = downloadedRegions.toString()
         p["map.points.show"] = showPoints.toString()
         p["map.points.tracks"] = showTracks.toString()
@@ -442,6 +445,9 @@ data class AppSettings(
                 zoomButtons = b("screen.zoomButtons") ?: true,
                 scaleBar = b("screen.scaleBar") ?: true,
                 centerMark = b("screen.centerMark") ?: false,
+                quickPinned = p.getProperty("screen.quickPinned")?.split(',')
+                    ?.mapNotNull { n -> osmand.app.ui.QuickToggle.entries.firstOrNull { it.name == n.trim() } }?.distinct()
+                    ?: def.quickPinned,
                 downloadedRegions = b("map.downloadedRegions") ?: true,
                 showPoints = b("map.points.show") ?: true,
                 showTracks = b("map.points.tracks") ?: true,

@@ -16,6 +16,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Terrain
+import androidx.compose.material.icons.filled.Landscape
+import androidx.compose.material.icons.filled.FilterHdr
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Apartment
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.Hiking
+import androidx.compose.material.icons.filled.PedalBike
+import androidx.compose.material.icons.filled.AddRoad
+import androidx.compose.material.icons.filled.Grain
+import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import osmand.app.AppSettings
 import osmand.app.DayNight
 import osmand.app.i18n.LocalStrings
@@ -33,46 +49,91 @@ enum class LookPreset(val key: String, val style: String, val values: Map<String
     fun apply(s: AppSettings) = s.copy(mapStyle = style, styleValues = s.styleValues + values)
 }
 
+/** Один быстрый переключатель: подпись, значок, включён ли, как переключить. */
+enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val trail: Boolean = false) {
+    MY_POINTS("app_quick_my_points", androidx.compose.material.icons.Icons.Filled.Place),
+    MY_TRACKS("app_quick_my_tracks", androidx.compose.material.icons.Icons.Filled.Timeline),
+    MAP_POI("app_quick_map_poi", androidx.compose.material.icons.Icons.Filled.Storefront),
+    POI_LABELS("app_quick_poi_labels", androidx.compose.material.icons.Icons.AutoMirrored.Filled.Label),
+    CONTOURS("app_quick_contours", androidx.compose.material.icons.Icons.Filled.Terrain),
+    RELIEF("app_quick_relief", androidx.compose.material.icons.Icons.Filled.Landscape),
+    HILLSHADE("shared_string_hillshade", androidx.compose.material.icons.Icons.Filled.FilterHdr),
+    REGIONS("app_quick_regions", androidx.compose.material.icons.Icons.Filled.Map),
+    CENTER("app_center_mark", androidx.compose.material.icons.Icons.Filled.CenterFocusStrong),
+    BUILDINGS("app_quick_buildings", androidx.compose.material.icons.Icons.Filled.Apartment),
+    HORSE("app_quick_horse", androidx.compose.material.icons.Icons.Filled.Pets, trail = true),
+    HIKING("app_quick_hiking", androidx.compose.material.icons.Icons.Filled.Hiking, trail = true),
+    CYCLE("app_quick_cycle", androidx.compose.material.icons.Icons.AutoMirrored.Filled.DirectionsBike, trail = true),
+    MTB("app_quick_mtb", androidx.compose.material.icons.Icons.Filled.PedalBike, trail = true),
+    SURFACES("app_quick_surfaces", androidx.compose.material.icons.Icons.Filled.AddRoad, trail = true),
+    SURFACE_GRADE("app_quick_surface_grade", androidx.compose.material.icons.Icons.Filled.Grain, trail = true);
+
+    fun isOn(s: AppSettings): Boolean {
+        fun style(k: String) = s.styleValues[k] == "true"
+        return when (this) {
+            MY_POINTS -> s.showPoints
+            MY_TRACKS -> s.showTracks
+            MAP_POI -> !style("hideIcons")
+            POI_LABELS -> !style("hidePOILabels")
+            CONTOURS -> (s.styleValues["contourLines"].takeUnless { it.isNullOrEmpty() } ?: CONTOURS_DEFAULT) != "disabled"
+            RELIEF -> s.terrainRelief
+            HILLSHADE -> s.terrainOverlay == TerrainOverlay.HILLSHADE
+            REGIONS -> s.downloadedRegions
+            CENTER -> s.centerMark
+            BUILDINGS -> !style("hideBuildings")
+            HORSE -> style("horseRoutes")
+            HIKING -> !s.styleValues["hikingRoutesOSMC"].isNullOrEmpty() && s.styleValues["hikingRoutesOSMC"] != "disabled"
+            CYCLE -> style("showCycleRoutes")
+            MTB -> style("showMtbRoutes")
+            SURFACES -> style("showSurfaces")
+            SURFACE_GRADE -> style("showSurfaceGrade")
+        }
+    }
+
+    fun set(s: AppSettings, v: Boolean): AppSettings {
+        fun style(k: String, on: Boolean) = s.copy(styleValues = s.styleValues + (k to on.toString()))
+        return when (this) {
+            MY_POINTS -> s.copy(showPoints = v)
+            MY_TRACKS -> s.copy(showTracks = v)
+            MAP_POI -> style("hideIcons", !v)
+            POI_LABELS -> style("hidePOILabels", !v)
+            CONTOURS -> s.copy(styleValues = s.styleValues + ("contourLines" to if (v) CONTOURS_DEFAULT else "disabled"))
+            RELIEF -> s.copy(terrainRelief = v)
+            HILLSHADE -> s.copy(terrainOverlay = if (v) TerrainOverlay.HILLSHADE else TerrainOverlay.NONE)
+            REGIONS -> s.copy(downloadedRegions = v)
+            CENTER -> s.copy(centerMark = v)
+            BUILDINGS -> style("hideBuildings", !v)
+            HORSE -> style("horseRoutes", v)
+            HIKING -> s.copy(styleValues = s.styleValues + ("hikingRoutesOSMC" to if (v) "walkingRoutesOSMC" else ""))
+            CYCLE -> style("showCycleRoutes", v)
+            MTB -> style("showMtbRoutes", v)
+            SURFACES -> style("showSurfaces", v)
+            SURFACE_GRADE -> style("showSurfaceGrade", v)
+        }
+    }
+
+    companion object {
+        val DEFAULT_PINNED = listOf(MAP_POI, MY_POINTS, MY_TRACKS, HIKING, CONTOURS)
+    }
+}
+
 /**
- * Быстрые кнопки (без захода в настройки): что видно на карте, вид, день/ночь.
- * Всё меняет настройки текущего профиля.
+ * Быстрые кнопки (без захода в настройки): что видно на карте, вид, день/ночь; внизу —
+ * какие из них закрепить прямо на карте (там — один щелчок). Всё меняет настройки текущего профиля.
  */
 @Composable
 fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, modifier: Modifier = Modifier) {
     val t = LocalStrings.current
-    fun style(k: String) = s.styleValues[k] == "true"
-    fun setStyle(k: String, v: Boolean) = onChange { it.copy(styleValues = it.styleValues + (k to v.toString())) }
-    val contoursOn = (s.styleValues["contourLines"].takeUnless { it.isNullOrEmpty() } ?: CONTOURS_DEFAULT) != "disabled"
-    Surface(modifier.width(340.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+    Surface(modifier.width(360.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(t("app_quick_show"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Chip(t("app_quick_my_points"), s.showPoints) { v -> onChange { it.copy(showPoints = v) } }
-                Chip(t("app_quick_my_tracks"), s.showTracks) { v -> onChange { it.copy(showTracks = v) } }
-                Chip(t("app_quick_map_poi"), !style("hideIcons")) { v -> setStyle("hideIcons", !v) }
-                Chip(t("app_quick_poi_labels"), !style("hidePOILabels")) { v -> setStyle("hidePOILabels", !v) }
-                Chip(t("app_quick_contours"), contoursOn) { v ->
-                    onChange { it.copy(styleValues = it.styleValues + ("contourLines" to if (v) CONTOURS_DEFAULT else "disabled")) }
-                }
-                Chip(t("app_quick_relief"), s.terrainRelief) { v -> onChange { it.copy(terrainRelief = v) } }
-                Chip(t("shared_string_hillshade"), s.terrainOverlay == TerrainOverlay.HILLSHADE) { v ->
-                    onChange { it.copy(terrainOverlay = if (v) TerrainOverlay.HILLSHADE else TerrainOverlay.NONE) }
-                }
-                Chip(t("app_quick_regions"), s.downloadedRegions) { v -> onChange { it.copy(downloadedRegions = v) } }
-                Chip(t("app_center_mark"), s.centerMark) { v -> onChange { it.copy(centerMark = v) } }
-                Chip(t("app_quick_buildings"), !style("hideBuildings")) { v -> setStyle("hideBuildings", !v) }
+                for (q in QuickToggle.entries.filter { !it.trail }) Chip(t(q.key), q.isOn(s)) { v -> onChange { q.set(it, v) } }
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Text(t("app_quick_trails"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Chip(t("app_quick_horse"), style("horseRoutes")) { v -> setStyle("horseRoutes", v) }
-                Chip(t("app_quick_hiking"), !s.styleValues["hikingRoutesOSMC"].isNullOrEmpty() && s.styleValues["hikingRoutesOSMC"] != "disabled") { v ->
-                    onChange { it.copy(styleValues = it.styleValues + ("hikingRoutesOSMC" to if (v) "walkingRoutesOSMC" else "")) }
-                }
-                Chip(t("app_quick_cycle"), style("showCycleRoutes")) { v -> setStyle("showCycleRoutes", v) }
-                Chip(t("app_quick_mtb"), style("showMtbRoutes")) { v -> setStyle("showMtbRoutes", v) }
-                Chip(t("app_quick_surfaces"), style("showSurfaces")) { v -> setStyle("showSurfaces", v) }
-                Chip(t("app_quick_surface_grade"), style("showSurfaceGrade")) { v -> setStyle("showSurfaceGrade", v) }
+                for (q in QuickToggle.entries.filter { it.trail }) Chip(t(q.key), q.isOn(s)) { v -> onChange { q.set(it, v) } }
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Text(t("app_quick_look"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -82,6 +143,41 @@ fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit,
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((d, key) in listOf(DayNight.DAY to "daynight_mode_day", DayNight.NIGHT to "daynight_mode_night", DayNight.AUTO to "daynight_mode_auto"))
                     FilterChip(selected = s.dayNight == d, onClick = { onChange { it.copy(dayNight = d) } }, label = { Text(t(key)) })
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Text(t("app_quick_pinned"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (q in QuickToggle.entries) {
+                    val pinned = q in s.quickPinned
+                    androidx.compose.material3.FilledIconToggleButton(checked = pinned, onCheckedChange = { v ->
+                        onChange { it.copy(quickPinned = if (v) it.quickPinned + q else it.quickPinned - q) }
+                    }, modifier = Modifier.size(36.dp)) {
+                        androidx.compose.material3.Icon(q.icon, t(q.key), Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Закреплённые переключатели прямо на карте: щелчок — включить или выключить (подсвечен —
+ * включён). Подсказка при наведении — что это.
+ */
+@Composable
+fun QuickBar(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, modifier: Modifier = Modifier) {
+    if (s.quickPinned.isEmpty()) return
+    val t = LocalStrings.current
+    Surface(modifier, shape = RoundedCornerShape(24.dp), shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            for (q in s.quickPinned) {
+                val on = q.isOn(s)
+                Hint(t(q.key)) {
+                    androidx.compose.material3.FilledIconToggleButton(checked = on, onCheckedChange = { v -> onChange { q.set(it, v) } },
+                        modifier = Modifier.size(40.dp)) {
+                        androidx.compose.material3.Icon(q.icon, t(q.key), Modifier.size(22.dp))
+                    }
+                }
             }
         }
     }

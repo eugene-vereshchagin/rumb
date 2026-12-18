@@ -2,6 +2,7 @@ package osmand.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -129,12 +130,12 @@ data class Choice<T>(val value: T, val label: String, val description: String? =
 
 /**
  * Выбор одного значения. Вид — по числу и длине вариантов, чтобы не гонять по диалогам:
- * 2–3 коротких — кнопки прямо в строке; до 12 без пояснений — выпадающее меню на месте;
+ * 2–3 коротких — сегменты в строке; до 8 без пояснений — кнопки-чипы; до 12 — выпадающее меню;
  * длинные списки — диалог (с поиском и в несколько колонок, если вариантов много).
  */
 @Composable
 fun <T> ChoiceRow(title: String, choices: List<Choice<T>>, selected: T, indent: Dp = 0.dp, onSelect: (T) -> Unit) {
-    // кнопки в строке — только если подписи влезают целиком (панель ~420 dp)
+    // сегменты в строке — только если подписи влезают целиком (панель ~420 dp)
     val short = when (choices.size) {
         2 -> choices.all { it.label.length <= 20 }
         3 -> choices.all { it.label.length <= 12 }
@@ -142,6 +143,19 @@ fun <T> ChoiceRow(title: String, choices: List<Choice<T>>, selected: T, indent: 
     }
     if (short) {
         SegmentedChoice(title, choices, selected, indent, onSelect)
+        return
+    }
+    // до 8 вариантов без пояснений — кнопками сразу, без выпадающего меню (просьба автора: меньше щелчков)
+    if (choices.size <= 8 && choices.none { !it.description.isNullOrBlank() } && choices.all { it.label.length <= 28 }) {
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp + indent, end = 12.dp, top = 8.dp, bottom = 4.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                choices.forEach { c ->
+                    androidx.compose.material3.FilterChip(selected = c.value == selected, onClick = { onSelect(c.value) },
+                        label = { Text(c.label, maxLines = 1) })
+                }
+            }
+        }
         return
     }
     val menu = choices.size <= 12 && choices.none { !it.description.isNullOrBlank() }

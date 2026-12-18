@@ -275,19 +275,18 @@ private fun rememberVisibleArea(map: MapController, enabled: Boolean): GeoBounds
 private fun FiltersRow(data: PlacesData, sel: PlacesSelection) {
     val t = LocalStrings.current
     val points = sel.tab == 0
+    // статус (вид трека) — кнопками сразу: щелчок выбирает, повторный — снимает
+    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (points) PointStatus.entries.forEach { st ->
+            FilterChip(sel.status == st, onClick = { sel.status = if (sel.status == st) null else st }, label = { Text(t.statusName(st), maxLines = 1) })
+        } else TrackFilter.entries.forEach { f ->
+            FilterChip(sel.trackFilter == f, onClick = { sel.trackFilter = if (sel.trackFilter == f) null else f }, label = { Text(t.trackFilterName(f), maxLines = 1) })
+        }
+    }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (points) {
-            MenuChip(if (sel.status == null) t("shared_string_status") else t.statusName(sel.status), sel.status != null,
-                listOf(Choice<PointStatus?>(null, t("shared_string_all"))) + PointStatus.entries.map { Choice<PointStatus?>(it, t.statusName(it)) },
-                sel.status) { sel.status = it }
-        } else {
-            MenuChip(if (sel.trackFilter == null) t("app_track_kind") else t.trackFilterName(sel.trackFilter), sel.trackFilter != null,
-                listOf<TrackFilter?>(null, *TrackFilter.entries.toTypedArray()).map { Choice(it, t.trackFilterName(it)) },
-                sel.trackFilter) { sel.trackFilter = it }
-        }
         val tags = (if (points) data.points.flatMap { it.tags } else data.tracks.flatMap { it.tags })
             .groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() })
         if (tags.isNotEmpty() || sel.tag != null) {
@@ -302,8 +301,13 @@ private fun FiltersRow(data: PlacesData, sel: PlacesSelection) {
             Choice("30d", t("app_period_month")),
             Choice("365d", t("app_period_year")),
         ) + years.map { Choice("y$it", "$it") }
-        MenuChip(if (sel.period == PlacesSelection.PERIOD_ALL) t("app_period") else periods.firstOrNull { it.value == sel.period }?.label ?: sel.period,
-            sel.period != PlacesSelection.PERIOD_ALL, periods, sel.period) { sel.period = it }
+        FilterChip(sel.period == "30d", onClick = { sel.period = if (sel.period == "30d") PlacesSelection.PERIOD_ALL else "30d" },
+            label = { Text(t("app_period_month"), maxLines = 1) })
+        FilterChip(sel.period == "365d", onClick = { sel.period = if (sel.period == "365d") PlacesSelection.PERIOD_ALL else "365d" },
+            label = { Text(t("app_period_year"), maxLines = 1) })
+        if (years.isNotEmpty()) MenuChip(periods.firstOrNull { it.value == sel.period && it.value.startsWith("y") }?.label ?: t("app_year"),
+            sel.period.startsWith("y"), listOf(Choice(PlacesSelection.PERIOD_ALL, t("app_period_all"))) + periods.filter { it.value.startsWith("y") },
+            sel.period) { sel.period = it }
         FilterChip(sel.inArea, onClick = { sel.inArea = !sel.inArea }, label = { Text(t("app_in_view"), maxLines = 1) },
             leadingIcon = { Icon(Icons.Filled.CropFree, null, Modifier.size(18.dp)) })
         FilterChip(sel.byDate, onClick = { sel.byDate = !sel.byDate }, label = { Text(t("app_sort_by_date"), maxLines = 1) },

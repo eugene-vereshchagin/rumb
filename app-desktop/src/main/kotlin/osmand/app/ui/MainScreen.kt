@@ -522,6 +522,10 @@ fun MainScreen(
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 110.dp))
             }
 
+            // закреплённые быстрые переключатели — у левого края, один щелчок
+            if (screen.panel == null && s.shows(osmand.app.ScreenElement.QUICK))
+                QuickBar(s, onChange = { f -> settings.value = f(settings.value) }, modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp))
+
             // Правый край: компас и зум
             Column(
                 Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
