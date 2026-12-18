@@ -29,6 +29,8 @@ import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import osmand.app.ui.AppTheme
@@ -145,7 +147,15 @@ private fun runApp(
         }
     }
     // Вид карты следует за настройками
-    LaunchedEffect(s, night) { map.setLook(s.mapLook(styles, night)) }
+    // язык подписей по стране в центре карты: страну ищем, когда карта остановилась
+    LaunchedEffect(Unit) {
+        map.camera.debounce(700).collect { c -> withContext(Dispatchers.Default) { maps.updateCenter(c.lat, c.lon) } }
+    }
+    val regionsLoaded by maps.regions.collectAsState()
+    LaunchedEffect(regionsLoaded) { withContext(Dispatchers.Default) { map.camera.value.let { maps.updateCenter(it.lat, it.lon) } } }
+    val chain by maps.currentChain.collectAsState()
+    val labelsNow = s.labelsFor(chain)
+    LaunchedEffect(s, night, labelsNow) { map.setLook(s.copy(labels = labelsNow).mapLook(styles, night)) }
     val terrain = s.terrain()
     LaunchedEffect(terrain) { map.setTerrain(terrain) }
     val strings = remember(s.uiLanguage) { Strings.load(s.uiLanguage) }

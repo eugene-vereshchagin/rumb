@@ -699,7 +699,11 @@ fun MainScreen(
                             },
                             onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true })
                         Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
-                        Panel.CONFIGURE_MAP -> ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) })
+                        Panel.CONFIGURE_MAP -> {
+                            val country by maps.currentCountry.collectAsState()
+                            ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) }, country = country,
+                                regionName = { id -> maps.regions.value?.byId(id)?.name ?: id })
+                        }
                         Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SYNC -> SyncPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SETTINGS -> SettingsPanel(

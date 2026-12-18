@@ -132,6 +132,10 @@ data class AppSettings(
     val magnifier: Float = 1f,
     val textScale: Float = 1f,
     val labels: MapLabels = MapLabels(locale = "ru"),
+    /** Язык подписей по стране в центре карты (правила [labelRules]; нет правила — [labels]). */
+    val labelsByCountry: Boolean = false,
+    /** id страны (дерево регионов OsmAnd) → язык подписей. */
+    val labelRules: Map<String, MapLabels> = emptyMap(),
     /** Масштаб интерфейса и карты; 0 — как в системе ([UiScale.system]). */
     val uiScale: Float = 0f,
     /** Ширина боковой панели (dp), меняется перетаскиванием её края. */
@@ -227,6 +231,8 @@ data class AppSettings(
         p["map.locale"] = labels.locale
         p["map.transliterate"] = labels.transliterate.toString()
         p["map.showLocal"] = labels.showLocal.toString()
+        p["map.labelsByCountry"] = labelsByCountry.toString()
+        p["map.labelRules"] = encodeLabelRules(labelRules)
         p["uiScale"] = uiScale.toString()
         p["ui.panelWidth"] = panelWidth.toString()
         window?.let { p["window"] = it.encode() }
@@ -420,6 +426,8 @@ data class AppSettings(
                     transliterate = b("map.transliterate") ?: false,
                     showLocal = b("map.showLocal") ?: false,
                 ) else oldLabels ?: def.labels,
+                labelsByCountry = b("map.labelsByCountry") ?: false,
+                labelRules = decodeLabelRules(p.getProperty("map.labelRules")),
                 uiScale = f("uiScale") ?: 0f,
                 panelWidth = (p.getProperty("ui.panelWidth")?.toIntOrNull() ?: PANEL_WIDTH_DEFAULT).coerceIn(PANEL_WIDTH_MIN, PANEL_WIDTH_MAX),
                 window = p.getProperty("window")?.let(WindowPlacement::decode),
@@ -482,6 +490,28 @@ data class AppSettings(
         }
     }
 }
+
+/** «georgia_asia=en,1,0;russia=ru,0,0» — страна = язык, транслит, местные названия. */
+fun encodeLabelRules(m: Map<String, MapLabels>) = m.entries.joinToString(";") { (k, l) ->
+    "$k=${l.locale},${if (l.transliterate) 1 else 0},${if (l.showLocal) 1 else 0}"
+}
+
+fun decodeLabelRules(s: String?): Map<String, MapLabels> = s.orEmpty().split(';').mapNotNull { e ->
+    val k = e.substringBefore('=', "").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+    val v = e.substringAfter('=').split(',')
+    k to MapLabels(v.getOrElse(0) { "" }, v.getOrNull(1) == "1", v.getOrNull(2) == "1")
+}.toMap(LinkedHashMap())
+
+/** Правила по умолчанию (пожелание автора): Грузия — английский и транслит, Россия — русский, Армения — русский и транслит. */
+val DEFAULT_LABEL_RULES = linkedMapOf(
+    "georgia_asia" to MapLabels("en", transliterate = true),
+    "russia" to MapLabels("ru"),
+    "armenia_asia" to MapLabels("ru", transliterate = true),
+)
+
+/** Подписи для места: правило страны (или её части) из [regionChain] — от мелкого к крупному. */
+fun AppSettings.labelsFor(regionChain: List<String>): MapLabels =
+    if (!labelsByCountry) labels else regionChain.firstNotNullOfOrNull { labelRules[it] } ?: labels
 
 /** Параметры маршрута профиля [profile]. */
 fun AppSettings.routeParamsFor(profile: String): Set<String> =

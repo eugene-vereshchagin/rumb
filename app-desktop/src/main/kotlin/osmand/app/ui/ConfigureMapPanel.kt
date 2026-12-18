@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -71,6 +72,51 @@ fun Strings.mapLanguageName(code: String): String = when {
         ?: Locale.forLanguageTag(code).getDisplayName(locale).replaceFirstChar { it.titlecase(locale) }
 }
 
+/**
+ * Язык подписей по стране: правила «страна → язык, транслит, местные названия». Выбор —
+ * кнопками, без выпадающих меню.
+ */
+@Composable
+private fun LabelRules(settings: AppSettings, country: osmand.bridge.maps.Region?, regionName: (String) -> String,
+                       onChange: ((AppSettings) -> AppSettings) -> Unit) {
+    val t = LocalStrings.current
+    SwitchRow(t("app_labels_by_country"), t("app_labels_by_country_descr"), checked = settings.labelsByCountry) { v ->
+        onChange { it.copy(labelsByCountry = v, labelRules = if (v && it.labelRules.isEmpty()) osmand.app.DEFAULT_LABEL_RULES else it.labelRules) }
+    }
+    if (!settings.labelsByCountry) return
+    fun set(id: String, l: osmand.bridge.MapLabels?) = onChange {
+        it.copy(labelRules = LinkedHashMap(it.labelRules).apply { if (l == null) remove(id) else put(id, l) })
+    }
+    for ((id, l) in settings.labelRules) {
+        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp)) {
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(regionName(id) + if (country?.id == id) " · " + t("app_labels_here") else "",
+                    style = MaterialTheme.typography.titleSmall, modifier = androidx.compose.ui.Modifier.weight(1f))
+                androidx.compose.material3.IconButton(onClick = { set(id, null) }) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Clear, t("shared_string_delete"))
+                }
+            }
+            val langs = (listOf("", "en", "ru", settings.labels.locale, l.locale)).distinct()
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                for (code in langs) androidx.compose.material3.FilterChip(selected = l.locale == code, onClick = { set(id, l.copy(locale = code)) },
+                    label = { Text(t.mapLanguageName(code)) })
+            }
+            if (l.locale.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                androidx.compose.material3.FilterChip(selected = l.transliterate, onClick = { set(id, l.copy(transliterate = !l.transliterate)) },
+                    label = { Text(t("app_labels_translit")) })
+                androidx.compose.material3.FilterChip(selected = l.showLocal, onClick = { set(id, l.copy(showLocal = !l.showLocal)) },
+                    label = { Text(t("show_local_names")) })
+            }
+        }
+    }
+    if (country != null && country.id !in settings.labelRules) androidx.compose.material3.TextButton(
+        onClick = { set(country.id, settings.labels) }, modifier = androidx.compose.ui.Modifier.padding(start = 8.dp)) {
+        Text(t("app_labels_add", country.name))
+    }
+    Text(t("app_labels_other"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = androidx.compose.ui.Modifier.padding(start = 20.dp, end = 12.dp, bottom = 8.dp))
+}
+
 /** Для поиска: самоназвание языка, английское название и код. */
 fun languageKeywords(code: String): String {
     if (code.isEmpty()) return ""
@@ -84,7 +130,8 @@ private fun Strings.valueName(v: String) = or("rendering_value_${v}_name", v.rep
 private fun Strings.className(c: StyleClass) = or("app_class_" + c.name.substringAfterLast('.'), c.title)
 
 @Composable
-fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((AppSettings) -> AppSettings) -> Unit,
+                      country: osmand.bridge.maps.Region? = null, regionName: (String) -> String = { it }) {
     val t = LocalStrings.current
     val def = styles?.definition(settings.mapStyle.takeIf { id -> styles.styles.any { it.id == id } } ?: MapStyles.DEFAULT)
     fun setValue(key: String, v: String) = onChange { it.copy(styleValues = it.styleValues + (key to v)) }
@@ -141,6 +188,7 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
                 onChange { it.copy(labels = it.labels.copy(showLocal = v)) }
             }
         }
+        LabelRules(settings, country, regionName, onChange)
 
         if (def != null) {
             for (cat in CATEGORIES) {

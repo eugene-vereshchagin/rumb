@@ -131,6 +131,18 @@ class MapsManager(mapsDir: File, private val onMapsChanged: (Set<MapKind>) -> Un
         selection.value = hit.filter { r -> r.descendants().none { it in set } }.sortedBy { it.name }
     }
 
+    /** Страна в центре карты (для языка подписей по стране). */
+    val currentCountry = MutableStateFlow<Region?>(null)
+    /** Путь регионов в центре карты, от мелкого к крупному (id). */
+    val currentChain = MutableStateFlow<List<String>>(emptyList())
+
+    fun updateCenter(lat: Double, lon: Double) {
+        val reg = _regions.value ?: return
+        val r = reg.at(lat, lon).firstOrNull()
+        currentCountry.value = r?.let(reg::country)
+        currentChain.value = r?.let { (it.ancestors + it).reversed().map { x -> x.id } } ?: emptyList()
+    }
+
     /**
      * Регионы, где лежат места [locs] (мои точки и треки): самый мелкий регион с картой у
      * каждого места. Уже скачанные тоже попадают в выбор — у них просто нечего качать.

@@ -29,4 +29,13 @@ class RegionsTest {
         assertTrue("georgia_asia" in r && "russia_osetiya_asia" in r, r.toString())
         assertEquals("georgia_asia", regions.at(41.7, 44.8).first().downloadName)
     }
+
+    @Test
+    fun countries() {
+        assertEquals("georgia_asia", regions.countryAt(41.7, 44.8)?.id)
+        assertEquals("russia", regions.countryAt(55.75, 37.6)?.id)
+        assertEquals("armenia_asia", regions.countryAt(40.18, 44.51)?.id)
+        assertEquals("germany_europe", regions.countryAt(48.14, 11.58)?.id)
+        assertEquals("Армения", regions.byId("armenia_asia")?.name)
+    }
 }

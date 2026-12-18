@@ -54,7 +54,22 @@ class Regions private constructor(internal val osm: OsmandRegions, val world: Re
         return intersecting(lat - d, lon - d, lat + d, lon + d).sortedByDescending { it.ancestors.size }
     }
 
+    /** Страна региона: верхний регион пути, не часть света (Россия — сама по себе, как в OsmAnd). */
+    fun country(r: Region): Region {
+        val chain = r.ancestors + r
+        val top = chain.first()
+        return if (top.id in CONTINENTS && chain.size > 1) chain[1] else top
+    }
+
+    /** Страна в точке или null (море, нет границ). */
+    fun countryAt(lat: Double, lon: Double): Region? = at(lat, lon).firstOrNull()?.let(::country)
+
+    fun byId(id: String): Region? = (sequenceOf(world) + world.descendants()).firstOrNull { it.id == id }
+
     companion object {
+        /** Части света в дереве OsmAnd (id). */
+        val CONTINENTS = setOf("africa", "asia", "australia-oceania", "centralamerica", "europe", "northamerica", "southamerica", "antarctica")
+
         /** Читает файл регионов из OsmAnd-java (копия — в [cacheDir]); [lang] — язык названий. */
         fun load(cacheDir: File, lang: String): Regions {
             val file = File(cacheDir, "regions.ocbf")
