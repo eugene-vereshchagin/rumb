@@ -66,6 +66,12 @@ tasks.test {
 
 // Разбор regions.ocbf — только по запросу: -PregionsProbe=<папка>
 tasks.test {
+    (findProperty("routeProbe") as String?)?.let {
+        systemProperty("osmand.routeProbe", it)
+        outputs.upToDateWhen { false }
+        testLogging { showStandardStreams = true }
+        maxHeapSize = "3g"
+    }
     (findProperty("regionsProbe") as String?)?.let {
         systemProperty("osmand.regionsProbe", it)
         outputs.upToDateWhen { false }

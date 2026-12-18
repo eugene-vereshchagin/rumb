@@ -43,7 +43,13 @@ fun MapView(
     onHover: (Offset?) -> Unit = {},
     /** Карту сдвинули или повернули мышью — ведение за местом прекращается (как в OsmAnd). */
     onUserMove: () -> Unit = {},
+    /** Нажатие левой кнопкой: true — перетаскивание забрал вызывающий (точка маршрута), карта не двигается. */
+    onGrab: (Offset) -> Boolean = { false },
+    /** Перетаскивание забранного: позиция мыши; [done] — кнопку отпустили. */
+    onGrabMove: (Offset, done: Boolean) -> Unit = { _, _ -> },
 ) {
+    val grab by androidx.compose.runtime.rememberUpdatedState(onGrab)
+    val grabMove by androidx.compose.runtime.rememberUpdatedState(onGrabMove)
     val userMove by androidx.compose.runtime.rememberUpdatedState(onUserMove)
     val hover by androidx.compose.runtime.rememberUpdatedState(onHover)
     val tap by androidx.compose.runtime.rememberUpdatedState(onTap)
@@ -65,6 +71,7 @@ fun MapView(
                 var moved = false
                 var lastClickTime = 0L
                 var lastClickPos = Offset.Zero
+                var grabbed = false
                 awaitPointerEventScope {
                     while (true) {
                         val e = awaitPointerEvent()
@@ -79,9 +86,14 @@ fun MapView(
                                 moved = false
                                 tracker.resetTracking()
                                 tracker.addPosition(ch.uptimeMillis, ch.position)
+                                grabbed = !rotating && e.buttons.isPrimaryPressed && grab(ch.position)
                             }
                             PointerEventType.Exit -> hover(null)
-                            PointerEventType.Move -> if (!dragging) hover(ch.position) else {
+                            PointerEventType.Move -> if (grabbed) {
+                                if (hypot(ch.position.x - pressPos.x, ch.position.y - pressPos.y) > 3) moved = true
+                                if (moved) grabMove(ch.position, false)
+                                ch.consume()
+                            } else if (!dragging) hover(ch.position) else {
                                 val d = ch.position - last
                                 last = ch.position
                                 if (!moved && hypot(ch.position.x - pressPos.x, ch.position.y - pressPos.y) > 3) { moved = true; userMove() }
@@ -94,7 +106,11 @@ fun MapView(
                                 }
                                 ch.consume()
                             }
-                            PointerEventType.Release -> if (dragging) {
+                            PointerEventType.Release -> if (grabbed && moved) {
+                                grabbed = false; dragging = false
+                                grabMove(ch.position, true)
+                            } else if (dragging) {
+                                grabbed = false
                                 dragging = false
                                 if (rotating && !moved) {
                                     contextTap(ch.position)

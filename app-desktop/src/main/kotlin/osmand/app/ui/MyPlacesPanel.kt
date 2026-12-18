@@ -197,6 +197,7 @@ fun MyPlacesPanel(
     sel: PlacesSelection,
     onSettings: ((AppSettings) -> AppSettings) -> Unit,
     onImport: () -> Unit,
+    onEditPlan: (Track) -> Unit = {},
 ) {
     val data by places.data.collectAsState()
     val error by places.error.collectAsState()
@@ -210,7 +211,7 @@ fun MyPlacesPanel(
             sel.pointId = saved.id
         })
         point != null -> PointCard(point, data, places, map, settings.coordFormat, onBack = { sel.pointId = null })
-        track != null -> TrackCard(track, data, places, map, settings, onSettings, onBack = { sel.trackId = null })
+        track != null -> TrackCard(track, data, places, map, settings, onSettings, onBack = { sel.trackId = null }, onEditPlan = onEditPlan)
         else -> Column(Modifier.fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
             PrimaryTabRow(selectedTabIndex = sel.tab) {
@@ -652,7 +653,7 @@ private fun PointCard(
 @Composable
 private fun TrackCard(
     tr: Track, data: PlacesData, places: PlacesController, map: MapController, settings: AppSettings,
-    onSettings: ((AppSettings) -> AppSettings) -> Unit, onBack: () -> Unit,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit, onBack: () -> Unit, onEditPlan: (Track) -> Unit = {},
 ) {
     val t = LocalStrings.current
     var name by remember(tr.id, tr) { mutableStateOf(tr.name) }
@@ -683,6 +684,8 @@ private fun TrackCard(
                 onSettings { s -> s.copy(visibleTracks = if (v) s.visibleTracks + tr.id else s.visibleTracks - tr.id) }
                 if (v) fit()
             }
+            if (tr.kind == TrackKind.PLAN && tr.stats.routePoints >= 2) androidx.compose.material3.FilledTonalButton(onClick = { onEditPlan(tr) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Text(t("app_route_edit")) }
             OutlinedTextField(name, { name = it }, label = { Text(t("shared_string_name")) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             val folders = data.tracks.map { it.folder }.distinct().sorted()

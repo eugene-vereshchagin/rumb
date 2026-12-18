@@ -33,7 +33,7 @@ class Region(
  * Дерево регионов OsmAnd (`regions.ocbf` из OsmAnd-java): названия на нужном языке, вложенность
  * и границы. По нему — каталог по областям и «что попало в выделенную область».
  */
-class Regions private constructor(private val osm: OsmandRegions, val world: Region, private val byDownload: Map<String, Region>) {
+class Regions private constructor(internal val osm: OsmandRegions, val world: Region, private val byDownload: Map<String, Region>) {
 
     fun byDownloadName(name: String): Region? = byDownload[name.lowercase()]
 

@@ -31,7 +31,7 @@ val iconsDir = "${rootDir}/third_party/osmand-icons"
 compose.desktop {
     application {
         mainClass = "osmand.app.MainKt"
-        jvmArgs += listOf("-Xmx1g", "-Dosmand.coreDir=$coreDir", "-Dosmand.stylesDir=$stylesDir",
+        jvmArgs += listOf("-Xmx2g", "-Dosmand.coreDir=$coreDir", "-Dosmand.stylesDir=$stylesDir",
             "-Dosmand.iconsDir=$iconsDir")
         if (mapsDir != null) jvmArgs += "-Dosmand.initialMapsDir=$mapsDir"
         (findProperty("skikoApi") as String?)?.let { jvmArgs += "-Dskiko.renderApi=$it" }

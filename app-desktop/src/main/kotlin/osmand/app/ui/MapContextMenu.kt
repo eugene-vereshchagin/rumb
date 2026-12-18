@@ -1,5 +1,7 @@
 package osmand.app.ui
 
+import androidx.compose.material.icons.filled.Directions
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -36,6 +38,8 @@ data class MapPick(val pos: Offset, val lat: Double, val lon: Double, val title:
 fun MapContextMenu(
     pick: MapPick, format: osmand.app.CoordFormat, units: osmand.app.LengthUnits, elevation: osmand.app.ElevationService,
     onDismiss: () -> Unit, onOpenMaps: () -> Unit, onMeasure: (MapPick) -> Unit, onAddPoint: (MapPick) -> Unit,
+    /** Маршрут: 0 — отсюда, 1 — сюда, 2 — через. */
+    onRoute: (Int) -> Unit = {},
 ) {
     val coords = format.format(pick.lat, pick.lon)
     // высота: null — ещё считается, NaN — нет файла высот для этого места
@@ -90,6 +94,11 @@ fun MapContextMenu(
                     onClick = { onDismiss(); onOpenMaps() },
                 )
             }
+            for ((n, key) in listOf("app_route_from_here", "app_route_to_here", "app_route_via").withIndex()) DropdownMenuItem(
+                text = { Text(tr(key)) },
+                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.Directions, null) },
+                onClick = { onDismiss(); onRoute(n) },
+            )
             DropdownMenuItem(
                 text = { Text(tr("app_measure_from_here")) },
                 leadingIcon = { Icon(Icons.Filled.Straighten, null) },

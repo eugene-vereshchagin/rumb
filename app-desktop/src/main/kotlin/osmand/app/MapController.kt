@@ -89,6 +89,7 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         _image.value = Image.makeRaster(info, f.bgra, f.width * 4).toComposeImageBitmap()
         _camera.value = f.camera
         _metersPerPixel.value = f.metersPerPixel
+        if (routePts.isNotEmpty()) updateRouteScreen()
         // готово: карта дорисовалась или кадры идут уже 4 с (при ведении за местом карта
         // всё время в движении и «покоя» может не быть)
         if (firstFrameAt == 0L) firstFrameAt = System.nanoTime()
@@ -160,6 +161,25 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         val lats = DoubleArray(points.size) { points[it].first }
         val lons = DoubleArray(points.size) { points[it].second }
         thread.post { setMeasure(lats, lons, argb, widthPx, dot) }
+    }
+    /** Маршрут: линии участков, какие из них прямые, точки маршрута и их значки. */
+    fun setRoute(lines: List<Pair<DoubleArray, DoubleArray>>, straight: List<Boolean>, argb: Int, widthPx: Float,
+                 points: List<Pair<Double, Double>>, icons: List<osmand.bridge.MarkerIcon>) {
+        val lats = DoubleArray(points.size) { points[it].first }
+        val lons = DoubleArray(points.size) { points[it].second }
+        routePts = points
+        thread.post { setRoute(lines, straight, argb, widthPx, lats, lons, icons) }
+        updateRouteScreen()
+    }
+
+    /** Точки маршрута на экране (обновляются после каждого кадра): для перетаскивания мышью. */
+    @Volatile var routeScreen: List<Pair<Float, Float>?> = emptyList()
+        private set
+    @Volatile private var routePts: List<Pair<Double, Double>> = emptyList()
+    private fun updateRouteScreen() {
+        val pts = routePts
+        if (pts.isEmpty()) { routeScreen = emptyList(); return }
+        thread.query { routeScreen = pts.map { screenOf(it.first, it.second) } }
     }
     /** Вести карту за местом; [low] — место в нижней части экрана (на 1/4 высоты ниже центра). */
     fun follow(lat: Double, lon: Double, azimuth: Float?, zoom: Float?, low: Boolean) = thread.post {

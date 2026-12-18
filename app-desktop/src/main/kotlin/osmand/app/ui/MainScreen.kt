@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -108,6 +109,7 @@ enum class MenuGroup { DATA, SETTINGS }
  */
 enum class Panel(val titleKey: String, val group: MenuGroup? = null, val perProfile: Boolean = false) {
     SEARCH("shared_string_search"),
+    ROUTE("app_route"),
     MY_PLACES("app_points_tracks", MenuGroup.DATA),
     VISITS("app_visits", MenuGroup.DATA),
     MAPS("shared_string_maps"),
@@ -129,6 +131,7 @@ class ScreenState {
     var importOpen by mutableStateOf(false)
     /** Линейка (измерение расстояния). */
     val measure = MeasureState()
+    val route = RoutePlanState()
     /** Панель быстрых кнопок открыта. */
     var quickOpen by mutableStateOf(false)
     /** Выделение области на карте для скачивания. */
@@ -150,6 +153,7 @@ fun MainScreen(
     search: osmand.app.search.SearchService,
     location: osmand.app.location.LocationService,
     elevation: osmand.app.ElevationService,
+    routes: osmand.app.route.RouteService,
 ) {
     val s by settings.collectAsState()
     val loc by location.state.collectAsState()
@@ -171,6 +175,7 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     var about by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<MapPick?>(null) }
+    var grabIndex by remember { mutableStateOf(-1) }
     var cursor by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var hoverPos by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     var hoverBusy by remember { mutableStateOf(false) }
@@ -232,6 +237,13 @@ fun MainScreen(
                         modifier = Modifier.padding(start = 28.dp, end = 12.dp),
                     )
                 }
+                NavigationDrawerItem(
+                    label = { Text(tr("app_route")) },
+                    icon = { Icon(Icons.Filled.Directions, null) },
+                    selected = screen.panel == Panel.ROUTE,
+                    onClick = { open(Panel.ROUTE) },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
                 NavigationDrawerItem(
                     label = { Text(tr("shared_string_maps")) },
                     icon = { Icon(Icons.Filled.Map, null) },
@@ -298,6 +310,11 @@ fun MainScreen(
             }, onContextTap = { pos ->
                 // в линейке правый щелчок убирает последнюю точку
                 if (screen.measure.active) { screen.measure.undo(); return@MapView }
+                // в маршруте — точка «через» в ближайший участок
+                if (screen.panel == Panel.ROUTE) {
+                    map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.route.insertVia(ll) } }
+                    return@MapView
+                }
                 map.locate(pos.x, pos.y) { ll, _ ->
                     if (ll != null) uiScope.launch { pick = MapPick(pos, ll.first, ll.second) }
                 }
@@ -305,6 +322,11 @@ fun MainScreen(
                 // в линейке щелчок ставит точку
                 if (screen.measure.active) {
                     map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.measure.add(ll.first, ll.second) } }
+                    return@MapView
+                }
+                // в маршруте щелчок ставит следующую точку
+                if (screen.panel == Panel.ROUTE) {
+                    map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.route.add(ll) } }
                     return@MapView
                 }
                 // Щелчок: своя точка — её карточка; значок карты (POI, вершина…) — его меню.
@@ -325,10 +347,37 @@ fun MainScreen(
                         }
                     }
                 }
+            }, onGrab = { pos ->
+                // точку маршрута можно тащить мышью
+                if (screen.route.points.isEmpty()) return@MapView false
+                val r = 16 * density.density
+                val hit = map.routeScreen.withIndex().filter { it.value != null }
+                    .minByOrNull { (_, p) -> kotlin.math.hypot(p!!.first - pos.x, p.second - pos.y) }
+                    ?.takeIf { (_, p) -> kotlin.math.hypot(p!!.first - pos.x, p.second - pos.y) <= r }
+                if (hit != null) { grabIndex = hit.index; true } else false
+            }, onGrabMove = { pos, done ->
+                val i = grabIndex
+                map.locate(pos.x, pos.y) { ll, _ ->
+                    if (ll != null) uiScope.launch {
+                        if (i < 0 || i >= screen.route.points.size) return@launch
+                        if (done) { screen.route.drag = null; screen.route.move(i, ll) } else screen.route.drag = i to ll
+                    }
+                }
+                if (done) grabIndex = -1
             })
 
             pick?.let { pk ->
                 MapContextMenu(pk, s.coordFormat, s.units, elevation, onDismiss = { pick = null },
+                    onRoute = { which ->
+                        val p = pk.lat to pk.lon
+                        val r = screen.route
+                        when (which) {
+                            0 -> r.points = if (r.points.size >= 2) listOf(p) + r.points.drop(1) else listOf(p) + r.points
+                            1 -> r.points = if (r.points.size >= 2) r.points.dropLast(1) + p else r.points + p
+                            else -> r.insertVia(p)
+                        }
+                        screen.panel = Panel.ROUTE
+                    },
                     onOpenMaps = { screen.panel = Panel.MAPS },
                     onMeasure = { screen.measure.start(it.lat to it.lon) }, onAddPoint = {
                     screen.places.newPoint(it.lat, it.lon, it.title.orEmpty())
@@ -345,6 +394,27 @@ fun MainScreen(
             // каталог и регионы нужны и без панели «Карты»
             LaunchedEffect(uiLangNow) { maps.loadRegions(uiLangNow) }
             LaunchedEffect(Unit) { maps.loadCatalog() }
+
+            // маршрут на карте: участки, точки (перетаскиваемая — там, где мышь)
+            RouteComputer(screen.route, routes, s, installed)
+            val rPlan = screen.route
+            LaunchedEffect(rPlan.points, rPlan.legs, rPlan.drag, density.density) {
+                val pts = rPlan.points.toMutableList()
+                val drag = rPlan.drag
+                val lines = ArrayList<Pair<DoubleArray, DoubleArray>>()
+                val straight = ArrayList<Boolean>()
+                if (drag != null && drag.first < pts.size) {
+                    pts[drag.first] = drag.second
+                    pts.zipWithNext().forEach { (a, b) -> lines += doubleArrayOf(a.first, b.first) to doubleArrayOf(a.second, b.second); straight += true }
+                } else for (i in 0 until pts.size - 1) {
+                    val leg = rPlan.legs.getOrNull(i)
+                    if (leg != null) { lines += leg.lats to leg.lons; straight += leg.straight }
+                    else { lines += doubleArrayOf(pts[i].first, pts[i + 1].first) to doubleArrayOf(pts[i].second, pts[i + 1].second); straight += true }
+                }
+                val sz = (18 * density.density).toInt()
+                map.setRoute(lines, straight, ROUTE_COLOR, 6f * density.density, pts,
+                    pts.indices.map { osmand.app.places.MarkerIcons.measureDot(sz, routePointColor(it, pts.size).toInt()) })
+            }
 
             // линейка на карте
             val measurePts = screen.measure.points
@@ -386,6 +456,15 @@ fun MainScreen(
                         onDismissRequest = { screen.quickOpen = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
                         TrackPopup()
                         QuickPanel(s, onChange = { f -> settings.value = f(settings.value) })
+                    }
+                }
+                // маршрут
+                if (screen.panel == null && s.shows(osmand.app.ScreenElement.ROUTE)) Surface(shape = CircleShape, shadowElevation = 3.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                    Hint(tr("app_route")) {
+                        IconButton(onClick = { screen.panel = Panel.ROUTE }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Filled.Directions, tr("app_route"))
+                        }
                     }
                 }
                 // линейка (Ctrl+M)
@@ -542,7 +621,32 @@ fun MainScreen(
                         })
                         Panel.VISITS -> VisitsPanel(places, map, s, screen.visits)
                         Panel.MAPS -> MapsPanel(maps, onSelectArea = { screen.areaSelect = true; screen.panel = null })
+                        Panel.ROUTE -> RoutePanel(screen.route, routes, s, elevation,
+                            onChange = { f -> settings.value = f(settings.value) },
+                            onSave = { name ->
+                                val plan = screen.route
+                                uiScope.launch {
+                                    val id = savePlan(plan, name, s.routeProfile, places, elevation)
+                                    plan.editingTrackId = id
+                                    settings.value = settings.value.copy(visibleTracks = settings.value.visibleTracks + id)
+                                }
+                            },
+                            onShowPoint = { map.showPoint(it.first, it.second) })
                         Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
+                            onEditPlan = { tr ->
+                                uiScope.launch {
+                                    val f = places.trackFile(tr.id) ?: return@launch
+                                    val got = withContext(Dispatchers.IO) { runCatching { f.inputStream().buffered().use { osmand.model.gpx.GpxWriter.readPlanPoints(it) } }.getOrNull() }
+                                        ?: return@launch
+                                    screen.route.points = got.second
+                                    screen.route.editingTrackId = tr.id
+                                    screen.route.name = tr.name
+                                    got.first?.takeIf { p -> ROUTE_PROFILES.any { it.first == p } }?.let { p -> settings.value = settings.value.copy(routeProfile = p) }
+                                    // сам план на карте не нужен — его рисует маршрут
+                                    settings.value = settings.value.copy(visibleTracks = settings.value.visibleTracks - tr.id)
+                                    screen.panel = Panel.ROUTE
+                                }
+                            },
                             onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true })
                         Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.CONFIGURE_MAP -> ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) })
@@ -555,6 +659,7 @@ fun MainScreen(
                                 settings.value = settings.value.copy(mapsDir = dir)
                                 maps.setMapsDir(dir)
                                 map.setMapsDir(dir)
+                                routes.mapsChanged(dir)
                             },
                             tracks = placesData.tracks,
                             location = loc,
@@ -806,4 +911,26 @@ fun poiInfo(tags: Map<String, String>, lang: String): List<Pair<String, String>>
     for (k in listOf("ele", "opening_hours", "phone", "contact:phone", "website", "contact:website", "cuisine", "operator",
         "description", "wikipedia", "addr:street", "addr:housenumber")) tags[k]?.let { out += k to it }
     return out
+}
+
+
+/** Сохранить план маршрута треком-планом в хранилище (перезаписать открытый); id трека. */
+suspend fun savePlan(plan: RoutePlanState, name: String, profile: String, places: osmand.app.places.PlacesController,
+                     elevation: osmand.app.ElevationService): String {
+    val legs = plan.legs.mapIndexed { i, l ->
+        l?.let { it.lats to it.lons } ?: (doubleArrayOf(plan.points[i].first, plan.points[i + 1].first) to doubleArrayOf(plan.points[i].second, plan.points[i + 1].second))
+    }
+    // высоты по файлам высот (в картах маршрута их обычно нет)
+    val withEle = legs.map { (la, lo) ->
+        val h = elevation.heights(la.indices.map { la[it] to lo[it] })
+        Triple(la, lo, if (h.all { it != null }) DoubleArray(h.size) { h[it]!!.toDouble() } else null)
+    }
+    val id = plan.editingTrackId ?: osmand.model.newId()
+    val gpx = withContext(Dispatchers.IO) {
+        val f = java.io.File(osmand.app.AppPaths.cacheDir, "plan-$id.gpx")
+        osmand.model.gpx.GpxWriter.writePlan(osmand.model.gpx.RoutePlanGpx(name, profile, plan.points, withEle), f)
+        f
+    }
+    places.savePlanTrack(id, name, gpx)
+    return id
 }

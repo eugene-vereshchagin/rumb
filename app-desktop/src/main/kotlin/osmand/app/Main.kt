@@ -77,7 +77,9 @@ fun main() {
     val map = MapController(settings.value, settings.value.mapLook(styles, isNight(settings.value, settings.value.camera)), stylesDir)
     val startError = map.awaitReady()?.let { it.message ?: it.toString() }
     lateinit var elevation: ElevationService
+    lateinit var routes: osmand.app.route.RouteService
     val maps = MapsManager(settings.value.mapsDir, onMapsChanged = { kinds ->
+        if (kinds.any { it == osmand.bridge.maps.MapKind.MAP || it == osmand.bridge.maps.MapKind.ROADS }) routes.mapsChanged()
         // Википедия на отрисовку не влияет; рельеф — только если менялись файлы высот
         val heights = osmand.bridge.maps.MapKind.HEIGHTMAP in kinds
         val obf = kinds.any { it != osmand.bridge.maps.MapKind.HEIGHTMAP && it != osmand.bridge.maps.MapKind.WIKI }
@@ -85,11 +87,12 @@ fun main() {
         if (heights) kotlinx.coroutines.runBlocking { elevation.setDir(File(settings.value.mapsDir, osmand.bridge.maps.CatalogMap.GEOTIFF_DIR)) }
     })
     elevation = ElevationService(maps.heightmapDir)
+    routes = osmand.app.route.RouteService(settings.value.mapsDir) { maps.regions.value }
     val places = PlacesController(settings.value.storeDir)
     val search = osmand.app.search.SearchService()
     val location = osmand.app.location.LocationService(places::trackFile)
 
-    runApp(settings, map, maps, startError, styles, places, search, location, elevation)
+    runApp(settings, map, maps, startError, styles, places, search, location, elevation, routes)
 
     // Освобождение нативных ресурсов ядра при выходе роняет драйвер — выходим без деструкторов,
     // сохранив настройки и положение карты
@@ -108,6 +111,7 @@ private fun runApp(
     search: osmand.app.search.SearchService,
     location: osmand.app.location.LocationService,
     elevation: ElevationService,
+    routes: osmand.app.route.RouteService,
 ) = application(exitProcessOnExit = false) {
     val screen = remember { ScreenState() }
     // Выход — только так: Compose после закрытия окна вызвал бы System.exit, а он запускает
@@ -203,6 +207,7 @@ private fun runApp(
                 e.key == Key.Escape && screen.areaSelect -> { screen.areaSelect = false; true }
                 e.key == Key.Escape && screen.measure.active -> { screen.measure.close(); true }
                 screen.measure.active && (e.key == Key.Backspace || e.isCtrlPressed && e.key == Key.Z) -> { screen.measure.undo(); true }
+                screen.panel == Panel.ROUTE && e.isCtrlPressed && e.key == Key.Z -> { screen.route.undo(); true }
                 e.isCtrlPressed && e.key == Key.M -> { screen.measure.toggle(); true }
                 e.isCtrlPressed && e.key == Key.L -> { screen.quickOpen = !screen.quickOpen; true }
                 // в карточке своей точки или трека — обратно к списку
@@ -238,7 +243,7 @@ private fun runApp(
         val density = remember(base, s.effectiveScale) { Density(base.density * s.effectiveScale, base.fontScale) }
         CompositionLocalProvider(LocalStrings provides strings, LocalDensity provides density) {
             AppTheme(dark) {
-                MainScreen(map, maps, settings, screen, startError, styles, night, places, search, location, elevation)
+                MainScreen(map, maps, settings, screen, startError, styles, night, places, search, location, elevation, routes)
                 PlacesOnMap(places, map, s, screen)
                 LocationOnMap(location, map, s, screen)
             }

@@ -123,6 +123,19 @@ class PlacesController(storeDir: File) {
         store?.change(message) { put(t) }; publish()
     }
 
+    /** План маршрута из GPX [gpx]: новый трек-план или новое содержимое существующего [id]. */
+    fun savePlanTrack(id: String, name: String, gpx: java.io.File) = scope.launch {
+        val s = store ?: return@launch
+        val stats = gpx.inputStream().buffered().use { osmand.model.gpx.GpxReader.readTrackStats(it) }
+        val sha = osmand.model.importer.OsmAndImporter.sha256(gpx)
+        val old = s.track(id)
+        val t = (old ?: osmand.model.Track(id = id, name = name, folder = "plans", kind = osmand.model.TrackKind.PLAN, sha256 = sha))
+            .copy(name = name, sha256 = sha, sizeBytes = gpx.length(), stats = stats, deleted = false)
+        s.change(if (old == null) "План маршрута: $name" else "План маршрута изменён: $name") { put(t, gpx) }
+        gpx.delete()
+        publish()
+    }
+
     fun saveGroup(g: Group, message: String) = scope.launch {
         store?.change(message) { put(g) }; publish()
     }

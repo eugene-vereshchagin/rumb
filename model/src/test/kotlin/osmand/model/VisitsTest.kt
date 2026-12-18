@@ -126,3 +126,21 @@ class VisitsTest {
         assertNull(VisitRules.suggest(pt("b", 60.0, 30.001, PointStatus.VERIFIED), "tr", vf, c))
     }
 }
+
+class GpxWriterTest {
+    @Test
+    fun planRoundTrip() {
+        val f = Files.createTempFile(java.nio.file.Path.of("build"), "plan", ".gpx").toFile()
+        val plan = osmand.model.gpx.RoutePlanGpx("Путь <1>", "horsebackriding", listOf(42.0 to 44.0, 42.1 to 44.1, 42.2 to 44.0),
+            listOf(Triple(doubleArrayOf(42.0, 42.05, 42.1), doubleArrayOf(44.0, 44.05, 44.1), doubleArrayOf(500.0, 600.0, 700.0)),
+                Triple(doubleArrayOf(42.1, 42.2), doubleArrayOf(44.1, 44.0), null)))
+        osmand.model.gpx.GpxWriter.writePlan(plan, f)
+        val stats = f.inputStream().use { GpxReader.readTrackStats(it) }
+        assertEquals(4, stats.points)
+        assertEquals(3, stats.routePoints)
+        val (profile, pts) = f.inputStream().use { osmand.model.gpx.GpxWriter.readPlanPoints(it) }!!
+        assertEquals("horsebackriding", profile)
+        assertEquals(plan.points, pts)
+        f.delete()
+    }
+}

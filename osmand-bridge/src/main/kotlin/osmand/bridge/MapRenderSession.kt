@@ -297,6 +297,11 @@ class MapRenderSession(
         overlays().setMeasure(lats, lons, argb, widthPx, dot); settleSymbols()
     }
 
+    fun setRoute(lines: List<Pair<DoubleArray, DoubleArray>>, straight: List<Boolean>, argb: Int, widthPx: Float,
+                 pLats: DoubleArray, pLons: DoubleArray, icons: List<MarkerIcon>) {
+        overlays().setRoute(lines, straight, argb, widthPx, pLats, pLons, icons); settleSymbols()
+    }
+
     /**
      * Вести карту за местом: центр на нём, сдвинутый вниз на [offsetPx] (дорога впереди
      * видна), поворот по курсу [azimuth], если задан, и масштаб [zoom], если задан.
@@ -334,6 +339,13 @@ class MapRenderSession(
         runCatching { MapPicking.pick(renderer, px.toInt(), py.toInt(), radius) }.getOrElse { emptyList() }
 
     /** Координаты (широта, долгота) точки экрана или null, если она вне карты (над горизонтом). */
+    /** Точка экрана для места (с учётом рельефа); null — за краем экрана. */
+    fun screenOf(lat: Double, lon: Double): Pair<Float, Float>? {
+        val out = PointI()
+        if (!renderer.obtainScreenPointFromPosition(PointI(MercatorMath.x31(lon), MercatorMath.y31(lat)), out, true)) return null
+        return out.x.toFloat() to out.y.toFloat()
+    }
+
     fun locate(px: Float, py: Float): Pair<Double, Double>? {
         val out = PointI()
         if (!renderer.getLocationFromScreenPoint(PointI(px.toInt(), py.toInt()), out)) return null

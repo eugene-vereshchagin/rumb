@@ -187,6 +187,58 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         redraw()
     }
 
+    private var routeLines: VectorLinesCollection? = null
+    private var routeDots: MapMarkersCollection? = null
+
+    /**
+     * Маршрут: линии участков ([lines] — широты и долготы парами, [dashed] — прямые участки
+     * рисуются тоньше) и значки точек маршрута ([icons] — свой у каждой точки).
+     */
+    fun setRoute(lines: List<Pair<DoubleArray, DoubleArray>>, straight: List<Boolean>, argb: Int, widthPx: Float,
+                 pLats: DoubleArray, pLons: DoubleArray, icons: List<MarkerIcon>) {
+        routeLines?.let { renderer.removeSymbolsProvider(it); retired += it }
+        routeDots?.let { renderer.removeSymbolsProvider(it); retired += it }
+        routeLines = null
+        routeDots = null
+        if (lines.any { it.first.size >= 2 }) {
+            val c = VectorLinesCollection()
+            lines.forEachIndexed { n, (lats, lons) ->
+                if (lats.size < 2) return@forEachIndexed
+                val pts = QVectorPointI()
+                for (i in lats.indices) pts.add(PointI(MercatorMath.x31(lons[i]), MercatorMath.y31(lats[i])))
+                val w = if (straight.getOrElse(n) { false }) widthPx * 0.5f else widthPx
+                VectorLineBuilder()
+                    .setLineId(n + 1)
+                    .setBaseOrder(ROUTE_LINE_ORDER)
+                    .setLineWidth(w * LINE_SCALE)
+                    .setFillColor(argb(argb))
+                    .setOutlineWidth(w * LINE_SCALE * 0.35)
+                    .setOutlineColor(argb(0xE0FFFFFF.toInt()))
+                    .setIsHidden(false)
+                    .setSurfaceLineVisibility(true)
+                    .setElevatedLineVisibility(false)
+                    .setPoints(pts)
+                    .buildAndAddToCollection(c)
+            }
+            routeLines = c
+            renderer.addSymbolsProvider(c)
+        }
+        if (pLats.isNotEmpty()) {
+            val c = MapMarkersCollection()
+            for (i in pLats.indices) MapMarkerBuilder()
+                .setBaseOrder(ROUTE_DOTS_ORDER)
+                .setIsAccuracyCircleSupported(false)
+                .setPinIcon(icon(icons[i.coerceAtMost(icons.size - 1)]))
+                .setPinIconVerticalAlignment(MapMarker.PinIconVerticalAlignment.CenterVertical)
+                .setPinIconHorisontalAlignment(MapMarker.PinIconHorisontalAlignment.CenterHorizontal)
+                .setPosition(PointI(MercatorMath.x31(pLons[i]), MercatorMath.y31(pLats[i])))
+                .buildAndAddToCollection(c)
+            routeDots = c
+            renderer.addSymbolsProvider(c)
+        }
+        redraw()
+    }
+
     /** Подсветка выбранной точки (кольцо под значком); null — убрать. */
     fun setHighlight(lat: Double?, lon: Double?, ring: MarkerIcon?) {
         highlight?.let { renderer.removeSymbolsProvider(it); retired += it }
@@ -258,6 +310,8 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         regions?.let { renderer.addSymbolsProvider(it) }
         measureLine?.let { renderer.addSymbolsProvider(it) }
         measureDots?.let { renderer.addSymbolsProvider(it) }
+        routeLines?.let { renderer.addSymbolsProvider(it) }
+        routeDots?.let { renderer.addSymbolsProvider(it) }
     }
 
     private fun icon(i: MarkerIcon): SingleSkImage = icons.getOrPut(i.key) {
@@ -310,6 +364,9 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         // скачанные регионы — под треками
         const val REGIONS_ORDER = 1_100_000 // как в OsmAnd: z −11 · −100000
         const val MEASURE_DOTS_ORDER = -600000
+        /** Маршрут: над треками, под линейкой. */
+        const val ROUTE_LINE_ORDER = -200000
+        const val ROUTE_DOTS_ORDER = -550000
         // слой местоположения в OsmAnd — выше всех
         const val LOCATION_ORDER = -1_000_000
 

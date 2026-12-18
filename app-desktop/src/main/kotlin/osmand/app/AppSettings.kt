@@ -51,7 +51,8 @@ enum class ScreenElement(val titleKey: String, val descrKey: String? = null) {
     MY_LOCATION("shared_string_my_location", "app_el_my_location_descr"),
     MODE_3D("map_3d_mode_action", "app_el_3d_descr"),
     MEASURE("app_measure", "app_el_measure_descr"),
-    QUICK("app_quick", "app_el_quick_descr");
+    QUICK("app_quick", "app_el_quick_descr"),
+    ROUTE("app_route", "app_el_route_descr");
 
     companion object {
         fun panel(p: WidgetPanel) = when (p) {
@@ -167,6 +168,10 @@ data class AppSettings(
     val newPointStatus: osmand.model.PointStatus = osmand.model.PointStatus.PLANNED,
     /** Правила «Был тут?». */
     val visits: osmand.model.visits.VisitConfig = osmand.model.visits.VisitConfig(),
+    /** Профиль маршрута (routing.xml) или «straight». */
+    val routeProfile: String = "car",
+    /** Включённые параметры маршрута: «профиль:параметр». */
+    val routeParams: Set<String> = emptySet(),
     // Рельеф по файлам высот (свой у профиля: ключи map.terrain.*)
     val terrainRelief: Boolean = true,
     val terrainExaggeration: Float = 1f,
@@ -243,6 +248,8 @@ data class AppSettings(
         p["visits.closeFraction"] = visits.closeFraction.toString()
         p["visits.promoteSeen"] = visits.promoteSeen.toString()
         p["visits.logOthers"] = visits.logOthers.toString()
+        p["route.profile"] = routeProfile
+        p["route.params"] = routeParams.joinToString(",")
         p["screen.hidden"] = hidden.joinToString(",") { it.name }
         p["map.terrain.relief"] = terrainRelief.toString()
         p["map.terrain.exaggeration"] = terrainExaggeration.toString()
@@ -433,6 +440,8 @@ data class AppSettings(
                     promoteSeen = b("visits.promoteSeen") ?: true,
                     logOthers = b("visits.logOthers") ?: true,
                 ),
+                routeProfile = p.getProperty("route.profile") ?: "car",
+                routeParams = ids(p.getProperty("route.params")),
                 hidden = (p.getProperty("screen.hidden") ?: "").split(',')
                     .mapNotNull { n -> ScreenElement.entries.firstOrNull { it.name == n.trim() } }.toSet(),
                 proxy = p.getProperty("proxy") ?: "",
@@ -452,6 +461,13 @@ data class AppSettings(
         }
     }
 }
+
+/** Параметры маршрута профиля [profile]. */
+fun AppSettings.routeParamsFor(profile: String): Set<String> =
+    routeParams.filter { it.startsWith("$profile:") }.map { it.substringAfter(':') }.toSet()
+
+fun AppSettings.withRouteParam(profile: String, id: String, on: Boolean) =
+    copy(routeParams = if (on) routeParams + "$profile:$id" else routeParams - "$profile:$id")
 
 /** Рельеф для ядра по настройкам профиля; палитры — из ресурсов ([Palettes]). */
 fun AppSettings.terrain() = osmand.bridge.Terrain(
