@@ -873,6 +873,14 @@ fun MainScreen(
                                     screen.panel = Panel.ROUTE
                                 }
                             },
+                            onSnap = { pts, name ->
+                                // привязка к дорогам: опорные точки трека — в планировщик (профиль — текущий, «по прямой» → пешком)
+                                screen.route.points = pts
+                                screen.route.editingTrackId = null
+                                screen.route.name = name
+                                if (s.routeProfile == STRAIGHT) settings.value = settings.value.copy(routeProfile = "pedestrian")
+                                screen.panel = Panel.ROUTE
+                            },
                             onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true })
                         Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.CONFIGURE_MAP -> {

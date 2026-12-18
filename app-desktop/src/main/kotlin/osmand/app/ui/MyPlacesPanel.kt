@@ -203,6 +203,7 @@ fun MyPlacesPanel(
     onSettings: ((AppSettings) -> AppSettings) -> Unit,
     onImport: () -> Unit,
     onEditPlan: (Track) -> Unit = {},
+    onSnap: (List<Pair<Double, Double>>, String) -> Unit = { _, _ -> },
 ) {
     val data by places.data.collectAsState()
     val error by places.error.collectAsState()
@@ -216,7 +217,7 @@ fun MyPlacesPanel(
             sel.pointId = saved.id
         })
         point != null -> PointCard(point, data, places, map, settings.coordFormat, onBack = { sel.pointId = null })
-        track != null -> TrackCard(track, data, places, map, settings, onSettings, onBack = { sel.trackId = null }, onEditPlan = onEditPlan)
+        track != null -> TrackCard(track, data, places, map, settings, onSettings, onBack = { sel.trackId = null }, onEditPlan = onEditPlan, onSnap = onSnap)
         else -> Column(Modifier.fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
             PrimaryTabRow(selectedTabIndex = sel.tab) {
@@ -670,6 +671,7 @@ private fun PointCard(
 private fun TrackCard(
     tr: Track, data: PlacesData, places: PlacesController, map: MapController, settings: AppSettings,
     onSettings: ((AppSettings) -> AppSettings) -> Unit, onBack: () -> Unit, onEditPlan: (Track) -> Unit = {},
+    onSnap: (List<Pair<Double, Double>>, String) -> Unit = { _, _ -> },
 ) {
     val t = LocalStrings.current
     var name by remember(tr.id, tr) { mutableStateOf(tr.name) }
@@ -725,6 +727,7 @@ private fun TrackCard(
             if (st.damaged) Text(t("app_track_damaged"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             TrackAnalysis(tr.id, places, map, settings, onSettings)
+            TrackEditSection(tr, data.tracks, places, map, settings, onSettings, onSnap)
             if (tr.kind == TrackKind.RECORDED) Text(t("app_track_recorded_note"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }

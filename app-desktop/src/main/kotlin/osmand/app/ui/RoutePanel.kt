@@ -169,7 +169,7 @@ fun RoutePanel(plan: RoutePlanState, service: RouteService, s: AppSettings, elev
             Hint(t("shared_string_clear")) { IconButton(onClick = plan::clear, enabled = plan.points.isNotEmpty()) { Icon(Icons.Filled.DeleteSweep, null) } }
         }
         plan.points.forEachIndexed { i, p ->
-            val label = when (i) { 0 -> t("route_from"); plan.points.size - 1 -> t("route_to"); else -> t("intermediate_point") + " $i" }
+            val label = when (i) { 0 -> t("route_from"); plan.points.size - 1 -> t("route_to"); else -> t("intermediate_point", i) }
             val leg = plan.legs.getOrNull(i - 1)
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = androidx.compose.foundation.shape.CircleShape, color = Color(routePointColor(i, plan.points.size)), modifier = Modifier.size(12.dp)) {}

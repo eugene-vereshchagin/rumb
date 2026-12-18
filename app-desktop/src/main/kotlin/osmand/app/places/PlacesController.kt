@@ -297,6 +297,32 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         return p
     }
 
+    /** Точки трека как в файле (без высот из файлов высот) — для правки. */
+    suspend fun rawProfile(id: String): osmand.model.gpx.TrackProfile? = withContext(Dispatchers.IO) {
+        fileOf(id)?.takeIf { it.isFile }?.let { f -> runCatching { f.inputStream().buffered().use { osmand.model.gpx.TrackProfile.read(it) } }.getOrNull() }
+    }
+
+    /**
+     * Новые треки из правки трека [base] (часть, разрез, склейка): в ту же папку и того же вида,
+     * исходный не трогаем. Одним изменением хранилища. Возвращает id новых треков.
+     */
+    suspend fun saveEditedTracks(base: Track, parts: List<Pair<String, osmand.model.gpx.TrackProfile>>, message: String): List<String> = withContext(ioDispatcher) {
+        val s = store ?: return@withContext emptyList()
+        val dir = java.io.File(osmand.app.AppPaths.cacheDir, "edit").apply { mkdirs() }
+        val made = parts.map { (name, prof) ->
+            val f = java.io.File(dir, osmand.model.newId() + ".gpx")
+            osmand.model.gpx.TrackEdit.write(name, prof, f)
+            val stats = f.inputStream().buffered().use { osmand.model.gpx.GpxReader.readTrackStats(it) }
+            val folder = if (SharedIds.unwrap(base.id) != null) "" else base.folder
+            Track(id = osmand.model.newId(), name = name, folder = folder, kind = base.kind, tags = base.tags,
+                sha256 = OsmAndImporter.sha256(f), sizeBytes = f.length(), stats = stats) to f
+        }
+        s.change(message) { for ((t, f) in made) put(t, f) }
+        made.forEach { it.second.delete() }
+        publish()
+        made.map { it.first.id }
+    }
+
     /** Файл содержимого трека (своего или из общего репозитория). */
     fun trackFile(id: String): File? = fileOf(id)?.takeIf { it.isFile }
 
