@@ -43,6 +43,8 @@ data class Point(
     /** Прочие расширения OsmAnd (`osmand:<имя>` → значение) — как были. */
     val extensions: Map<String, String> = emptyMap(),
     val log: List<LogEntry> = emptyList(),
+    /** Фото (до двух): имена файлов в `photos/<id точки>/` хранилища. */
+    val photos: List<String> = emptyList(),
     /** Удаление — пометка, а не стирание. */
     val deleted: Boolean = false,
 )

@@ -631,6 +631,7 @@ private fun PointCard(
             OutlinedTextField(desc, { desc = it }, label = { Text(t("shared_string_description")) }, minLines = 2,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             Spacer(Modifier.height(8.dp))
+            PointPhotos(p, places, isNew)
             Text(if (movedM > 0) t("app_point_moved", formatLength(t, movedM, osmand.app.LengthUnits.KM_M)) else t("app_point_drag_hint"),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (movedM > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,

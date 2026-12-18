@@ -233,7 +233,10 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         if (pts.isEmpty() && trs.isEmpty()) return@launch
         ds.change("Выложено: точек ${pts.size}, треков ${trs.size}") {
             pts.mapNotNull { it.groupId }.distinct().mapNotNull { s.group(it) }.forEach { put(it.copy(pinned = false, hidden = false)) }
-            pts.forEach { put(it) }
+            pts.forEach { pt ->
+                pt.photos.forEach { n -> s.photoFile(pt.id, n).takeIf { it.isFile }?.let { putPhoto(pt.id, n, it.readBytes()) } }
+                put(pt)
+            }
             trs.forEach { put(it, s.trackFile(it.id)) }
         }
         publish()
@@ -338,10 +341,44 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
             // своя точка в группу общего репозитория — переезжает туда
             val g = p.groupId?.let { SharedIds.unwrap(it) }
             if (g != null) {
-                shared[g.first]?.change(message) { put(p.copy(groupId = g.second.ifEmpty { null })) }
+                shared[g.first]?.change(message) {
+                    p.photos.forEach { n -> store?.photoFile(p.id, n)?.takeIf { it.isFile }?.let { putPhoto(p.id, n, it.readBytes()) } }
+                    put(p.copy(groupId = g.second.ifEmpty { null }))
+                }
                 store?.point(p.id)?.let { old -> store?.change("Точка «${p.name}»: перенесена в общий репозиторий") { put(old.copy(deleted = true)) } }
             } else store?.change(message) { put(p) }
         }
+        publish()
+    }
+
+    // ---------- фото точек
+
+    /** Хранилище точки и её id в нём (своя или из общего репозитория). */
+    private fun storeOf(pointId: String): Pair<osmand.model.store.DataStore, String>? =
+        SharedIds.unwrap(pointId)?.let { (repo, orig) -> shared[repo]?.let { it to orig } } ?: store?.let { it to pointId }
+
+    /** Файл фото точки (для показа). */
+    fun photoFile(pointId: String, name: String): File? = storeOf(pointId)?.let { (ds, id) -> ds.photoFile(id, name).takeIf { it.isFile } }
+
+    /**
+     * Добавить фото к точке: уменьшить, повернуть по EXIF, без EXIF — и в хранилище одним коммитом.
+     * Возвращает ошибку (не картинка, уже два фото) или null.
+     */
+    suspend fun addPhoto(pointId: String, file: File): String? = withContext(ioDispatcher) {
+        val (ds, id) = storeOf(pointId) ?: return@withContext "no store"
+        val pt = ds.point(id) ?: return@withContext "no point"
+        if (pt.photos.size >= osmand.model.store.Photos.MAX_PER_POINT) return@withContext "limit"
+        val jpeg = osmand.model.store.Photos.prepare(file) ?: return@withContext "not an image"
+        val name = osmand.model.newId() + ".jpg"
+        ds.change("Точка «${pt.name}»: фото добавлено") { putPhoto(id, name, jpeg); put(pt.copy(photos = pt.photos + name)) }
+        publish()
+        null
+    }
+
+    fun removePhoto(pointId: String, name: String) = scope.launch {
+        val (ds, id) = storeOf(pointId) ?: return@launch
+        val pt = ds.point(id) ?: return@launch
+        ds.change("Точка «${pt.name}»: фото убрано") { removePhoto(id, name); put(pt.copy(photos = pt.photos - name)) }
         publish()
     }
 
