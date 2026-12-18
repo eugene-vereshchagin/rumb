@@ -109,18 +109,24 @@ fun SettingsPanel(
                 address = if (k == it.location.kind) it.location.address else osmand.app.location.LocationConfig.defaultAddress(k))) }
         }
         when (lc.kind) {
-            osmand.app.location.LocationKind.GPSD, osmand.app.location.LocationKind.NMEA_TCP, osmand.app.location.LocationKind.NMEA_DEVICE -> {
+            osmand.app.location.LocationKind.GPSD, osmand.app.location.LocationKind.NMEA_TCP, osmand.app.location.LocationKind.NMEA_DEVICE,
+            osmand.app.location.LocationKind.ADB -> {
                 var addr by remember(lc.kind, lc.address) { mutableStateOf(lc.address) }
                 Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(addr, { addr = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        label = { Text(t(if (lc.kind == osmand.app.location.LocationKind.NMEA_DEVICE) "app_location_device" else "app_location_address")) },
+                        label = { Text(t(when (lc.kind) {
+                            osmand.app.location.LocationKind.NMEA_DEVICE -> "app_location_device"
+                            osmand.app.location.LocationKind.ADB -> "app_location_adb_serial"
+                            else -> "app_location_address"
+                        })) },
                         supportingText = { Text(t(when (lc.kind) {
                             osmand.app.location.LocationKind.GPSD -> "app_location_gpsd_descr"
                             osmand.app.location.LocationKind.NMEA_TCP -> "app_location_nmea_tcp_descr"
+                            osmand.app.location.LocationKind.ADB -> "app_location_adb_descr"
                             else -> "app_location_nmea_device_descr"
                         })) })
                     OutlinedButton(onClick = { onChange { it.copy(location = it.location.copy(address = addr.trim())) } },
-                        enabled = addr.trim() != lc.address && addr.isNotBlank()) { Text(t("shared_string_apply")) }
+                        enabled = addr.trim() != lc.address && (addr.isNotBlank() || lc.kind == osmand.app.location.LocationKind.ADB)) { Text(t("shared_string_apply")) }
                 }
             }
             osmand.app.location.LocationKind.SIMULATION -> {

@@ -21,6 +21,7 @@ enum class LocationKind(val titleKey: String) {
     GPSD("app_location_gpsd"),
     NMEA_TCP("app_location_nmea_tcp"),
     NMEA_DEVICE("app_location_nmea_device"),
+    ADB("app_location_adb"),
     SIMULATION("app_location_simulation"),
 }
 
@@ -109,6 +110,7 @@ class LocationService(private val trackFile: (String) -> File?) {
                         LocationKind.GPSD -> tcp(c.address, 2947, GpsdParser.WATCH) { GpsdParser().let { p -> { l: String -> p.feed(l) } } }
                         LocationKind.NMEA_TCP -> tcp(c.address, 50000, null) { NmeaParser().let { p -> { l: String -> p.feed(l) } } }
                         LocationKind.NMEA_DEVICE -> device(c.address)
+                        LocationKind.ADB -> adb(c.address)
                         LocationKind.SIMULATION -> simulate()
                         LocationKind.OFF -> return
                     }
@@ -157,6 +159,22 @@ class LocationService(private val trackFile: (String) -> File?) {
             }
         }
         private val parser = NmeaParser()
+
+        /** Android-телефон через adb (по USB или adb по Wi-Fi); [serial] — устройство, если их несколько. */
+        private fun adb(serial: String) {
+            val p = ProcessBuilder(AdbLocationParser.command(serial)).redirectErrorStream(true).start()
+            resource = Closeable { p.destroy() }
+            try {
+                val ap = AdbLocationParser()
+                var err: String? = null
+                lines(p.inputStream) { l ->
+                    if (l.startsWith("error:") || l.startsWith("adb:")) err = l
+                    ap.feed(l)
+                }
+                p.waitFor()
+                err?.let { error(it) }
+            } finally { p.destroy() }
+        }
 
         /** Поездка по треку: виртуальные часы бегут в [LocationConfig.simSpeedup] раз быстрее. */
         private fun simulate() {
