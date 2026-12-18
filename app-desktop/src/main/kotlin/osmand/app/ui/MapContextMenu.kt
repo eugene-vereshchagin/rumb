@@ -2,6 +2,7 @@ package osmand.app.ui
 
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.EditNote
 
 import androidx.compose.material.icons.filled.Directions
 
@@ -45,6 +46,8 @@ fun MapContextMenu(
     onRoute: (Int) -> Unit = {},
     onTarget: (MapPick) -> Unit = {},
     onAvoid: ((MapPick) -> Unit)? = null,
+    /** Заметка OSM: (место, это правка места с карты). */
+    onNote: ((MapPick, Boolean) -> Unit)? = null,
 ) {
     val coords = format.format(pick.lat, pick.lon)
     // высота: null — ещё считается, NaN — нет файла высот для этого места
@@ -114,6 +117,18 @@ fun MapContextMenu(
                 leadingIcon = { Icon(Icons.Filled.Flag, null) },
                 onClick = { onDismiss(); onTarget(pick) },
             )
+            if (onNote != null) {
+                if (pick.title != null || pick.info.isNotEmpty()) DropdownMenuItem(
+                    text = { Text(tr("app_osm_poi_edit")) },
+                    leadingIcon = { Icon(Icons.Filled.EditNote, null) },
+                    onClick = { onDismiss(); onNote(pick, true) },
+                )
+                DropdownMenuItem(
+                    text = { Text(tr("app_osm_note_here")) },
+                    leadingIcon = { Icon(Icons.Filled.EditNote, null) },
+                    onClick = { onDismiss(); onNote(pick, false) },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(tr("app_measure_from_here")) },
                 leadingIcon = { Icon(Icons.Filled.Straighten, null) },

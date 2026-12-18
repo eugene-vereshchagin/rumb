@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -117,6 +118,7 @@ enum class Panel(val titleKey: String, val group: MenuGroup? = null, val perProf
     MY_PLACES("app_points_tracks", MenuGroup.DATA),
     VISITS("app_visits", MenuGroup.DATA),
     SHARED("app_shared", MenuGroup.DATA),
+    OSM_NOTES("app_osm_notes", MenuGroup.DATA),
     MAPS("shared_string_maps"),
     CONFIGURE_MAP("app_cfg_map_title", MenuGroup.SETTINGS, perProfile = true),
     CONFIGURE_SCREEN("app_cfg_screen_title", MenuGroup.SETTINGS, perProfile = true),
@@ -186,6 +188,12 @@ fun MainScreen(
     val drawer = screen.drawer
     val scope = rememberCoroutineScope()
     val noRoadText = LocalStrings.current("app_avoid_none")
+    val noteQueuedText = LocalStrings.current("app_osm_note_queued")
+    val poiEditHeader = LocalStrings.current("app_osm_poi_edit_header")
+    // заметки OSM (очередь без сети)
+    val osmNotes = remember { osmand.app.osm.OsmNotes(java.io.File(osmand.app.AppPaths.dataDir, "osm-notes.tsv")) }
+    val osmNotesList by osmNotes.notes.collectAsState()
+    var noteDraft by remember { mutableStateOf<Triple<Double, Double, String>?>(null) }
     // линии объезжаемых дорог (известны для выбранных в этом запуске; прочие — только значок)
     val avoidLines = remember { androidx.compose.runtime.mutableStateMapOf<Long, osmand.bridge.route.RoadRef>() }
     var about by remember { mutableStateOf(false) }
@@ -251,6 +259,14 @@ fun MainScreen(
                         selected = screen.panel == Panel.SHARED,
                         onClick = { open(Panel.SHARED) },
                         badge = { if (s.sharedRepos.isNotEmpty()) Text("${s.sharedRepos.size}") },
+                        modifier = Modifier.padding(start = 28.dp, end = 12.dp),
+                    )
+                    NavigationDrawerItem(
+                        label = { Text(tr("app_osm_notes")) },
+                        icon = { Icon(Icons.Filled.EditNote, null) },
+                        selected = screen.panel == Panel.OSM_NOTES,
+                        onClick = { open(Panel.OSM_NOTES) },
+                        badge = { osmNotesList.count { it.sentId == null }.takeIf { it > 0 }?.let { Text("$it") } },
                         modifier = Modifier.padding(start = 28.dp, end = 12.dp),
                     )
                     NavigationDrawerItem(
@@ -436,6 +452,9 @@ fun MainScreen(
                         val name = pk2.title ?: placesData.points.firstOrNull { kotlin.math.abs(it.lat - pk2.lat) < 1e-5 && kotlin.math.abs(it.lon - pk2.lon) < 1e-5 }?.name ?: ""
                         settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(pk2.lat, pk2.lon, name)).takeLast(5))
                     },
+                    onNote = { pk4, poiEdit ->
+                        noteDraft = Triple(pk4.lat, pk4.lon, if (poiEdit) poiEditNoteText(pk4.title, pk4.info, poiEditHeader) else "")
+                    },
                     onAvoid = if (s.routeProfile == STRAIGHT) null else { pk3 ->
                         scope.launch {
                             val road = routes.roadAt(pk3.lat, pk3.lon, s.routeProfile)
@@ -575,6 +594,10 @@ fun MainScreen(
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 110.dp))
             }
 
+            noteDraft?.let { (la, lo, txt) ->
+                OsmNoteDialog(la, lo, txt, onSave = { text -> osmNotes.add(la, lo, text); noteDraft = null; screen.notice = noteQueuedText },
+                    onDismiss = { noteDraft = null })
+            }
             // объезжаемые дороги: красная пунктирная линия и знак «проезд закрыт»
             LaunchedEffect(s.avoidRoads, avoidLines.toMap()) {
                 val dens = 24
@@ -893,6 +916,7 @@ fun MainScreen(
                                 regionName = { id -> maps.regions.value?.byId(id)?.name ?: id })
                         }
                         Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
+                        Panel.OSM_NOTES -> OsmNotesPanel(osmNotes, map)
                         Panel.SHARED -> SharedPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SYNC -> SyncPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SETTINGS -> SettingsPanel(
