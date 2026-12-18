@@ -153,6 +153,12 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     fun setLines(list: List<osmand.bridge.MapTrackLine>) = thread.post { setLines(list) }
     fun setHighlight(lat: Double?, lon: Double?, ring: osmand.bridge.MarkerIcon?) = thread.post { setHighlight(lat, lon, ring) }
     fun setLocation(m: osmand.bridge.LocationMarker?) = thread.post { setLocation(m) }
+    /** Линейка: линия через точки и их значки. */
+    fun setMeasure(points: List<Pair<Double, Double>>, argb: Int, widthPx: Float, dot: osmand.bridge.MarkerIcon?) {
+        val lats = DoubleArray(points.size) { points[it].first }
+        val lons = DoubleArray(points.size) { points[it].second }
+        thread.post { setMeasure(lats, lons, argb, widthPx, dot) }
+    }
     /** Вести карту за местом; [low] — место в нижней части экрана (на 1/4 высоты ниже центра). */
     fun follow(lat: Double, lon: Double, azimuth: Float?, zoom: Float?, low: Boolean) = thread.post {
         follow(lat, lon, azimuth, zoom, if (low) height * 0.25f else 0f)

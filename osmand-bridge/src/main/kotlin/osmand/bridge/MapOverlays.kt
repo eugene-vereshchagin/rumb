@@ -108,6 +108,52 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         redraw()
     }
 
+    // Линейка: линия и точки измерения — свои коллекции, поверх треков и точек
+    private var measureLine: VectorLinesCollection? = null
+    private var measureDots: MapMarkersCollection? = null
+
+    /** Линия измерения через точки ([lats], [lons]) и значки точек [dot]; пусто — убрать. */
+    fun setMeasure(lats: DoubleArray, lons: DoubleArray, argb: Int, widthPx: Float, dot: MarkerIcon?) {
+        measureLine?.let { renderer.removeSymbolsProvider(it); retired += it }
+        measureDots?.let { renderer.removeSymbolsProvider(it); retired += it }
+        measureLine = null
+        measureDots = null
+        if (lats.isEmpty()) return redraw()
+        if (lats.size >= 2) {
+            val c = VectorLinesCollection()
+            val pts = QVectorPointI()
+            for (i in lats.indices) pts.add(PointI(MercatorMath.x31(lons[i]), MercatorMath.y31(lats[i])))
+            VectorLineBuilder()
+                .setLineId(1)
+                .setBaseOrder(MEASURE_LINE_ORDER)
+                .setLineWidth(widthPx * LINE_SCALE)
+                .setFillColor(argb(argb))
+                .setOutlineWidth(widthPx * LINE_SCALE * 0.3)
+                .setOutlineColor(argb(0xD0FFFFFF.toInt()))
+                .setIsHidden(false)
+                .setSurfaceLineVisibility(true)
+                .setElevatedLineVisibility(false)
+                .setPoints(pts)
+                .buildAndAddToCollection(c)
+            measureLine = c
+            renderer.addSymbolsProvider(c)
+        }
+        if (dot != null) {
+            val c = MapMarkersCollection()
+            for (i in lats.indices) MapMarkerBuilder()
+                .setBaseOrder(MEASURE_DOTS_ORDER)
+                .setIsAccuracyCircleSupported(false)
+                .setPinIcon(icon(dot))
+                .setPinIconVerticalAlignment(MapMarker.PinIconVerticalAlignment.CenterVertical)
+                .setPinIconHorisontalAlignment(MapMarker.PinIconHorisontalAlignment.CenterHorizontal)
+                .setPosition(PointI(MercatorMath.x31(lons[i]), MercatorMath.y31(lats[i])))
+                .buildAndAddToCollection(c)
+            measureDots = c
+            renderer.addSymbolsProvider(c)
+        }
+        redraw()
+    }
+
     /** Подсветка выбранной точки (кольцо под значком); null — убрать. */
     fun setHighlight(lat: Double?, lon: Double?, ring: MarkerIcon?) {
         highlight?.let { renderer.removeSymbolsProvider(it); retired += it }
@@ -176,6 +222,8 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         lines?.let { renderer.addSymbolsProvider(it) }
         highlight?.let { renderer.addSymbolsProvider(it) }
         location?.let { renderer.addSymbolsProvider(it) }
+        measureLine?.let { renderer.addSymbolsProvider(it) }
+        measureDots?.let { renderer.addSymbolsProvider(it) }
     }
 
     private fun icon(i: MarkerIcon): SingleSkImage = icons.getOrPut(i.key) {
@@ -192,6 +240,9 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         // Как в OsmAnd: слой избранного — z 4, слой GPX — z 0.9 (порядок = z · −100000)
         const val FAVORITES_ORDER = -400000
         const val TRACKS_ORDER = -90000
+        // линейка — над треками и точками (в OsmAnd слой измерения тоже выше)
+        const val MEASURE_LINE_ORDER = -300000
+        const val MEASURE_DOTS_ORDER = -600000
         // слой местоположения в OsmAnd — выше всех
         const val LOCATION_ORDER = -1_000_000
 

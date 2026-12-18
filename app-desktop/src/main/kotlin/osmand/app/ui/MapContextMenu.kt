@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.StarOutline
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
@@ -30,7 +31,7 @@ data class MapPick(val pos: Offset, val lat: Double, val lon: Double)
 @Composable
 fun MapContextMenu(
     pick: MapPick, format: osmand.app.CoordFormat, units: osmand.app.LengthUnits, elevation: osmand.app.ElevationService,
-    onDismiss: () -> Unit, onOpenMaps: () -> Unit, onAddPoint: (MapPick) -> Unit,
+    onDismiss: () -> Unit, onOpenMaps: () -> Unit, onMeasure: (MapPick) -> Unit, onAddPoint: (MapPick) -> Unit,
 ) {
     val coords = format.format(pick.lat, pick.lon)
     // высота: null — ещё считается, NaN — нет файла высот для этого места
@@ -64,6 +65,11 @@ fun MapContextMenu(
                     onClick = { onDismiss(); onOpenMaps() },
                 )
             }
+            DropdownMenuItem(
+                text = { Text(tr("app_measure_from_here")) },
+                leadingIcon = { Icon(Icons.Filled.Straighten, null) },
+                onClick = { onDismiss(); onMeasure(pick) },
+            )
             DropdownMenuItem(
                 text = { Text(tr("favourites_context_menu_add")) },
                 leadingIcon = { Icon(Icons.Filled.StarOutline, null) },

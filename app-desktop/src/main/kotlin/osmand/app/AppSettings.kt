@@ -49,7 +49,8 @@ enum class ScreenElement(val titleKey: String, val descrKey: String? = null) {
     PROFILE("switch_profile", "app_el_profile_descr"),
     SEARCH("shared_string_search", "app_el_search_descr"),
     MY_LOCATION("shared_string_my_location", "app_el_my_location_descr"),
-    MODE_3D("map_3d_mode_action", "app_el_3d_descr");
+    MODE_3D("map_3d_mode_action", "app_el_3d_descr"),
+    MEASURE("app_measure", "app_el_measure_descr");
 
     companion object {
         fun panel(p: WidgetPanel) = when (p) {

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -112,6 +113,8 @@ class ScreenState {
     /** Карта ведётся за своим местом (до первого сдвига мышью). */
     var following by mutableStateOf(false)
     var importOpen by mutableStateOf(false)
+    /** Линейка (измерение расстояния). */
+    val measure = MeasureState()
     /** Раскрытые группы меню; «Мои данные» — главное, раскрыта сразу. */
     var openGroups by mutableStateOf(setOf(MenuGroup.DATA))
 }
@@ -273,10 +276,17 @@ fun MainScreen(
                     ask(pos)
                 }
             }, onContextTap = { pos ->
+                // в линейке правый щелчок убирает последнюю точку
+                if (screen.measure.active) { screen.measure.undo(); return@MapView }
                 map.locate(pos.x, pos.y) { ll, _ ->
                     if (ll != null) uiScope.launch { pick = MapPick(pos, ll.first, ll.second) }
                 }
             }, onTap = { pos ->
+                // в линейке щелчок ставит точку
+                if (screen.measure.active) {
+                    map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.measure.add(ll.first, ll.second) } }
+                    return@MapView
+                }
                 // Щелчок по своей точке — её карточка в «Моих местах»
                 val radius = 18.0 * density.density
                 map.locate(pos.x, pos.y) { ll, upp ->
@@ -291,10 +301,18 @@ fun MainScreen(
 
             pick?.let { pk ->
                 MapContextMenu(pk, s.coordFormat, s.units, elevation, onDismiss = { pick = null },
-                    onOpenMaps = { screen.panel = Panel.MAPS }, onAddPoint = {
+                    onOpenMaps = { screen.panel = Panel.MAPS },
+                    onMeasure = { screen.measure.start(it.lat to it.lon) }, onAddPoint = {
                     screen.places.newPoint(it.lat, it.lon)
                     screen.panel = Panel.MY_PLACES
                 })
+            }
+
+            // линейка на карте
+            val measurePts = screen.measure.points
+            LaunchedEffect(measurePts, density.density) {
+                map.setMeasure(measurePts ?: emptyList(), MEASURE_COLOR, 3.5f * density.density,
+                    osmand.app.places.MarkerIcons.measureDot((15 * density.density).toInt(), MEASURE_COLOR))
             }
 
             // Левый верхний угол: меню
@@ -313,6 +331,15 @@ fun MainScreen(
                     Hint(tr("shared_string_search") + " (Ctrl+F)") {
                         IconButton(onClick = { screen.panel = Panel.SEARCH }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Filled.Search, tr("shared_string_search"))
+                        }
+                    }
+                }
+                // линейка (Ctrl+M)
+                if (screen.panel == null && s.shows(osmand.app.ScreenElement.MEASURE)) Surface(shape = CircleShape, shadowElevation = 3.dp,
+                    color = if (screen.measure.active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest) {
+                    Hint(tr("app_measure") + " (Ctrl+M)") {
+                        IconButton(onClick = screen.measure::toggle, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Filled.Straighten, tr("app_measure"))
                         }
                     }
                 }
@@ -362,6 +389,10 @@ fun MainScreen(
                 Modifier.align(Alignment.TopStart).padding(start = inset).padding(start = 12.dp, top = 72.dp))
             WidgetPanelColumn(s, osmand.app.WidgetPanel.RIGHT, wd,
                 Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp))
+
+            // плашка линейки — над нижней панелью виджетов
+            if (screen.measure.active) MeasureBar(screen.measure, s, elevation,
+                Modifier.align(Alignment.BottomCenter).padding(start = inset).padding(bottom = 64.dp))
 
             // Низ: линейка и отладка
             if (s.scaleBar) ScaleBar(metersPerPixel, s.units, night, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 14.dp)
@@ -644,3 +675,6 @@ private fun CenterMark(night: Boolean, modifier: Modifier) {
         drawCircle(fg, radius = 1.6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(c, c))
     }
 }
+
+/** Цвет линейки — оранжевый, как у измерения в OsmAnd. */
+const val MEASURE_COLOR = 0xFFF57C00.toInt()

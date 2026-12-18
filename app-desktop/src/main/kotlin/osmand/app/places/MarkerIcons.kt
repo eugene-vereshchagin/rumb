@@ -132,6 +132,17 @@ object MarkerIcons {
 
     const val LOCATION_COLOR = 0xFF2F6FE4.toInt()
 
+    /** Точка линейки: белый круг с цветной обводкой. */
+    fun measureDot(sizePx: Int, argb: Int): MarkerIcon = markerCache.getOrPut("mdot|$sizePx|$argb") {
+        val s = sizePx
+        val surface = Surface.makeRaster(ImageInfo(s, s, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+        val c = surface.canvas
+        val r = s / 2f
+        c.drawCircle(r, r, r - 1f, Paint().apply { color = argb; isAntiAlias = true })
+        c.drawCircle(r, r, r * 0.55f, Paint().apply { color = 0xFFFFFFFF.toInt(); isAntiAlias = true })
+        MarkerIcon("mdot|$s|$argb", s, s, pixels(surface, s, s))
+    }
+
     /** Метка найденного места: цветной круг с белой обводкой и точкой. */
     fun pin(sizePx: Int, argb: Int): MarkerIcon = markerCache.getOrPut("pin|$sizePx|$argb") {
         val s = sizePx

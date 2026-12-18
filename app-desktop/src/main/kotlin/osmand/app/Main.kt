@@ -196,6 +196,10 @@ private fun runApp(
                 // Открыто меню или диалог — Escape закрывает только его
                 e.key == Key.Escape && OpenPopups.count > 0 -> false
                 e.key == Key.Escape && screen.drawer.isOpen -> { uiScope.launch { screen.drawer.close() }; true }
+                // линейка: Esc — закрыть, Backspace / Ctrl+Z — убрать последнюю точку
+                e.key == Key.Escape && screen.measure.active -> { screen.measure.close(); true }
+                screen.measure.active && (e.key == Key.Backspace || e.isCtrlPressed && e.key == Key.Z) -> { screen.measure.undo(); true }
+                e.isCtrlPressed && e.key == Key.M -> { screen.measure.toggle(); true }
                 // в карточке своей точки или трека — обратно к списку
                 e.key == Key.Escape && screen.panel == Panel.MY_PLACES && screen.places.closeCard() -> true
                 e.key == Key.Escape && screen.panel == Panel.SEARCH && screen.search.selected != null -> { screen.search.selected = null; true }

@@ -292,6 +292,9 @@ class MapRenderSession(
     fun setLines(list: List<MapTrackLine>) { overlays().setLines(list); settleSymbols() }
     fun setHighlight(lat: Double?, lon: Double?, ring: MarkerIcon?) { overlays().setHighlight(lat, lon, ring); settleSymbols() }
     fun setLocation(m: LocationMarker?) { overlays().setLocation(m); settleSymbols() }
+    fun setMeasure(lats: DoubleArray, lons: DoubleArray, argb: Int, widthPx: Float, dot: MarkerIcon?) {
+        overlays().setMeasure(lats, lons, argb, widthPx, dot); settleSymbols()
+    }
 
     /**
      * Вести карту за местом: центр на нём, сдвинутый вниз на [offsetPx] (дорога впереди

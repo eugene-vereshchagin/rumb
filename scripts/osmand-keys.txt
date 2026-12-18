@@ -191,3 +191,10 @@ cast_shadows
 map_widget_altitude_map_center
 map_widget_altitude_map_center_desc
 shared_string_map_center
+altitude_descent
+altitude_ascent
+distance
+shared_string_gpx_points
+shared_string_clear
+shared_string_close
+shared_string_undo

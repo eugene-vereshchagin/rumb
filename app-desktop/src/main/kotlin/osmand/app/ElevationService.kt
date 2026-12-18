@@ -25,6 +25,11 @@ class ElevationService(heightmapDir: File) {
         elevation?.setDir(d, force = true)
     }
 
+    /** Высоты точек (широта, долгота); null — где нет данных. */
+    suspend fun heights(points: List<Pair<Double, Double>>): List<Float?> = withContext(io) {
+        runCatching { elevation?.heights(points) }.getOrNull() ?: points.map { null }
+    }
+
     /** Высота в метрах; null — нет файла высот для этого места (или ядро не запущено). */
     suspend fun height(lat: Double, lon: Double): Float? = withContext(io) {
         runCatching { elevation?.height(lat, lon) }.getOrNull()
