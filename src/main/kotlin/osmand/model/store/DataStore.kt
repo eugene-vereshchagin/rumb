@@ -45,9 +45,29 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
     /** Файл содержимого трека. */
     fun trackFile(id: String) = File(dir, "tracks/$id.gpx")
 
+    /** Файл фото [name] точки [pointId]. */
+    fun photoFile(pointId: String, name: String) = File(dir, "photos/$pointId/$name")
+
     /** Правка внутри одного коммита. */
     inner class Change internal constructor() {
         internal val touched = LinkedHashSet<String>()
+        internal val removed = LinkedHashSet<String>()
+
+        /** Фото точки (готовый JPEG); точку с новым списком фото записать отдельно ([put]). */
+        fun putPhoto(pointId: String, name: String, jpeg: ByteArray) {
+            val f = photoFile(pointId, name)
+            f.parentFile.mkdirs()
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.writeBytes(jpeg)
+            replace(tmp, f)
+            touched += "photos/$pointId/$name"
+        }
+
+        /** Убрать файл фото (в истории git он остаётся). */
+        fun removePhoto(pointId: String, name: String) {
+            val f = photoFile(pointId, name)
+            if (f.isFile && f.delete()) removed += "photos/$pointId/$name"
+        }
 
         fun put(p: Point) { points[p.id] = p; write("points/${p.id}.json", json.encodeToString(Point.serializer(), p)) }
         fun put(d: VisitDecisions) { visitDecisions = d; write(VISITS, json.encodeToString(VisitDecisions.serializer(), d)) }
@@ -86,10 +106,17 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
     fun change(message: String, block: Change.() -> Unit): StoreCommit? {
         val c = Change()
         c.block()
-        if (c.touched.isEmpty()) return null
-        val add = git.add()
-        c.touched.forEach { add.addFilepattern(it) }
-        add.call()
+        if (c.touched.isEmpty() && c.removed.isEmpty()) return null
+        if (c.touched.isNotEmpty()) {
+            val add = git.add()
+            c.touched.forEach { add.addFilepattern(it) }
+            add.call()
+        }
+        if (c.removed.isNotEmpty()) {
+            val rm = git.rm()
+            c.removed.forEach { rm.addFilepattern(it) }
+            rm.call()
+        }
         if (git.status().call().isClean) return null
         val commit = git.commit().setMessage(message).setAuthor(author()).setCommitter(author()).call()
         return StoreCommit(commit.name, Instant.ofEpochSecond(commit.commitTime.toLong()), commit.fullMessage)
