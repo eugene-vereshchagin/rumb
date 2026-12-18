@@ -357,11 +357,44 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false)
     suspend fun lines(d: PlacesData, visible: Set<String>, widthPx: Float): List<MapTrackLine> = withContext(Dispatchers.IO) {
         val s = store ?: return@withContext emptyList()
         var id = 0
-        d.tracks.filter { it.id in visible }.flatMap { t ->
+        val owners = ArrayList<Pair<String, MapTrackLine>>()
+        val out = d.tracks.filter { it.id in visible }.flatMap { t ->
             val shape = runCatching { geometry.load(s.trackFile(t.id), t.sha256) }.getOrNull() ?: return@flatMap emptyList()
             val color = if (t.kind == osmand.model.TrackKind.PLAN) PLAN_COLOR else TRACK_COLOR
-            shape.segments.map { (xs, ys) -> MapTrackLine(id++, xs, ys, color, widthPx) }
+            shape.segments.map { (xs, ys) -> MapTrackLine(id++, xs, ys, color, widthPx).also { owners += t.id to it } }
         }
+        shownLines = owners
+        out
+    }
+
+    /** Показанные линии треков и чьи они: для щелчка по треку. */
+    @Volatile private var shownLines: List<Pair<String, MapTrackLine>> = emptyList()
+
+    /** Линии трека [id] (если он показан) — для подсветки выбранного. */
+    fun shownTrackLines(id: String): List<MapTrackLine> = shownLines.filter { it.first == id }.map { it.second }
+
+    /** Ближайший показанный трек к месту щелчка в пределах [radiusPx]; [upp] — единиц сетки на пиксель. */
+    fun pickTrack(lat: Double, lon: Double, upp: Double, radiusPx: Double): String? {
+        val x = MercatorMath.x31(lon).toDouble()
+        val y = MercatorMath.y31(lat).toDouble()
+        val r = radiusPx * upp
+        var best: String? = null
+        var bestD = r
+        for ((id, l) in shownLines) {
+            val xs = l.x31; val ys = l.y31
+            for (i in 0 until xs.size - 1) {
+                val ax = xs[i].toDouble(); val ay = ys[i].toDouble()
+                val bx = xs[i + 1].toDouble(); val by = ys[i + 1].toDouble()
+                // быстрый отсев по рамке отрезка
+                if (x < minOf(ax, bx) - r || x > maxOf(ax, bx) + r || y < minOf(ay, by) - r || y > maxOf(ay, by) + r) continue
+                val dx = bx - ax; val dy = by - ay
+                val len2 = dx * dx + dy * dy
+                val k = if (len2 == 0.0) 0.0 else (((x - ax) * dx + (y - ay) * dy) / len2).coerceIn(0.0, 1.0)
+                val d = hypot(ax + k * dx - x, ay + k * dy - y)
+                if (d < bestD) { bestD = d; best = id }
+            }
+        }
+        return best
     }
 
     /** Ближайшая показанная точка к месту щелчка в пределах [radiusPx]; [upp] — единиц сетки на пиксель. */

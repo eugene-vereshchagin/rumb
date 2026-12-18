@@ -344,8 +344,18 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
             places.markers(data, s.hiddenGroups, (s.pointSize * px).toInt(), s.pointStatuses)
         })
     }
+    var linesRev by remember { mutableStateOf(0) }
     LaunchedEffect(data.revision, s.visibleTracks, px, s.showTracks) {
         map.setLines(if (!s.showTracks) emptyList() else places.lines(data, s.visibleTracks, 5f * px))
+        linesRev++
+    }
+    // выбранный трек — поверх остальных, толще и с тёмной обводкой
+    val selTrack = screen.places.trackId?.takeIf { screen.panel == Panel.MY_PLACES }
+    LaunchedEffect(selTrack, linesRev, px) {
+        val lines = selTrack?.let { places.shownTrackLines(it) }.orEmpty().map {
+            osmand.bridge.MapTrackLine(it.id, it.x31, it.y31, it.argb, 8f * px, outlineArgb = 0xE0202020.toInt())
+        }
+        map.setLayer("selected-track", lines, emptyList(), osmand.bridge.LayerOrder.SELECTED_TRACK)
     }
     LaunchedEffect(s.visits) { places.visitConfig = s.visits }
     LaunchedEffect(s.newPointStatus) { screen.places.newStatus = s.newPointStatus }

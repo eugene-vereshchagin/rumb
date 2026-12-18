@@ -342,12 +342,20 @@ fun MainScreen(
                 map.pick(pos.x, pos.y, radius.toInt()) { ll, syms, upp ->
                     val own = syms.asSequence().filter { !it.mapObject }.firstNotNullOfOrNull { places.pointAt(it.lat, it.lon) }
                         ?: ll?.let { places.pick(it.first, it.second, upp, radius) }
-                    val poi = if (own == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
+                    // трек — если щёлкнули прямо по линии (ближе, чем значок карты)
+                    val track = if (own == null && s.showTracks) ll?.let { places.pickTrack(it.first, it.second, upp, 9.0 * density.density) } else null
+                    val poi = if (own == null && track == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
                     uiScope.launch {
                         when {
                             own != null -> {
                                 screen.places.trackId = null
                                 screen.places.pointId = own.id
+                                screen.panel = Panel.MY_PLACES
+                            }
+                            track != null -> {
+                                screen.places.pointId = null
+                                screen.places.draft = null
+                                screen.places.trackId = track
                                 screen.panel = Panel.MY_PLACES
                             }
                             poi != null -> pick = MapPick(pos, poi.lat, poi.lon, poi.name, poiInfo(poi.tags, uiLangNow))
