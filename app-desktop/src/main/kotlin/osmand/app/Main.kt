@@ -65,6 +65,7 @@ fun main() {
     // Поэкспериментировать: -Dskiko.renderApi=OPENGL (или ./gradlew :app-desktop:run -PskikoApi=OPENGL).
     if (System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "SOFTWARE")
     val settings = MutableStateFlow(AppSettings.load())
+    AppProxy.apply(settings.value.proxy)
     val stylesDir = OsmAndCoreRuntime.defaultStylesDir()
     val styles = stylesDir?.let(::MapStyles)
     // Ядро запускаем и ждём ДО создания окна: иначе OpenGL-контекст интерфейса мешает его запуску
@@ -101,7 +102,7 @@ private fun runApp(
 
     // Сохранение настроек при изменении и положения карты — раз в пару секунд, пока её двигают
     LaunchedEffect(Unit) {
-        settings.drop(1).debounce(300).collect { it.save() }
+        settings.drop(1).debounce(300).collect { AppProxy.apply(it.proxy); it.save() }
     }
     LaunchedEffect(Unit) {
         map.camera.drop(1).debounce(2000).collect { cam -> settings.value.copy(camera = cam).save() }
@@ -169,6 +170,8 @@ private fun runApp(
                 // Открыто меню или диалог — Escape закрывает только его
                 e.key == Key.Escape && OpenPopups.count > 0 -> false
                 e.key == Key.Escape && screen.drawer.isOpen -> { uiScope.launch { screen.drawer.close() }; true }
+                // в карточке своей точки или трека — обратно к списку
+                e.key == Key.Escape && screen.panel == Panel.MY_PLACES && screen.places.closeCard() -> true
                 e.key == Key.Escape && screen.panel != null -> { screen.panel = null; true }
                 e.isCtrlPressed && e.key == Key.Comma -> {
                     screen.panel = Panel.SETTINGS

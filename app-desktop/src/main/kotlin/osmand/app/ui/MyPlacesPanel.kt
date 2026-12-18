@@ -128,6 +128,13 @@ class PlacesSelection {
         draft = Point(id = newId(), lat = lat, lon = lon, name = "", groupId = lastGroupId, time = Instant.now().toString())
     }
 
+    /** Закрыть открытую карточку (true — была открыта). */
+    fun closeCard(): Boolean {
+        if (draft == null && pointId == null && trackId == null) return false
+        draft = null; pointId = null; trackId = null
+        return true
+    }
+
     /** Что-то сужает список (кроме сортировки). */
     fun filtering(): Boolean = query.isNotBlank() || tag != null || period != PERIOD_ALL || inArea ||
         (if (tab == 0) status != null else trackFilter != null)
@@ -193,12 +200,12 @@ fun MyPlacesPanel(
     val track = sel.trackId?.let { id -> data.tracks.firstOrNull { it.id == id } }
     val draft = sel.draft
     when {
-        draft != null -> PointCard(draft, data, places, map, isNew = true, onBack = { sel.draft = null }, onSaved = { saved ->
+        draft != null -> PointCard(draft, data, places, map, settings.coordFormat, isNew = true, onBack = { sel.draft = null }, onSaved = { saved ->
             sel.lastGroupId = saved.groupId
             sel.draft = null
             sel.pointId = saved.id
         })
-        point != null -> PointCard(point, data, places, map, onBack = { sel.pointId = null })
+        point != null -> PointCard(point, data, places, map, settings.coordFormat, onBack = { sel.pointId = null })
         track != null -> TrackCard(track, data, places, map, settings, onSettings, onBack = { sel.trackId = null })
         else -> Column(Modifier.fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
@@ -546,7 +553,7 @@ private fun tagsOf(s: String) = s.split(',').map { it.trim() }.filter { it.isNot
 
 @Composable
 private fun PointCard(
-    p: Point, data: PlacesData, places: PlacesController, map: MapController,
+    p: Point, data: PlacesData, places: PlacesController, map: MapController, coords: osmand.app.CoordFormat,
     isNew: Boolean = false, onBack: () -> Unit, onSaved: (Point) -> Unit = {},
 ) {
     val t = LocalStrings.current
@@ -596,7 +603,7 @@ private fun PointCard(
             OutlinedTextField(desc, { desc = it }, label = { Text(t("shared_string_description")) }, minLines = 2,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             Spacer(Modifier.height(8.dp))
-            InfoLine(t("shared_string_location"), "%.6f, %.6f".format(Locale.ROOT, p.lat, p.lon))
+            InfoLine(t("shared_string_location"), coords.format(p.lat, p.lon))
             p.ele?.let { InfoLine(t("app_elevation"), "%.0f %s".format(Locale.ROOT, it, t("m"))) }
             p.address?.takeIf { it.isNotBlank() }?.let { InfoLine(t("shared_string_address"), it) }
             date(t, p.time)?.let { InfoLine(t("shared_string_time"), it) }

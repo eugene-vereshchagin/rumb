@@ -42,6 +42,15 @@ class MapRenderThread(
     }
 
     /** Выполнить действие над сессией в потоке отрисовки. */
+    /** Запрос без изменения карты (координаты точки экрана и т. п.): кадр после него не рисуется. */
+    private class Query(val block: MapRenderSession.() -> Unit) : (MapRenderSession) -> Unit {
+        override fun invoke(s: MapRenderSession) = s.block()
+    }
+
+    fun query(block: MapRenderSession.() -> Unit) {
+        commands.add(Query(block))
+    }
+
     fun post(cmd: MapRenderSession.() -> Unit) {
         commands.add(cmd)
     }
@@ -70,15 +79,19 @@ class MapRenderThread(
                 val waiting = settledFrames >= 2 || !sizeKnown
                 val cmd = if (waiting) commands.poll(50, TimeUnit.MILLISECONDS) else commands.poll()
                 // ядро просило кадр (догрузились символы или тайлы) — рисуем, даже если команд нет
-                if (session.takeFrameRequest()) settledFrames = 0
+                val requested = session.takeFrameRequest()
+                if (requested) settledFrames = 0
                 else if (cmd == null && waiting) continue
                 if (cmd != null) {
+                    var changed = cmd !is Query
                     session.cmd()
                     while (true) {
                         val next = commands.poll() ?: break
+                        if (next !is Query) changed = true
                         session.next()
                     }
-                    settledFrames = 0
+                    if (changed) settledFrames = 0
+                    else if (waiting && !requested) continue  // одни запросы — карта не менялась, кадр не нужен
                 }
                 sizeKnown = session.width > 16 || session.height > 16
                 if (!sizeKnown) continue

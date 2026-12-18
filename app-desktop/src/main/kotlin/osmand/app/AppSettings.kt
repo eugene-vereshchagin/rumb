@@ -28,6 +28,35 @@ enum class DayNight { DAY, NIGHT, AUTO }
 /** Единицы длины (как «Единицы измерения расстояния» в OsmAnd). */
 enum class LengthUnits { KM_M, MI_FT, MI_YD, MI_M, NM_M }
 
+/** Компас на карте — как в OsmAnd («Настроить экран» → кнопки). */
+enum class CompassMode { ALWAYS, ROTATED, HIDDEN }
+
+/** Панели виджетов, как в OsmAnd. */
+enum class WidgetPanel(val titleKey: String) { LEFT("map_widget_left"), RIGHT("map_widget_right"), TOP("top_widgets_panel"), BOTTOM("bottom_widgets_panel") }
+
+/** Виджет на карте; [panels] — куда его можно поставить (первая — по умолчанию). */
+enum class WidgetKind(val titleKey: String, val descrKey: String?, val panels: List<WidgetPanel>, val developer: Boolean = false) {
+    COORDS_CURSOR("app_widget_coords_cursor", "app_widget_coords_cursor_descr", listOf(WidgetPanel.TOP, WidgetPanel.BOTTOM)),
+    COORDS_CENTER("coordinates_widget_map_center", "coordinates_widget_map_center_desc", listOf(WidgetPanel.TOP, WidgetPanel.BOTTOM)),
+    TIME("map_widget_plain_time", null, listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT)),
+    SUN_POSITION("map_widget_sun_position", "map_widget_sun_position_desc", listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT)),
+    SUNRISE("shared_string_sunrise", "map_widget_sunrise_desc", listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT)),
+    SUNSET("shared_string_sunset", "map_widget_sunset_desc", listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT)),
+    BATTERY("map_widget_battery", null, listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT)),
+    ZOOM("map_widget_zoom_level", "map_widget_zoom_level_desc", listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT), developer = true),
+    TILT("map_widget_camera_tilt", "map_widget_camera_tilt_desc", listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT), developer = true),
+}
+
+/** Включённый виджет и его панель; порядок в списке настроек — порядок на экране. */
+data class WidgetSlot(val kind: WidgetKind, val panel: WidgetPanel)
+
+val DEFAULT_WIDGETS = listOf(
+    WidgetSlot(WidgetKind.COORDS_CURSOR, WidgetPanel.TOP),
+    WidgetSlot(WidgetKind.TIME, WidgetPanel.RIGHT),
+    WidgetSlot(WidgetKind.SUN_POSITION, WidgetPanel.RIGHT),
+    WidgetSlot(WidgetKind.BATTERY, WidgetPanel.RIGHT),
+)
+
 /** Тема интерфейса: светлая, тёмная или как карта (ночью — тёмная). */
 enum class ThemeMode { LIGHT, DARK, MAP }
 
@@ -58,6 +87,16 @@ data class AppSettings(
     val visibleTracks: Set<String> = emptySet(),
     /** Группы точек, скрытые с карты (id). */
     val hiddenGroups: Set<String> = emptySet(),
+    // Единицы и форматы
+    val coordFormat: CoordFormat = CoordFormat.DD,
+    // Настроить экран
+    val widgets: List<WidgetSlot> = DEFAULT_WIDGETS,
+    val transparentWidgets: Boolean = false,
+    val compass: CompassMode = CompassMode.ROTATED,
+    val zoomButtons: Boolean = true,
+    val scaleBar: Boolean = true,
+    /** Прокси для загрузок: «хост:порт» или пусто. */
+    val proxy: String = "",
 ) {
     /** Действующий масштаб: заданный или системный. */
     val effectiveScale: Float get() = if (uiScale > 0f) uiScale else UiScale.system
@@ -85,6 +124,13 @@ data class AppSettings(
         p["storeDir"] = storeDir.absolutePath
         p["places.visibleTracks"] = visibleTracks.joinToString(",")
         p["places.hiddenGroups"] = hiddenGroups.joinToString(",")
+        p["coordFormat"] = coordFormat.name
+        p["widgets"] = widgets.joinToString(",") { "${it.kind.name}:${it.panel.name}" }
+        p["widgets.transparent"] = transparentWidgets.toString()
+        p["screen.compass"] = compass.name
+        p["screen.zoomButtons"] = zoomButtons.toString()
+        p["screen.scaleBar"] = scaleBar.toString()
+        p["proxy"] = proxy
         styleValues.forEach { (k, v) -> p["style.$k"] = v }
         file.parentFile.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
@@ -97,6 +143,14 @@ data class AppSettings(
 
     companion object {
         private fun ids(s: String?): Set<String> = s?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+
+        /** «TIME:RIGHT,COORDS_CURSOR:TOP»; неизвестное и недопустимые панели пропускаются. */
+        fun parseWidgets(v: String): List<WidgetSlot> = v.split(',').mapNotNull { item ->
+            val (k, pn) = item.trim().split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
+            val kind = WidgetKind.entries.firstOrNull { it.name == k } ?: return@mapNotNull null
+            val panel = WidgetPanel.entries.firstOrNull { it.name == pn }?.takeIf { it in kind.panels } ?: kind.panels.first()
+            WidgetSlot(kind, panel)
+        }.distinctBy { it.kind }
 
         val defaultFile: File get() = File(AppPaths.configDir, "settings.properties")
 
@@ -150,6 +204,13 @@ data class AppSettings(
                     ?: System.getProperty("osmand.storeDir")?.let(::File) ?: AppPaths.defaultStoreDir,
                 visibleTracks = ids(p.getProperty("places.visibleTracks")),
                 hiddenGroups = ids(p.getProperty("places.hiddenGroups")),
+                coordFormat = e("coordFormat", CoordFormat.entries.toTypedArray(), def.coordFormat),
+                widgets = p.getProperty("widgets")?.let(::parseWidgets) ?: def.widgets,
+                transparentWidgets = b("widgets.transparent") ?: false,
+                compass = e("screen.compass", CompassMode.entries.toTypedArray(), def.compass),
+                zoomButtons = b("screen.zoomButtons") ?: true,
+                scaleBar = b("screen.scaleBar") ?: true,
+                proxy = p.getProperty("proxy") ?: "",
             )
         }
     }
@@ -173,5 +234,27 @@ data class WindowPlacement(val x: Int, val y: Int, val width: Int, val height: I
             val v = s.split(',')
             WindowPlacement(v[0].toInt(), v[1].toInt(), v[2].toInt(), v[3].toInt(), v[4].toBoolean())
         }.getOrNull()
+    }
+}
+
+/** Прокси для загрузок: «хост:порт» → системные свойства Java (их читает ProxySelector.getDefault()). */
+object AppProxy {
+    fun parse(v: String): Pair<String, Int>? {
+        val t = v.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
+        val i = t.lastIndexOf(':')
+        if (i <= 0) return null
+        val port = t.substring(i + 1).toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+        return t.substring(0, i) to port
+    }
+
+    fun apply(v: String) {
+        val hp = parse(v)
+        for (scheme in listOf("http", "https")) {
+            if (hp == null) {
+                System.clearProperty("$scheme.proxyHost"); System.clearProperty("$scheme.proxyPort")
+            } else {
+                System.setProperty("$scheme.proxyHost", hp.first); System.setProperty("$scheme.proxyPort", hp.second.toString())
+            }
+        }
     }
 }

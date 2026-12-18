@@ -20,4 +20,16 @@ class SunPositionTest {
     fun polarSummerDay() {
         assertFalse(SunPosition.isNight(69.0, 33.0, Instant.parse("2026-06-21T22:00:00Z")))
     }
+
+    @Test
+    fun sunriseSunsetTbilisi() {
+        // 21.06.2026, Тбилиси: восход ≈ 05:31, закат ≈ 20:44 по местному (UTC+4)
+        val from = Instant.parse("2026-06-20T20:00:00Z")
+        val rise = SunPosition.nextCrossing(41.69, 44.80, rising = true, from = from)!!
+        val set = SunPosition.nextCrossing(41.69, 44.80, rising = false, from = from)!!
+        assertTrue(kotlin.math.abs(java.time.Duration.between(Instant.parse("2026-06-21T01:31:00Z"), rise).toMinutes()) <= 5, "$rise")
+        assertTrue(kotlin.math.abs(java.time.Duration.between(Instant.parse("2026-06-21T16:44:00Z"), set).toMinutes()) <= 5, "$set")
+        // полярный день: восхода нет
+        kotlin.test.assertNull(SunPosition.nextCrossing(69.0, 33.0, rising = true, from = Instant.parse("2026-06-21T00:00:00Z")))
+    }
 }

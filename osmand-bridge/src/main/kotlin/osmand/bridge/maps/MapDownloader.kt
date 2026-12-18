@@ -20,6 +20,8 @@ class MapDownloader {
     private val http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(20))
         .followRedirects(HttpClient.Redirect.NORMAL)
+        // прокси из настроек (системные свойства http(s).proxyHost, см. AppProxy)
+        .proxy(java.net.ProxySelector.getDefault())
         .build()
 
     class Cancelled : IOException("отменено")

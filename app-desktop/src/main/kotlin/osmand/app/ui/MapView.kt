@@ -39,7 +39,10 @@ fun MapView(
     onTap: (Offset) -> Unit = {},
     /** Правый щелчок без движения — контекстное меню точки карты (как долгое нажатие в OsmAnd). */
     onContextTap: (Offset) -> Unit = {},
+    /** Мышь над картой (без нажатия); null — ушла с карты. */
+    onHover: (Offset?) -> Unit = {},
 ) {
+    val hover by androidx.compose.runtime.rememberUpdatedState(onHover)
     val tap by androidx.compose.runtime.rememberUpdatedState(onTap)
     val contextTap by androidx.compose.runtime.rememberUpdatedState(onContextTap)
     val image by map.image.collectAsState()
@@ -74,7 +77,8 @@ fun MapView(
                                 tracker.resetTracking()
                                 tracker.addPosition(ch.uptimeMillis, ch.position)
                             }
-                            PointerEventType.Move -> if (dragging) {
+                            PointerEventType.Exit -> hover(null)
+                            PointerEventType.Move -> if (!dragging) hover(ch.position) else {
                                 val d = ch.position - last
                                 last = ch.position
                                 if (hypot(ch.position.x - pressPos.x, ch.position.y - pressPos.y) > 3) moved = true

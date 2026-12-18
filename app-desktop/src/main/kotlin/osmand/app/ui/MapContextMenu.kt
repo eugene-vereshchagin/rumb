@@ -16,25 +16,23 @@ import androidx.compose.ui.unit.IntOffset
 import osmand.app.i18n.tr
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
-import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Место на карте, по которому щёлкнули правой кнопкой. */
-data class MapPick(val pos: Offset, val lat: Double, val lon: Double) {
-    val coords: String get() = "%.6f, %.6f".format(Locale.ROOT, lat, lon)
-}
+data class MapPick(val pos: Offset, val lat: Double, val lon: Double)
 
 /** Меню точки карты: координаты (копировать) и новая точка в «Моих местах». */
 @Composable
-fun MapContextMenu(pick: MapPick, onDismiss: () -> Unit, onAddPoint: (MapPick) -> Unit) {
+fun MapContextMenu(pick: MapPick, format: osmand.app.CoordFormat, onDismiss: () -> Unit, onAddPoint: (MapPick) -> Unit) {
+    val coords = format.format(pick.lat, pick.lon)
     Box(Modifier.offset { IntOffset(pick.pos.x.roundToInt(), pick.pos.y.roundToInt()) }) {
         DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
             TrackPopup()
             DropdownMenuItem(
-                text = { Text(pick.coords) },
+                text = { Text(coords) },
                 leadingIcon = { Icon(Icons.Filled.ContentCopy, tr("shared_string_copy")) },
                 onClick = {
-                    runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(pick.coords), null) }
+                    runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(coords), null) }
                     onDismiss()
                 },
             )

@@ -40,6 +40,8 @@ class MapCatalog(private val cacheFile: File) {
     private val http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(20))
         .followRedirects(HttpClient.Redirect.NORMAL)
+        // прокси из настроек (системные свойства http(s).proxyHost, см. AppProxy)
+        .proxy(java.net.ProxySelector.getDefault())
         .build()
 
     /** Загружает каталог (из кэша, если он свежий и [refresh] не задан). */

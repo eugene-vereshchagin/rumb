@@ -147,13 +147,13 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
 
     /** Координаты точки экрана (асинхронно, ответ — в потоке отрисовки). */
     fun locate(px: Float, py: Float, result: (Pair<Double, Double>?, Double) -> Unit) =
-        thread.post { result(locate(px, py), unitsPerPixel()) }
+        thread.query { result(locate(px, py), unitsPerPixel()) }
 
     /**
      * Видимая часть карты (правее панели): охват точек экрана по краям и в середине.
      * При сильном наклоне верх экрана может смотреть в небо — такие точки пропускаются.
      */
-    fun visibleArea(result: (GeoBounds?) -> Unit) = thread.post {
+    fun visibleArea(result: (GeoBounds?) -> Unit) = thread.query {
         val x0 = leftInsetPx.coerceIn(0f, (width - 1).toFloat())
         val xs = listOf(x0, (x0 + width) / 2, width - 1f)
         val ys = listOf(0f, height / 2f, height - 1f)

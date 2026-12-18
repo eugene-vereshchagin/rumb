@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
@@ -65,7 +66,8 @@ import kotlin.math.abs
 
 /** Боковые панели; [titleKey] — строка OsmAnd. */
 enum class Panel(val titleKey: String) {
-    MY_PLACES("shared_string_my_places"), MAPS("shared_string_maps"), CONFIGURE_MAP("configure_map"), SETTINGS("shared_string_settings"),
+    MY_PLACES("shared_string_my_places"), MAPS("shared_string_maps"), CONFIGURE_MAP("configure_map"),
+    CONFIGURE_SCREEN("layer_map_appearance"), SETTINGS("shared_string_settings"),
 }
 
 /** Состояние экрана, которое нужно и окну (горячие клавиши). */
@@ -102,6 +104,9 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     var about by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<MapPick?>(null) }
+    var cursor by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var hoverPos by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    var hoverBusy by remember { mutableStateOf(false) }
 
     fun open(p: Panel) {
         screen.panel = p
@@ -148,6 +153,13 @@ fun MainScreen(
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
                 NavigationDrawerItem(
+                    label = { Text(tr("layer_map_appearance")) },
+                    icon = { Icon(Icons.Filled.Dashboard, null) },
+                    selected = screen.panel == Panel.CONFIGURE_SCREEN,
+                    onClick = { open(Panel.CONFIGURE_SCREEN) },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                NavigationDrawerItem(
                     label = { Text(tr("shared_string_maps")) },
                     icon = { Icon(Icons.Filled.Map, null) },
                     badge = { Text("${installed.size}") },
@@ -173,7 +185,25 @@ fun MainScreen(
         },
     ) {
         Box(Modifier.fillMaxSize()) {
-            MapView(map, onContextTap = { pos ->
+            MapView(map, onHover = { pos ->
+                if (s.widgets.none { it.kind == osmand.app.WidgetKind.COORDS_CURSOR }) return@MapView
+                if (pos == null) { cursor = null; hoverPos = null; return@MapView }
+                // не больше одного запроса в ядро сразу: следующий — по ответу, с последним положением мыши
+                hoverPos = pos
+                if (!hoverBusy) {
+                    hoverBusy = true
+                    fun ask(p: androidx.compose.ui.geometry.Offset) {
+                        map.locate(p.x, p.y) { ll, _ ->
+                            uiScope.launch {
+                                if (hoverPos != null) cursor = ll
+                                val next = hoverPos
+                                if (next != null && next != p) ask(next) else hoverBusy = false
+                            }
+                        }
+                    }
+                    ask(pos)
+                }
+            }, onContextTap = { pos ->
                 map.locate(pos.x, pos.y) { ll, _ ->
                     if (ll != null) uiScope.launch { pick = MapPick(pos, ll.first, ll.second) }
                 }
@@ -191,7 +221,7 @@ fun MainScreen(
             })
 
             pick?.let { pk ->
-                MapContextMenu(pk, onDismiss = { pick = null }, onAddPoint = {
+                MapContextMenu(pk, s.coordFormat, onDismiss = { pick = null }, onAddPoint = {
                     screen.places.newPoint(it.lat, it.lon)
                     screen.panel = Panel.MY_PLACES
                 })
@@ -214,21 +244,37 @@ fun MainScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (abs(camera.azimuth) > 0.5f && abs(camera.azimuth - 360f) > 0.5f || camera.elevation < 89.5f) {
-                    CompassButton(camera, onClick = map::resetNorth)
+                val rotated = abs(camera.azimuth) > 0.5f && abs(camera.azimuth - 360f) > 0.5f || camera.elevation < 89.5f
+                val compass = when (s.compass) {
+                    osmand.app.CompassMode.ALWAYS -> true
+                    osmand.app.CompassMode.ROTATED -> rotated
+                    osmand.app.CompassMode.HIDDEN -> false
                 }
-                ZoomButtons(onZoomIn = { map.zoomBy(1f) }, onZoomOut = { map.zoomBy(-1f) })
+                if (compass) CompassButton(camera, onClick = map::resetNorth)
+                if (s.zoomButtons) ZoomButtons(onZoomIn = { map.zoomBy(1f) }, onZoomOut = { map.zoomBy(-1f) })
             }
 
+            // Виджеты: панели OsmAnd; верх и низ — по центру видимой части карты (правее боковой панели)
+            val inset = if (screen.panel != null) PANEL_WIDTH else 0.dp
+            val wd = WidgetData(camera, cursor)
+            WidgetPanelColumn(s, osmand.app.WidgetPanel.TOP, wd,
+                Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 12.dp))
+            WidgetPanelColumn(s, osmand.app.WidgetPanel.BOTTOM, wd,
+                Modifier.align(Alignment.BottomCenter).padding(start = inset).padding(bottom = 12.dp))
+            WidgetPanelColumn(s, osmand.app.WidgetPanel.LEFT, wd,
+                Modifier.align(Alignment.TopStart).padding(start = inset).padding(start = 12.dp, top = 72.dp))
+            WidgetPanelColumn(s, osmand.app.WidgetPanel.RIGHT, wd,
+                Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp))
+
             // Низ: линейка и отладка
-            ScaleBar(metersPerPixel, s.units, night, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 14.dp)
-                .padding(start = if (screen.panel != null) PANEL_WIDTH else 0.dp))
+            if (s.scaleBar) ScaleBar(metersPerPixel, s.units, night, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 14.dp)
+                .padding(start = inset))
             if (s.showDebug) {
                 DebugStats(stats, camera, Modifier.align(Alignment.BottomEnd).padding(12.dp))
             }
 
             // Первый запуск: видеокарта компилирует шейдеры, карта пока пустая
-            WarmupNotice(map, Modifier.align(Alignment.TopCenter).padding(top = 16.dp))
+            WarmupNotice(map, Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 64.dp))
 
             // Нет карт — подсказка
             if (installed.isEmpty() && screen.panel == null) {
@@ -276,11 +322,13 @@ fun MainScreen(
                 val p = screen.panel ?: Panel.MAPS
                 // в карточке своей точки или трека — один заголовок, карточки
                 val card = p == Panel.MY_PLACES && screen.places.let { it.draft != null || it.pointId != null || it.trackId != null }
-                SidePanel(tr(p.titleKey), onClose = { screen.panel = null }, showHeader = !card) {
+                // «назад» в панели — обратно в меню, как в OsmAnd
+                SidePanel(tr(p.titleKey), onClose = { screen.panel = null; scope.launch { drawer.open() } }, showHeader = !card) {
                     when (p) {
                         Panel.MAPS -> MapsPanel(maps)
                         Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
                             onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true })
+                        Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.CONFIGURE_MAP -> ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SETTINGS -> SettingsPanel(
                             settings = s,
@@ -322,7 +370,7 @@ private fun SidePanel(title: String, onClose: () -> Unit, showHeader: Boolean = 
     ) {
         Column {
             if (showHeader) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("shared_string_close")) }
+                IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("shared_string_back")) }
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp))
             }
             content()

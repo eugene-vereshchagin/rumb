@@ -63,6 +63,16 @@ fun SettingsPanel(
             ),
             settings.theme,
         ) { v -> onChange { it.copy(theme = v) } }
+        SectionDivider()
+        SectionTitle(t("units_and_formats"))
+        ChoiceRow(
+            t("coordinates_format"),
+            osmand.app.CoordFormat.entries.map { f ->
+                // пример — центр Тбилиси, чтобы было видно, как выглядит формат
+                Choice(f, t(f.titleKey), f.format(41.69411, 44.80149))
+            },
+            settings.coordFormat,
+        ) { v -> onChange { it.copy(coordFormat = v) } }
         ChoiceRow(
             t("unit_of_length"),
             listOf(
@@ -102,6 +112,41 @@ fun SettingsPanel(
                     Text(t("shared_string_apply"))
                 }
                 TextButton(onClick = { path = AppPaths.defaultMapsDir.absolutePath }) { Text(t("shared_string_default")) }
+            }
+        }
+
+        SectionDivider()
+        SectionTitle(t("app_store_folder"))
+        var store by remember(settings.storeDir) { mutableStateOf(settings.storeDir.absolutePath) }
+        val storeChanged = File(store.trim()).absoluteFile != settings.storeDir.absoluteFile
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = store, onValueChange = { store = it }, singleLine = true,
+                label = { Text(t("app_path")) },
+                supportingText = { Text(t(if (storeChanged) "app_store_after_restart" else "app_store_descr")) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { onChange { it.copy(storeDir = File(store.trim()).absoluteFile) } }, enabled = storeChanged && store.isNotBlank()) {
+                    Text(t("shared_string_apply"))
+                }
+                TextButton(onClick = { store = AppPaths.defaultStoreDir.absolutePath }) { Text(t("shared_string_default")) }
+            }
+        }
+
+        SectionDivider()
+        SectionTitle(t("proxy_pref_title"))
+        var proxy by remember(settings.proxy) { mutableStateOf(settings.proxy) }
+        val proxyOk = proxy.isBlank() || osmand.app.AppProxy.parse(proxy) != null
+        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = proxy, onValueChange = { proxy = it }, singleLine = true, isError = !proxyOk,
+                label = { Text(t("app_proxy_address")) }, placeholder = { Text("127.0.0.1:8118") },
+                supportingText = { Text(t(if (proxyOk) "app_proxy_descr" else "app_proxy_invalid")) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedButton(onClick = { onChange { it.copy(proxy = proxy.trim()) } }, enabled = proxyOk && proxy.trim() != settings.proxy) {
+                Text(t("shared_string_apply"))
             }
         }
 

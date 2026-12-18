@@ -24,4 +24,33 @@ object SunPosition {
 
     /** Ночь — Солнце ниже горизонта (с учётом рефракции, как восход/закат). */
     fun isNight(lat: Double, lon: Double, at: Instant = Instant.now()) = elevationDeg(lat, lon, at) < -0.833
+
+    /**
+     * Ближайший восход ([rising]) или закат после [from] в пределах двух суток; null — полярный
+     * день или ночь. Шаг 10 минут, затем деление пополам до секунды.
+     */
+    fun nextCrossing(lat: Double, lon: Double, rising: Boolean, from: Instant = Instant.now()): Instant? {
+        fun above(t: Instant) = elevationDeg(lat, lon, t) >= HORIZON
+        var a = from
+        var wasAbove = above(a)
+        val step = java.time.Duration.ofMinutes(10)
+        repeat(48 * 6) {
+            val b = a.plus(step)
+            val isAbove = above(b)
+            if (isAbove != wasAbove && isAbove == rising) {
+                var lo = a
+                var hi = b
+                while (java.time.Duration.between(lo, hi).seconds > 1) {
+                    val mid = lo.plusMillis(java.time.Duration.between(lo, hi).toMillis() / 2)
+                    if (above(mid) == rising) hi = mid else lo = mid
+                }
+                return hi
+            }
+            a = b
+            wasAbove = isAbove
+        }
+        return null
+    }
+
+    private const val HORIZON = -0.833
 }
