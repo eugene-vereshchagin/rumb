@@ -170,6 +170,53 @@ object GpxReader {
         )
     }
 
+    /**
+     * Точки записи трека подряд (все сегменты одной цепочкой): широта, долгота и время
+     * (мс от эпохи, [TrackTimeline.NO_TIME] — нет). Битый хвост — сколько прочиталось.
+     */
+    fun readTimeline(input: InputStream): TrackTimeline {
+        val r = factory.createXMLStreamReader(input, "UTF-8")
+        val lat = DoubleList(); val lon = DoubleList(); val time = LongList()
+        var inTrkpt = false
+        try {
+            while (r.hasNext()) {
+                when (r.next()) {
+                    START_ELEMENT -> when (r.localName) {
+                        "trkpt" -> {
+                            val la = r.getAttributeValue(null, "lat")?.toDoubleOrNull()
+                            val lo = r.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                            inTrkpt = la != null && lo != null
+                            if (inTrkpt) { lat.add(la!!); lon.add(lo!!); time.add(TrackTimeline.NO_TIME) }
+                        }
+                        "time" -> if (inTrkpt) {
+                            val t = runCatching { java.time.Instant.parse(r.elementText.trim()).toEpochMilli() }.getOrNull()
+                            if (t != null) time.set(time.size - 1, t)
+                        }
+                    }
+                    END_ELEMENT -> if (r.localName == "trkpt") inTrkpt = false
+                }
+            }
+        } catch (e: javax.xml.stream.XMLStreamException) {
+            // битый хвост — что прочиталось
+        } finally {
+            r.close()
+        }
+        return TrackTimeline(lat.toArray(), lon.toArray(), time.toArray())
+    }
+
+    private class DoubleList {
+        var a = DoubleArray(1024); var size = 0
+        fun add(v: Double) { if (size == a.size) a = a.copyOf(size * 2); a[size++] = v }
+        fun toArray() = a.copyOf(size)
+    }
+
+    private class LongList {
+        var a = LongArray(1024); var size = 0
+        fun add(v: Long) { if (size == a.size) a = a.copyOf(size * 2); a[size++] = v }
+        fun set(i: Int, v: Long) { a[i] = v }
+        fun toArray() = a.copyOf(size)
+    }
+
     private fun readWaypoint(r: XMLStreamReader): GpxWaypoint {
         val lat = r.getAttributeValue(null, "lat").toDouble()
         val lon = r.getAttributeValue(null, "lon").toDouble()
@@ -241,5 +288,14 @@ object GpxReader {
         val dl = Math.toRadians(lon2 - lon1)
         val a = sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2)
         return 2 * r * atan2(sqrt(a), sqrt(1 - a))
+    }
+}
+
+/** Точки записи трека: параллельные массивы. */
+class TrackTimeline(val lat: DoubleArray, val lon: DoubleArray, val time: LongArray) {
+    val size get() = lat.size
+
+    companion object {
+        const val NO_TIME = Long.MIN_VALUE
     }
 }

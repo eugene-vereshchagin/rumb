@@ -7,6 +7,7 @@ import org.eclipse.jgit.lib.PersonIdent
 import osmand.model.Group
 import osmand.model.Point
 import osmand.model.Track
+import osmand.model.visits.VisitDecisions
 import java.io.Closeable
 import java.io.File
 import java.time.Instant
@@ -18,6 +19,7 @@ data class StoreCommit(val id: String, val time: Instant, val message: String)
  * Хранилище точек и треков — git-репозиторий (раскладка из плана):
  * ```
  * points/<id>.json   groups/<id>.json   tracks/<id>.gpx + tracks/<id>.json
+ * state/visits.json  — решения по предложениям «был тут»
  * ```
  * Каждое изменение — коммит ([change]). Удаление — пометка `deleted`, файлы не стираются.
  * Всё держится в памяти (сотни точек и треков — мелочь), содержимое GPX читается с диска.
@@ -32,6 +34,10 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
     val allGroups: Collection<Group> get() = groups.values
     val allTracks: Collection<Track> get() = tracks.values
 
+    /** Отклонённые предложения «был тут». */
+    var visitDecisions = VisitDecisions()
+        private set
+
     fun point(id: String) = points[id]
     fun group(id: String) = groups[id]
     fun track(id: String) = tracks[id]
@@ -44,6 +50,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
         internal val touched = LinkedHashSet<String>()
 
         fun put(p: Point) { points[p.id] = p; write("points/${p.id}.json", json.encodeToString(Point.serializer(), p)) }
+        fun put(d: VisitDecisions) { visitDecisions = d; write(VISITS, json.encodeToString(VisitDecisions.serializer(), d)) }
         fun put(g: Group) { groups[g.id] = g; write("groups/${g.id}.json", json.encodeToString(Group.serializer(), g)) }
 
         /** Сведения о треке; [gpx] — новое содержимое (при импорте и правке плана). */
@@ -104,9 +111,15 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
         each("groups", { json.decodeFromString(Group.serializer(), it) }) { groups[it.id] = it }
         each("points", { json.decodeFromString(Point.serializer(), it) }) { points[it.id] = it }
         each("tracks", { json.decodeFromString(Track.serializer(), it) }) { tracks[it.id] = it }
+        File(dir, VISITS).takeIf { it.isFile }?.let { f ->
+            runCatching { visitDecisions = json.decodeFromString(VisitDecisions.serializer(), f.readText()) }
+                .onFailure { System.err.println("Хранилище: не прочитан ${f.path}: ${it.message}") }
+        }
     }
 
     companion object {
+        private const val VISITS = "state/visits.json"
+
         @OptIn(ExperimentalSerializationApi::class)
         val json = Json {
             prettyPrint = true

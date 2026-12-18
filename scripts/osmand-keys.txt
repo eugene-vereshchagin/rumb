@@ -154,3 +154,4 @@ nothing_found_descr
 search_hint
 search_categories
 shared_string_show_on_map
+shared_string_undo

@@ -35,6 +35,20 @@ data class PlacesData(
     fun group(p: Point) = p.groupId?.let { groupById[it] }
 }
 
+/** «Был тут»: ход проверки треков, предложения и последнее применение (для отмены). */
+data class VisitsState(
+    val running: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    /** Проверка уже была (иначе — приглашение её запустить). */
+    val checked: Boolean = false,
+    val suggestions: List<osmand.model.visits.Suggestion> = emptyList(),
+    /** Последнее применение: прежние версии точек и сколько предложений. */
+    val undo: VisitsUndo? = null,
+)
+
+class VisitsUndo(val before: List<Point>, val count: Int)
+
 /** Ход импорта для интерфейса. */
 data class ImportState(val done: Int, val total: Int, val current: String, val report: ImportReport? = null, val error: String? = null)
 
@@ -58,6 +72,9 @@ class PlacesController(storeDir: File) {
     private val _import = MutableStateFlow<ImportState?>(null)
     val import: StateFlow<ImportState?> = _import
 
+    private val _visits = MutableStateFlow(VisitsState())
+    val visits: StateFlow<VisitsState> = _visits
+
     init {
         scope.launch {
             runCatching { store = DataStore.open(storeDir); publish() }
@@ -75,6 +92,8 @@ class PlacesController(storeDir: File) {
             tracks = s.allTracks.filter { !it.deleted },
             revision = _data.value.revision + 1,
         )
+        // статус точки поменяли руками — предложения пересчитать
+        if (_visits.value.checked && !_visits.value.running) _visits.value = _visits.value.copy(suggestions = suggestions(s))
     }
 
     fun importFrom(dir: File) {
@@ -103,6 +122,105 @@ class PlacesController(storeDir: File) {
 
     fun saveGroup(g: Group, message: String) = scope.launch {
         store?.change(message) { put(g) }; publish()
+    }
+
+    // ---------- «был тут»
+
+    /** Визиты по трекам (трек → точка → как прошёл); от статуса не зависят. */
+    @Volatile private var visitStats: Map<String, Map<String, osmand.model.visits.VisitStats>> = emptyMap()
+
+    /** Проверить все пройденные треки на проход мимо точек (фоном, с ходом). */
+    fun checkVisits() {
+        if (_visits.value.running) return
+        scope.launch {
+            val s = store ?: return@launch
+            val points = s.allPoints.filter { !it.deleted }
+            val groups = s.allGroups.associateBy { it.id }
+            val tracks = s.allTracks.filter { !it.deleted && it.kind == osmand.model.TrackKind.RECORDED }
+            val files = tracks.associate { it.id to s.trackFile(it.id) }
+            _visits.value = _visits.value.copy(running = true, done = 0, total = tracks.size)
+            val result = withContext(Dispatchers.Default) {
+                val out = HashMap<String, Map<String, osmand.model.visits.VisitStats>>()
+                tracks.forEachIndexed { i, tr ->
+                    runCatching {
+                        val tl = files.getValue(tr.id).inputStream().buffered().use { osmand.model.gpx.GpxReader.readTimeline(it) }
+                        val v = osmand.model.visits.VisitFinder.find(points, tl) {
+                            osmand.model.visits.VisitRules.radius(it.icon ?: it.groupId?.let { g -> groups[g]?.icon })
+                        }
+                        if (v.isNotEmpty()) out[tr.id] = v
+                    }
+                    if (i % 5 == 0) _visits.value = _visits.value.copy(done = i + 1)
+                }
+                out
+            }
+            visitStats = result
+            _visits.value = _visits.value.copy(running = false, done = tracks.size, checked = true, suggestions = suggestions(s))
+        }
+    }
+
+    /** Предложения из посчитанных визитов при текущих статусах, без отклонённых и уже записанных в журнал. */
+    private fun suggestions(s: DataStore): List<osmand.model.visits.Suggestion> {
+        val rejected = s.visitDecisions.rejected
+        return visitStats.flatMap { (trackId, byPoint) ->
+            if (s.track(trackId)?.deleted != false) return@flatMap emptyList()
+            byPoint.mapNotNull { (pid, v) ->
+                val p = s.point(pid)?.takeIf { !it.deleted } ?: return@mapNotNull null
+                if (osmand.model.visits.Suggestion.key(pid, trackId) in rejected) return@mapNotNull null
+                if (p.log.any { it.trackId == trackId }) return@mapNotNull null
+                osmand.model.visits.VisitRules.suggest(p, trackId, v)
+            }
+        }
+    }
+
+    /**
+     * Применить предложения: статус (не ниже уже стоящего) и запись в журнал точки — одним
+     * коммитом. [logText] — текст записи на языке интерфейса.
+     */
+    fun applyVisits(list: List<osmand.model.visits.Suggestion>, message: String, logText: (osmand.model.visits.Suggestion) -> String) = scope.launch {
+        val s = store ?: return@launch
+        if (list.isEmpty()) return@launch
+        val before = LinkedHashMap<String, Point>()
+        s.change(message) {
+            // по времени визита: журнал по порядку, статус только растёт
+            for (sg in list.sortedBy { it.stats.nearTime ?: Long.MAX_VALUE }) {
+                val p = s.point(sg.pointId) ?: continue
+                before.putIfAbsent(p.id, p)
+                val cur = osmand.model.visits.VisitRules.statusOf(p)
+                val to = sg.to?.takeIf { rank(it) > rank(cur) }
+                val time = java.time.Instant.ofEpochMilli(sg.stats.nearTime ?: System.currentTimeMillis()).toString()
+                put(p.copy(
+                    status = to ?: p.status,
+                    background = to?.osmandBackground ?: p.background,
+                    log = p.log + osmand.model.LogEntry(time, logText(sg), sg.trackId),
+                ))
+            }
+        }
+        publish()
+        _visits.value = _visits.value.copy(suggestions = suggestions(s), undo = VisitsUndo(before.values.toList(), list.size))
+    }
+
+    /** Отменить последнее применение: вернуть точки как были (новым коммитом). */
+    fun undoVisits(message: String) = scope.launch {
+        val s = store ?: return@launch
+        val u = _visits.value.undo ?: return@launch
+        s.change(message) { u.before.forEach { put(it) } }
+        publish()
+        _visits.value = _visits.value.copy(suggestions = suggestions(s), undo = null)
+    }
+
+    /** Отклонить: больше не предлагать по тем же трекам. */
+    fun rejectVisits(list: List<osmand.model.visits.Suggestion>, message: String) = scope.launch {
+        val s = store ?: return@launch
+        if (list.isEmpty()) return@launch
+        s.change(message) { put(s.visitDecisions.copy(rejected = s.visitDecisions.rejected + list.map { it.key })) }
+        _visits.value = _visits.value.copy(suggestions = suggestions(s))
+    }
+
+    private fun rank(st: PointStatus) = when (st) {
+        PointStatus.PLANNED -> 0
+        PointStatus.SEEN -> 1
+        PointStatus.VERIFIED -> 2
+        else -> -1
     }
 
     // ---------- карта

@@ -221,9 +221,12 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     val selected = (screen.places.draft ?: screen.places.pointId?.let { id -> data.points.firstOrNull { it.id == id } })
         ?.takeIf { screen.panel == Panel.MY_PLACES }
     val found = screen.search.selected?.takeIf { screen.panel == Panel.SEARCH }
-    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, found, px) {
+    // в «Был тут?» — точка из выбранного предложения
+    val visit = screen.visits.shown?.takeIf { screen.panel == Panel.VISITS }?.let { v -> data.points.firstOrNull { it.id == v.pointId } }
+    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, found, visit?.id, px) {
         when {
             selected != null -> map.setHighlight(selected.lat, selected.lon, MarkerIcons.ring((44 * px).toInt(), 0xFF2E6B4F.toInt()))
+            visit != null -> map.setHighlight(visit.lat, visit.lon, MarkerIcons.ring((44 * px).toInt(), 0xFFD84315.toInt()))
             found != null -> map.setHighlight(found.lat, found.lon, MarkerIcons.pin((30 * px).toInt(), 0xFFD84315.toInt()))
             else -> map.setHighlight(null, null, null)
         }

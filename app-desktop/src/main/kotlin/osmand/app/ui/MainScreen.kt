@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
@@ -67,7 +68,7 @@ import kotlin.math.abs
 
 /** Боковые панели; [titleKey] — строка OsmAnd. */
 enum class Panel(val titleKey: String) {
-    SEARCH("shared_string_search"), MY_PLACES("shared_string_my_places"), MAPS("shared_string_maps"), CONFIGURE_MAP("configure_map"),
+    SEARCH("shared_string_search"), MY_PLACES("shared_string_my_places"), VISITS("app_visits"), MAPS("shared_string_maps"), CONFIGURE_MAP("configure_map"),
     CONFIGURE_SCREEN("layer_map_appearance"), SETTINGS("shared_string_settings"),
 }
 
@@ -77,6 +78,7 @@ class ScreenState {
     val drawer = DrawerState(DrawerValue.Closed)
     val places = PlacesSelection()
     val search = SearchSelection()
+    val visits = VisitsSelection()
     var importOpen by mutableStateOf(false)
 }
 
@@ -99,6 +101,7 @@ fun MainScreen(
     val coreError by map.error.collectAsState()
     val installed by maps.installed.collectAsState()
     val placesData by places.data.collectAsState()
+    val visitsState by places.visits.collectAsState()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val uiScope = androidx.compose.runtime.rememberCoroutineScope()
     if (screen.importOpen) ImportDialog(places, onClose = { screen.importOpen = false })
@@ -139,6 +142,14 @@ fun MainScreen(
                     selected = screen.panel == Panel.MY_PLACES,
                     onClick = { open(Panel.MY_PLACES) },
                     badge = { if (placesData.points.isNotEmpty()) Text("${placesData.points.size}") },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text(tr("app_visits")) },
+                    icon = { Icon(Icons.Filled.EventAvailable, null) },
+                    selected = screen.panel == Panel.VISITS,
+                    onClick = { open(Panel.VISITS) },
+                    badge = { if (visitsState.checked && visitsState.suggestions.isNotEmpty()) Text("${visitsState.suggestions.size}") },
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
                 NavigationDrawerItem(
@@ -340,6 +351,7 @@ fun MainScreen(
                             screen.places.newPoint(f.lat, f.lon, f.name)
                             screen.panel = Panel.MY_PLACES
                         })
+                        Panel.VISITS -> VisitsPanel(places, map, s, screen.visits)
                         Panel.MAPS -> MapsPanel(maps)
                         Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
                             onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true })

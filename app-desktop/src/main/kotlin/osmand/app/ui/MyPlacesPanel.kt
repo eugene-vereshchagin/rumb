@@ -609,7 +609,11 @@ private fun PointCard(
             date(t, p.time)?.let { InfoLine(t("shared_string_time"), it) }
             if (p.log.isNotEmpty()) {
                 SectionTitle(t("app_log"))
-                p.log.reversed().forEach { InfoLine(date(t, it.time) ?: it.time, it.text) }
+                // запись о треке — с его названием («был рядом» из «Был тут?»)
+                p.log.reversed().forEach { e ->
+                    val track = e.trackId?.let { id -> data.tracks.firstOrNull { it.id == id }?.name }
+                    InfoLine(date(t, e.time) ?: e.time, if (track != null) "${e.text} · «$track»" else e.text)
+                }
             }
             Spacer(Modifier.height(12.dp))
         }
