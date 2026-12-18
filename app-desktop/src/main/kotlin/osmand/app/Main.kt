@@ -210,7 +210,8 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     LaunchedEffect(data.revision, s.visibleTracks, px) {
         map.setLines(places.lines(data, s.visibleTracks, 5f * px))
     }
-    val selected = screen.places.pointId?.let { id -> data.points.firstOrNull { it.id == id } }
+    // выбранная точка или новая, ещё не сохранённая
+    val selected = (screen.places.draft ?: screen.places.pointId?.let { id -> data.points.firstOrNull { it.id == id } })
         ?.takeIf { screen.panel == Panel.MY_PLACES }
     LaunchedEffect(selected?.id, selected?.lat, selected?.lon, px) {
         if (selected == null) map.setHighlight(null, null, null)

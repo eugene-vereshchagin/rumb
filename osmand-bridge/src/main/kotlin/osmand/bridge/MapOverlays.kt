@@ -34,11 +34,28 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
     // Заменённые коллекции не отпускаем сразу: рендерер может ещё держать их символы
     private val retired = ArrayList<Any>()
 
+    /** Значки по ключу «место + картинка»: при обновлении меняются только изменившиеся. */
+    private val markerByKey = HashMap<String, ArrayDeque<MapMarker>>()
+    private var nextMarkerId = 1
+
+    /**
+     * Обновить значки точек в том же наборе: убрать исчезнувшие, добавить новые. Замена набора
+     * целиком гасила все значки, пока ядро не загрузит новый (на стоящей карте — секунды).
+     */
     fun setMarkers(list: List<MapPointMarker>) {
-        val c = MapMarkersCollection()
+        val c = markers ?: MapMarkersCollection().also { markers = it; renderer.addSymbolsProvider(it) }
+        fun key(m: MapPointMarker) = "${m.lat},${m.lon},${m.icon.key}"
+        val wanted = list.groupingBy(::key).eachCount()
+        // лишние (с учётом повторов на одном месте) — убрать
+        for ((k, q) in markerByKey) {
+            while (q.size > (wanted[k] ?: 0)) c.removeMarker(q.removeLast())
+        }
+        markerByKey.values.removeAll { it.isEmpty() }
         for (m in list) {
-            MapMarkerBuilder()
-                .setMarkerId(m.id)
+            val q = markerByKey.getOrPut(key(m)) { ArrayDeque() }
+            if (q.size >= wanted.getValue(key(m))) continue
+            q += MapMarkerBuilder()
+                .setMarkerId(nextMarkerId++)
                 .setBaseOrder(FAVORITES_ORDER)
                 .setIsAccuracyCircleSupported(false)
                 .setPinIcon(icon(m.icon))
@@ -47,9 +64,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
                 .setPosition(PointI(MercatorMath.x31(m.lon), MercatorMath.y31(m.lat)))
                 .buildAndAddToCollection(c)
         }
-        markers?.let { renderer.removeSymbolsProvider(it); retired += it }
-        markers = c
-        renderer.addSymbolsProvider(c)
+        redraw()
     }
 
     fun setLines(list: List<MapTrackLine>) {
@@ -79,13 +94,15 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         lines?.let { renderer.removeSymbolsProvider(it); retired += it }
         lines = c
         renderer.addSymbolsProvider(c)
+        redraw()
     }
 
     /** Подсветка выбранной точки (кольцо под значком); null — убрать. */
     fun setHighlight(lat: Double?, lon: Double?, ring: MarkerIcon?) {
         highlight?.let { renderer.removeSymbolsProvider(it); retired += it }
         highlight = null
-        if (lat == null || lon == null || ring == null) return
+        if (System.getProperty("osmand.debugOverlays") != null) System.err.println("overlays: highlight $lat,$lon ring=${ring?.key}")
+        if (lat == null || lon == null || ring == null) return redraw()
         val c = MapMarkersCollection()
         MapMarkerBuilder()
             .setBaseOrder(FAVORITES_ORDER + 10)
@@ -97,7 +114,11 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
             .buildAndAddToCollection(c)
         highlight = c
         renderer.addSymbolsProvider(c)
+        redraw()
     }
+
+    /** Карта стоит — без этого ядро не перерисует кадр, и изменения появятся только при сдвиге. */
+    private fun redraw() = renderer.forcedFrameInvalidate()
 
     /** После замены поставщиков карты ядро забывает все символы — вернуть свои. */
     fun reattach() {

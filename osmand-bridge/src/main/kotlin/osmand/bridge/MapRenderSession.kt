@@ -113,6 +113,15 @@ class MapRenderSession(
     private var providers: Providers
     private val retired = ArrayList<Any>()
     private val setupOptions = MapRendererSetupOptions()
+    private val frameRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val frameRequestCallback = object : MapRendererSetupOptions.IFrameUpdateRequestCallback() {
+        // вызывается из потоков ядра: только флаг, ничего не бросать
+        override fun method(mapRenderer: IMapRenderer?) {
+            frameRequested.set(true)
+            if (DEBUG_FRAMES) System.err.println("core: frame requested")
+        }
+    }
+
     val renderer: IMapRenderer
 
     var mapsDir: File = mapsDir
@@ -164,7 +173,15 @@ class MapRenderSession(
         renderer = OsmAndCore.createMapRenderer(MapRendererClass.AtlasMapRenderer_OpenGL2plus)
             ?: error("Нет рендерера AtlasMapRenderer_OpenGL2plus")
         setupOptions.gpuWorkerThreadEnabled = false
+        // Ядро само просит кадр, когда в фоне что-то догрузилось (символы слоёв, тайлы):
+        // без этого новый значок на стоящей карте появился бы только при её сдвиге.
+        // Как в Android (MapRendererView.RenderRequestCallback); ссылка держится сильной.
+        frameRequestCallback.swigReleaseOwnership()
+        setupOptions.setFrameUpdateRequestCallback(frameRequestCallback.binding)
         check(renderer.setup(setupOptions)) { "renderer.setup" }
+        // По умолчанию 0: символы слоёв обновляются только при движении камеры.
+        // OsmAnd (MapViewWithLayers) ставит интервал, чтобы они обновлялись и на стоящей карте.
+        renderer.setSymbolsUpdateInterval(SYMBOLS_UPDATE_INTERVAL_MS)
         applyTileSize()
         renderer.setAzimuth(azimuth)
         renderer.setElevationAngle(elevation)
@@ -204,9 +221,19 @@ class MapRenderSession(
     private var overlays: MapOverlays? = null
     private fun overlays() = overlays ?: MapOverlays(renderer).also { overlays = it }
 
-    fun setMarkers(list: List<MapPointMarker>) = overlays().setMarkers(list)
-    fun setLines(list: List<MapTrackLine>) = overlays().setLines(list)
-    fun setHighlight(lat: Double?, lon: Double?, ring: MarkerIcon?) = overlays().setHighlight(lat, lon, ring)
+    fun setMarkers(list: List<MapPointMarker>) { overlays().setMarkers(list); settleSymbols() }
+    fun setLines(list: List<MapTrackLine>) { overlays().setLines(list); settleSymbols() }
+    fun setHighlight(lat: Double?, lon: Double?, ring: MarkerIcon?) { overlays().setHighlight(lat, lon, ring); settleSymbols() }
+
+    /**
+     * Обновление символов по интервалу случается только на рисуемом кадре, а стоящая карта
+     * кадров не рисует: после смены слоя рисуем ещё немного, сколько бы ядро ни считало себя готовым.
+     */
+    private var busyUntilNanos = 0L
+    private fun settleSymbols() { busyUntilNanos = System.nanoTime() + SYMBOLS_SETTLE_NANOS }
+
+    /** Ядро просило кадр с прошлой проверки (сбрасывает запрос). */
+    fun takeFrameRequest(): Boolean = frameRequested.getAndSet(false)
 
     /** Координаты (широта, долгота) точки экрана или null, если она вне карты (над горизонтом). */
     fun locate(px: Float, py: Float): Pair<Double, Double>? {
@@ -376,7 +403,8 @@ class MapRenderSession(
         val t2 = System.nanoTime()
         measureScale()
         val mpp = unitsPerPixel() * MercatorMath.metersPerUnit31(MercatorMath.lat(target31.y))
-        return MapFrame(width, height, pixels, (t1 - t0) / 1e6, (t2 - t1) / 1e6, renderer.isIdle, ++frameNo, camera, mpp)
+        val idle = renderer.isIdle && System.nanoTime() > busyUntilNanos
+        return MapFrame(width, height, pixels, (t1 - t0) / 1e6, (t2 - t1) / 1e6, idle, ++frameNo, camera, mpp)
     }
 
     /** Замер масштаба по ядру: расстояние между точками карты под двумя экранными точками. */
@@ -400,6 +428,9 @@ class MapRenderSession(
     override fun close() {}
 
     companion object {
+        const val SYMBOLS_UPDATE_INTERVAL_MS = 300
+        private const val SYMBOLS_SETTLE_NANOS = 1_500_000_000L
+        private val DEBUG_FRAMES = System.getProperty("osmand.debugFrames") != null
         private val EMPTY = ByteArray(0)
         const val MIN_ZOOM = 2f
         const val MAX_ZOOM = 21.9f

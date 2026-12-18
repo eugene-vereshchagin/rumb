@@ -100,3 +100,9 @@ shared_string_waypoints
 shared_string_hide_all
 shared_string_show_all
 shared_string_hidden
+shared_string_color
+shared_string_icon
+select_color
+copied_to_clipboard
+shared_string_copy
+favourites_context_menu_add

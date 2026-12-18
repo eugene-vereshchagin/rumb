@@ -39,6 +39,22 @@ object MarkerIcons {
     private val markerCache = ConcurrentHashMap<String, MarkerIcon>()
     private val bitmapCache = ConcurrentHashMap<String, ImageBitmap>()
 
+    /** Все символы OsmAnd из папки значков (имена без «mx_» и «.svg»), по алфавиту. */
+    val allIcons: List<String> by lazy {
+        iconsDir?.listFiles()?.mapNotNull { f ->
+            f.name.takeIf { it.startsWith("mx_") && it.endsWith(".svg") }?.removePrefix("mx_")?.removeSuffix(".svg")
+        }?.sorted() ?: emptyList()
+    }
+
+    /** Палитра избранного OsmAnd (ColorDialogs), без прозрачности. */
+    val PALETTE = listOf(
+        "#eecc22", "#d00d0d", "#ff5020", "#eeee10", "#88e030", "#00842b",
+        "#10c0f0", "#1010a0", "#a71de1", "#e044bb", "#8e2512", "#000001",
+    )
+
+    /** ARGB → «#rrggbb» (прозрачность у точек OsmAnd не используется). */
+    fun formatColor(argb: Int): String = "#%06x".format(argb and 0xFFFFFF)
+
     /** «#RRGGBB» или «#AARRGGBB» → ARGB. */
     fun parseColor(s: String?): Int? {
         val h = s?.trim()?.removePrefix("#") ?: return null

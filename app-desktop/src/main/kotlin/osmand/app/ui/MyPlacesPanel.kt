@@ -1,6 +1,22 @@
 package osmand.app.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import osmand.app.GeoBounds
+import kotlin.coroutines.resume
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -72,6 +88,7 @@ import osmand.app.places.PlacesController
 import osmand.app.places.PlacesData
 import osmand.app.places.Translit
 import osmand.model.Point
+import osmand.model.newId
 import osmand.model.PointStatus
 import osmand.model.Track
 import osmand.model.TrackKind
@@ -82,15 +99,74 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-/** Что выбрано в «Моих местах» (и щелчком по карте). */
+/** Фильтр треков по виду и статусу. */
+enum class TrackFilter { RECORDED, PLAN, PLAN_DONE, NEEDS_SCOUTING }
+
+/** Что выбрано в «Моих местах» (и щелчком по карте). Фильтры общие для обеих вкладок, кроме статуса. */
 class PlacesSelection {
     var tab by mutableStateOf(0)
     var query by mutableStateOf("")
     var status by mutableStateOf<PointStatus?>(null)
+    var trackFilter by mutableStateOf<TrackFilter?>(null)
+    var tag by mutableStateOf<String?>(null)
+    /** Период: [PERIOD_ALL], «30d», «365d» или «y2023». */
+    var period by mutableStateOf(PERIOD_ALL)
+    var inArea by mutableStateOf(false)
+    /** Плоский список, новые сверху, вместо групп и папок. */
+    var byDate by mutableStateOf(false)
     var pointId by mutableStateOf<String?>(null)
     var trackId by mutableStateOf<String?>(null)
+    /** Новая точка, ещё не сохранённая (из меню карты). */
+    var draft by mutableStateOf<Point?>(null)
+    /** Группа последней новой точки — следующая попадёт туда же. */
+    var lastGroupId by mutableStateOf<String?>(null)
     val openGroups = mutableStateListOf<String>()
     val openFolders = mutableStateListOf<String>()
+
+    fun newPoint(lat: Double, lon: Double) {
+        pointId = null; trackId = null
+        draft = Point(id = newId(), lat = lat, lon = lon, name = "", groupId = lastGroupId, time = Instant.now().toString())
+    }
+
+    /** Что-то сужает список (кроме сортировки). */
+    fun filtering(): Boolean = query.isNotBlank() || tag != null || period != PERIOD_ALL || inArea ||
+        (if (tab == 0) status != null else trackFilter != null)
+
+    fun resetFilters() {
+        query = ""; status = null; trackFilter = null; tag = null; period = PERIOD_ALL; inArea = false
+    }
+
+    companion object {
+        const val PERIOD_ALL = "all"
+    }
+}
+
+/** Подходит ли время ISO-8601 под период. Без времени — только «за всё время». */
+fun periodMatches(period: String, iso: String?, now: Instant = Instant.now()): Boolean {
+    if (period == PlacesSelection.PERIOD_ALL) return true
+    val t = iso?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return false
+    return when {
+        period.endsWith("d") -> period.dropLast(1).toLongOrNull()?.let { t.isAfter(now.minus(java.time.Duration.ofDays(it))) } ?: true
+        period.startsWith("y") -> t.atZone(ZoneId.systemDefault()).year == period.drop(1).toIntOrNull()
+        else -> true
+    }
+}
+
+private fun yearOf(iso: String?): Int? = iso?.let { runCatching { Instant.parse(it).atZone(ZoneId.systemDefault()).year }.getOrNull() }
+
+private fun TrackFilter.matches(tr: Track) = when (this) {
+    TrackFilter.RECORDED -> tr.kind == TrackKind.RECORDED
+    TrackFilter.PLAN -> tr.kind == TrackKind.PLAN
+    TrackFilter.PLAN_DONE -> tr.status == TrackStatus.PLAN_DONE
+    TrackFilter.NEEDS_SCOUTING -> tr.status == TrackStatus.NEEDS_SCOUTING
+}
+
+private fun Strings.trackFilterName(f: TrackFilter?) = when (f) {
+    null -> this("shared_string_all")
+    TrackFilter.RECORDED -> this("app_kind_recorded")
+    TrackFilter.PLAN -> this("app_kind_plan")
+    TrackFilter.PLAN_DONE -> this("app_track_plan_done")
+    TrackFilter.NEEDS_SCOUTING -> this("app_status_scouting")
 }
 
 fun Strings.statusName(s: PointStatus?): String = when (s) {
@@ -115,7 +191,13 @@ fun MyPlacesPanel(
     val error by places.error.collectAsState()
     val point = sel.pointId?.let { id -> data.points.firstOrNull { it.id == id } }
     val track = sel.trackId?.let { id -> data.tracks.firstOrNull { it.id == id } }
+    val draft = sel.draft
     when {
+        draft != null -> PointCard(draft, data, places, map, isNew = true, onBack = { sel.draft = null }, onSaved = { saved ->
+            sel.lastGroupId = saved.groupId
+            sel.draft = null
+            sel.pointId = saved.id
+        })
         point != null -> PointCard(point, data, places, map, onBack = { sel.pointId = null })
         track != null -> TrackCard(track, data, places, map, settings, onSettings, onBack = { sel.trackId = null })
         else -> Column(Modifier.fillMaxSize()) {
@@ -136,6 +218,8 @@ fun MyPlacesPanel(
                     IconButton(onClick = onImport) { Icon(Icons.Filled.FileDownload, tr("app_import_osmand")) }
                 }
             }
+            val area = rememberVisibleArea(map, sel.inArea)
+            if (data.points.isNotEmpty() || data.tracks.isNotEmpty()) FiltersRow(data, sel)
             if (data.points.isEmpty() && data.tracks.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(tr("app_places_empty"), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -143,56 +227,149 @@ fun MyPlacesPanel(
                     Button(onClick = onImport) { Text(tr("app_import_osmand")) }
                 }
             } else if (sel.tab == 0) {
-                PointsList(data, settings, sel, onSettings, map)
+                PointsList(data, settings, sel, onSettings, map, area)
             } else {
-                TracksList(data, settings, sel, onSettings)
+                TracksList(data, settings, sel, onSettings, area)
             }
         }
+    }
+}
+
+/** Видимая часть карты, пока включён фильтр «в видимой области»; обновляется после остановки карты. */
+@Composable
+private fun rememberVisibleArea(map: MapController, enabled: Boolean): GeoBounds? {
+    var area by remember { mutableStateOf<GeoBounds?>(null) }
+    if (enabled) {
+        val camera by map.camera.collectAsState()
+        LaunchedEffect(camera) {
+            delay(250)
+            area = suspendCancellableCoroutine { c -> map.visibleArea { c.resume(it) } }
+        }
+    }
+    return if (enabled) area else null
+}
+
+/** Фильтры одной прокручиваемой строкой: статус (вид трека), метка, период, видимая область, сортировка. */
+@Composable
+private fun FiltersRow(data: PlacesData, sel: PlacesSelection) {
+    val t = LocalStrings.current
+    val points = sel.tab == 0
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (points) {
+            MenuChip(if (sel.status == null) t("shared_string_status") else t.statusName(sel.status), sel.status != null,
+                listOf(Choice<PointStatus?>(null, t("shared_string_all"))) + PointStatus.entries.map { Choice<PointStatus?>(it, t.statusName(it)) },
+                sel.status) { sel.status = it }
+        } else {
+            MenuChip(if (sel.trackFilter == null) t("app_track_kind") else t.trackFilterName(sel.trackFilter), sel.trackFilter != null,
+                listOf<TrackFilter?>(null, *TrackFilter.entries.toTypedArray()).map { Choice(it, t.trackFilterName(it)) },
+                sel.trackFilter) { sel.trackFilter = it }
+        }
+        val tags = (if (points) data.points.flatMap { it.tags } else data.tracks.flatMap { it.tags })
+            .groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() })
+        if (tags.isNotEmpty() || sel.tag != null) {
+            MenuChip(sel.tag ?: t("app_tag"), sel.tag != null,
+                listOf(Choice<String?>(null, t("shared_string_all"))) + tags.map { Choice<String?>(it.key, "${it.key}  (${it.value})") },
+                sel.tag) { sel.tag = it }
+        }
+        val years = (if (points) data.points.map { yearOf(it.time) } else data.tracks.map { yearOf(it.stats.start ?: it.stats.end) })
+            .filterNotNull().distinct().sortedDescending()
+        val periods = listOf(
+            Choice(PlacesSelection.PERIOD_ALL, t("app_period_all")),
+            Choice("30d", t("app_period_month")),
+            Choice("365d", t("app_period_year")),
+        ) + years.map { Choice("y$it", "$it") }
+        MenuChip(if (sel.period == PlacesSelection.PERIOD_ALL) t("app_period") else periods.firstOrNull { it.value == sel.period }?.label ?: sel.period,
+            sel.period != PlacesSelection.PERIOD_ALL, periods, sel.period) { sel.period = it }
+        FilterChip(sel.inArea, onClick = { sel.inArea = !sel.inArea }, label = { Text(t("app_in_view"), maxLines = 1) },
+            leadingIcon = { Icon(Icons.Filled.CropFree, null, Modifier.size(18.dp)) })
+        FilterChip(sel.byDate, onClick = { sel.byDate = !sel.byDate }, label = { Text(t("app_sort_by_date"), maxLines = 1) },
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null, Modifier.size(18.dp)) })
+    }
+}
+
+/** Фильтр-кнопка с выпадающим списком значений. */
+@Composable
+private fun <T> MenuChip(label: String, active: Boolean, choices: List<Choice<T>>, selected: T, onSelect: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(active, onClick = { open = true }, label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) },
+            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp)) })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 420.dp)) {
+            TrackPopup()
+            choices.forEach { c ->
+                DropdownMenuItem(
+                    text = { Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = {
+                        if (c.value == selected) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
+                        else Spacer(Modifier.width(24.dp))
+                    },
+                    onClick = { open = false; onSelect(c.value) },
+                )
+            }
+        }
+    }
+}
+
+/** «Найдено N» и сброс фильтров — когда список сужен. */
+@Composable
+private fun FoundLine(sel: PlacesSelection, found: Int) {
+    if (!sel.filtering()) return
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("app_found", found), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f))
+        TextButton(onClick = { sel.resetFilters() }) { Text(tr("app_reset_filters")) }
     }
 }
 
 @Composable
 private fun PointsList(
     data: PlacesData, settings: AppSettings, sel: PlacesSelection,
-    onSettings: ((AppSettings) -> AppSettings) -> Unit, map: MapController,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit, map: MapController, area: GeoBounds?,
 ) {
     val t = LocalStrings.current
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilterChip(sel.status == null, onClick = { sel.status = null }, label = { Text(t("shared_string_all")) })
-        PointStatus.entries.forEach { s ->
-            FilterChip(sel.status == s, onClick = { sel.status = if (sel.status == s) null else s }, label = { Text(t.statusName(s)) })
-        }
-    }
     val q = sel.query.trim()
     val qk = Translit.key(q)
     val filtered = data.points.filter { p ->
         (sel.status == null || p.status == sel.status) &&
+            (sel.tag == null || sel.tag in p.tags) &&
+            periodMatches(sel.period, p.time) &&
+            (!sel.inArea || area?.contains(p.lat, p.lon) == true) &&
             (q.isEmpty() || Translit.matches(p.name, q, qk) || p.description?.let { Translit.matches(it, q, qk) } == true ||
                 p.address?.let { Translit.matches(it, q, qk) } == true || p.tags.any { Translit.matches(it, q, qk) })
     }
-    val byGroup = filtered.groupBy { it.groupId }
-    val groups = data.groups.filter { byGroup.containsKey(it.id) || (q.isEmpty() && sel.status == null) }
+    FoundLine(sel, filtered.size)
     val iconPx = with(LocalDensity.current) { 22.dp.roundToPx() }
+    val narrowed = sel.filtering()
+    val open = { p: Point -> sel.pointId = p.id; map.showPoint(p.lat, p.lon) }
     LazyColumn(Modifier.fillMaxSize()) {
-        for (g in groups) {
-            val pts = byGroup[g.id].orEmpty().sortedBy { it.name.lowercase() }
-            val open = g.id in sel.openGroups || q.isNotEmpty() || sel.status != null
-            val hidden = g.id in settings.hiddenGroups
-            item(key = "g-${g.id}") {
-                GroupHeader(
-                    title = g.name, count = pts.size, color = MarkerIcons.parseColor(g.color), open = open, hidden = hidden,
-                    onToggle = { if (g.id in sel.openGroups) sel.openGroups.remove(g.id) else sel.openGroups.add(g.id) },
-                    onVisibility = {
-                        onSettings { s -> s.copy(hiddenGroups = if (hidden) s.hiddenGroups - g.id else s.hiddenGroups + g.id) }
-                    },
-                )
+        if (sel.byDate) {
+            items(filtered.sortedByDescending { it.time ?: "" }, key = { it.id }) { p -> PointRow(p, data, iconPx, t, withDate = true) { open(p) } }
+        } else {
+            val byGroup = filtered.groupBy { it.groupId }
+            val groups = data.groups.filter { byGroup.containsKey(it.id) || !narrowed }
+            for (g in groups) {
+                val pts = byGroup[g.id].orEmpty().sortedBy { it.name.lowercase() }
+                val isOpen = g.id in sel.openGroups || narrowed
+                val hidden = g.id in settings.hiddenGroups
+                item(key = "g-${g.id}") {
+                    GroupHeader(
+                        title = g.name, count = pts.size, color = MarkerIcons.parseColor(g.color), open = isOpen, hidden = hidden,
+                        onToggle = { if (g.id in sel.openGroups) sel.openGroups.remove(g.id) else sel.openGroups.add(g.id) },
+                        onVisibility = {
+                            onSettings { s -> s.copy(hiddenGroups = if (hidden) s.hiddenGroups - g.id else s.hiddenGroups + g.id) }
+                        },
+                    )
+                }
+                if (isOpen) items(pts, key = { it.id }) { p -> PointRow(p, data, iconPx, t) { open(p) } }
             }
-            if (open) items(pts, key = { it.id }) { p -> PointRow(p, data, iconPx, t) { sel.pointId = p.id; map.showPoint(p.lat, p.lon) } }
-        }
-        val loose = byGroup[null].orEmpty()
-        if (loose.isNotEmpty()) {
-            item(key = "g-none") { GroupHeader(t("app_no_group"), loose.size, null, true, false, {}, null) }
-            items(loose, key = { it.id }) { p -> PointRow(p, data, iconPx, t) { sel.pointId = p.id; map.showPoint(p.lat, p.lon) } }
+            val loose = byGroup[null].orEmpty()
+            if (loose.isNotEmpty()) {
+                item(key = "g-none") { GroupHeader(t("app_no_group"), loose.size, null, true, false, {}, null) }
+                items(loose, key = { it.id }) { p -> PointRow(p, data, iconPx, t) { open(p) } }
+            }
         }
         if (filtered.isEmpty()) item { Text(t("app_nothing_found"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -225,7 +402,7 @@ private fun GroupHeader(
 }
 
 @Composable
-private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, onClick: () -> Unit) {
+private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, withDate: Boolean = false, onClick: () -> Unit) {
     val g = data.group(p)
     val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -234,6 +411,8 @@ private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, onClic
         Column(Modifier.weight(1f)) {
             Text(p.name.ifBlank { "—" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             val sub = listOfNotNull(
+                if (withDate) date(t, p.time) else null,
+                if (withDate) data.group(p)?.name else null,
                 p.status?.let { t.statusName(it) },
                 p.tags.takeIf { it.isNotEmpty() }?.joinToString(", "),
                 p.address?.takeIf { it.isNotBlank() && it != "No address determined" },
@@ -247,56 +426,79 @@ private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, onClic
 @Composable
 private fun TracksList(
     data: PlacesData, settings: AppSettings, sel: PlacesSelection, onSettings: ((AppSettings) -> AppSettings) -> Unit,
+    area: GeoBounds?,
 ) {
     val t = LocalStrings.current
     val q = sel.query.trim()
     val qk = Translit.key(q)
     val filtered = data.tracks.filter { tr ->
-        q.isEmpty() || Translit.matches(tr.name, q, qk) || Translit.matches(tr.folder, q, qk) || tr.tags.any { Translit.matches(it, q, qk) }
+        val st = tr.stats
+        (sel.trackFilter?.matches(tr) ?: true) &&
+            (sel.tag == null || sel.tag in tr.tags) &&
+            periodMatches(sel.period, st.start ?: st.end) &&
+            (!sel.inArea || (area != null && st.minLat != null && st.minLon != null && st.maxLat != null && st.maxLon != null &&
+                area.intersects(st.minLat!!, st.minLon!!, st.maxLat!!, st.maxLon!!))) &&
+            (q.isEmpty() || Translit.matches(tr.name, q, qk) || Translit.matches(tr.folder, q, qk) || tr.tags.any { Translit.matches(it, q, qk) })
     }
-    val byFolder = filtered.groupBy { it.folder }.toSortedMap(compareBy { it.lowercase() })
+    FoundLine(sel, filtered.size)
+    val narrowed = sel.filtering()
     LazyColumn(Modifier.fillMaxSize()) {
-        for ((folder, list) in byFolder) {
-            val open = folder in sel.openFolders || q.isNotEmpty()
-            val shown = list.count { it.id in settings.visibleTracks }
-            item(key = "f-$folder") {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.clickable { if (folder in sel.openFolders) sel.openFolders.remove(folder) else sel.openFolders.add(folder) }
-                        .padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Folder, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(10.dp))
-                        Text(folder.ifEmpty { t("app_root_folder") }, style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(if (shown > 0) "$shown / ${list.size}" else "${list.size}", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        // показать или скрыть всю папку
-                        IconButton(onClick = {
-                            val ids = list.map { it.id }.toSet()
-                            onSettings { s -> s.copy(visibleTracks = if (shown == list.size) s.visibleTracks - ids else s.visibleTracks + ids) }
-                        }) {
-                            Icon(if (shown > 0) Icons.Filled.Visibility else Icons.Filled.VisibilityOff, null,
-                                tint = if (shown > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        if (sel.byDate) {
+            items(filtered.sortedByDescending { it.stats.start ?: it.stats.end ?: "" }, key = { it.id }) { tr ->
+                TrackRow(tr, settings, onSettings, t, withFolder = true) { sel.trackId = tr.id }
+            }
+        } else {
+            val byFolder = filtered.groupBy { it.folder }.toSortedMap(compareBy { it.lowercase() })
+            for ((folder, list) in byFolder) {
+                val open = folder in sel.openFolders || narrowed
+                val shown = list.count { it.id in settings.visibleTracks }
+                item(key = "f-$folder") {
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.clickable { if (folder in sel.openFolders) sel.openFolders.remove(folder) else sel.openFolders.add(folder) }
+                            .padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Folder, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(10.dp))
+                            Text(folder.ifEmpty { t("app_root_folder") }, style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Text(if (shown > 0) "$shown / ${list.size}" else "${list.size}", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // показать или скрыть всю папку (то, что видно в списке)
+                            IconButton(onClick = {
+                                val ids = list.map { it.id }.toSet()
+                                onSettings { s -> s.copy(visibleTracks = if (shown == list.size) s.visibleTracks - ids else s.visibleTracks + ids) }
+                            }) {
+                                Icon(if (shown > 0) Icons.Filled.Visibility else Icons.Filled.VisibilityOff, null,
+                                    tint = if (shown > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, Modifier.padding(end = 8.dp))
                         }
-                        Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, Modifier.padding(end = 8.dp))
                     }
                 }
-            }
-            if (open) items(list.sortedByDescending { it.stats.start ?: it.name }, key = { it.id }) { tr ->
-                val visible = tr.id in settings.visibleTracks
-                Row(Modifier.fillMaxWidth().clickable { sel.trackId = tr.id }.padding(start = 4.dp, end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(visible, onCheckedChange = { v ->
-                        onSettings { s -> s.copy(visibleTracks = if (v) s.visibleTracks + tr.id else s.visibleTracks - tr.id) }
-                    })
-                    Column(Modifier.weight(1f)) {
-                        Text(tr.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        Text(trackSummary(t, tr, settings.units), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                if (open) items(list.sortedByDescending { it.stats.start ?: it.name }, key = { it.id }) { tr ->
+                    TrackRow(tr, settings, onSettings, t) { sel.trackId = tr.id }
                 }
             }
         }
         if (filtered.isEmpty()) item { Text(t("app_nothing_found"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+private fun TrackRow(
+    tr: Track, settings: AppSettings, onSettings: ((AppSettings) -> AppSettings) -> Unit, t: Strings,
+    withFolder: Boolean = false, onClick: () -> Unit,
+) {
+    val visible = tr.id in settings.visibleTracks
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(visible, onCheckedChange = { v ->
+            onSettings { s -> s.copy(visibleTracks = if (v) s.visibleTracks + tr.id else s.visibleTracks - tr.id) }
+        })
+        Column(Modifier.weight(1f)) {
+            Text(tr.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            val summary = trackSummary(t, tr, settings.units)
+            Text(if (withFolder && tr.folder.isNotEmpty()) "${tr.folder} · $summary" else summary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -322,9 +524,11 @@ private fun trackSummary(t: Strings, tr: Track, units: LengthUnits): String = li
 /** Заголовок карточки с кнопкой «назад». */
 @Composable
 private fun CardHeader(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    // заменяет заголовок панели — тот же размер и отступы
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("shared_string_back")) }
-        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 4.dp))
         actions()
     }
     HorizontalDivider()
@@ -341,31 +545,48 @@ private fun InfoLine(label: String, value: String) {
 private fun tagsOf(s: String) = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
 @Composable
-private fun PointCard(p: Point, data: PlacesData, places: PlacesController, map: MapController, onBack: () -> Unit) {
+private fun PointCard(
+    p: Point, data: PlacesData, places: PlacesController, map: MapController,
+    isNew: Boolean = false, onBack: () -> Unit, onSaved: (Point) -> Unit = {},
+) {
     val t = LocalStrings.current
     var name by remember(p.id, p) { mutableStateOf(p.name) }
     var desc by remember(p.id, p) { mutableStateOf(p.description.orEmpty()) }
     var tags by remember(p.id, p) { mutableStateOf(p.tags.joinToString(", ")) }
     var status by remember(p.id, p) { mutableStateOf(p.status) }
     var groupId by remember(p.id, p) { mutableStateOf(p.groupId) }
+    var color by remember(p.id, p) { mutableStateOf(p.color) }
+    var icon by remember(p.id, p) { mutableStateOf(p.icon) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var pickIcon by remember { mutableStateOf(false) }
     val edited = p.copy(name = name.trim(), description = desc.trim().ifEmpty { null }, tags = tagsOf(tags), status = status,
-        groupId = groupId, background = status?.osmandBackground ?: p.background)
-    val changed = edited != p
+        groupId = groupId, background = status?.osmandBackground ?: p.background, color = color, icon = icon)
+    val changed = isNew || edited != p
     val g = data.groupById[groupId]
-    val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
+    val argb = MarkerIcons.parseColor(color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
     val iconPx = with(LocalDensity.current) { 40.dp.roundToPx() }
+    fun reset() {
+        name = p.name; desc = p.description.orEmpty(); tags = p.tags.joinToString(", "); status = p.status
+        groupId = p.groupId; color = p.color; icon = p.icon
+    }
 
     Column(Modifier.fillMaxSize()) {
-        CardHeader(p.name, onBack) {
+        CardHeader(if (isNew) t("favourites_context_menu_add") else p.name, onBack) {
             Hint(tr("shared_string_show_on_map")) { IconButton(onClick = { map.showPoint(p.lat, p.lon) }) { Icon(Icons.Filled.MyLocation, null) } }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(MarkerIcons.bitmap(p.icon ?: g?.icon, color, edited.background ?: g?.background, iconPx), null)
+                Hint(t("shared_string_icon")) {
+                    Image(MarkerIcons.bitmap(icon ?: g?.icon, argb, edited.background ?: g?.background, iconPx), t("shared_string_icon"),
+                        Modifier.clip(CircleShape).clickable { pickIcon = true })
+                }
                 Spacer(Modifier.width(12.dp))
-                OutlinedTextField(name, { name = it }, label = { Text(t("shared_string_name")) }, singleLine = true, modifier = Modifier.weight(1f))
+                val focus = remember { FocusRequester() }
+                OutlinedTextField(name, { name = it }, label = { Text(t("shared_string_name")) }, singleLine = true,
+                    modifier = Modifier.weight(1f).focusRequester(focus))
+                if (isNew) LaunchedEffect(Unit) { focus.requestFocus() }
             }
+            ColorRow(t("shared_string_color"), color, g?.color, data) { color = it }
             ChoiceRow(t("shared_string_status"), listOf(Choice<PointStatus?>(null, t.statusName(null))) +
                 PointStatus.entries.map { Choice<PointStatus?>(it, t.statusName(it)) }, status) { status = it }
             ChoiceRow(t("shared_string_group"), listOf(Choice<String?>(null, t("app_no_group"))) +
@@ -387,15 +608,19 @@ private fun PointCard(p: Point, data: PlacesData, places: PlacesController, map:
         }
         HorizontalDivider()
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { confirmDelete = true }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
+            if (!isNew) TextButton(onClick = { confirmDelete = true }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.weight(1f))
-            OutlinedButton(onClick = { name = p.name; desc = p.description.orEmpty(); tags = p.tags.joinToString(", "); status = p.status; groupId = p.groupId },
-                enabled = changed) { Text(t("shared_string_cancel")) }
-            Button(onClick = { places.savePoint(edited, "Точка «${edited.name}»: правка") }, enabled = changed && name.isNotBlank()) {
+            OutlinedButton(onClick = { if (isNew) onBack() else reset() }, enabled = changed) { Text(t("shared_string_cancel")) }
+            Button(onClick = {
+                places.savePoint(edited, if (isNew) "Точка «${edited.name}»: новая" else "Точка «${edited.name}»: правка")
+                onSaved(edited)
+            }, enabled = changed && name.isNotBlank()) {
                 Text(t("shared_string_save"))
             }
         }
     }
+    if (pickIcon) IconPickerDialog(icon ?: g?.icon, argb, edited.background ?: g?.background, data,
+        onDismiss = { pickIcon = false }) { icon = it; pickIcon = false }
     if (confirmDelete) {
         TrackPopup()
         AlertDialog(

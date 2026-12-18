@@ -134,7 +134,12 @@ data class Choice<T>(val value: T, val label: String, val description: String? =
  */
 @Composable
 fun <T> ChoiceRow(title: String, choices: List<Choice<T>>, selected: T, indent: Dp = 0.dp, onSelect: (T) -> Unit) {
-    val short = choices.size <= 3 && choices.all { it.label.length <= 14 }
+    // кнопки в строке — только если подписи влезают целиком (панель ~420 dp)
+    val short = when (choices.size) {
+        2 -> choices.all { it.label.length <= 20 }
+        3 -> choices.all { it.label.length <= 12 }
+        else -> false
+    }
     if (short) {
         SegmentedChoice(title, choices, selected, indent, onSelect)
         return

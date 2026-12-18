@@ -149,6 +149,18 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     fun locate(px: Float, py: Float, result: (Pair<Double, Double>?, Double) -> Unit) =
         thread.post { result(locate(px, py), unitsPerPixel()) }
 
+    /**
+     * Видимая часть карты (правее панели): охват точек экрана по краям и в середине.
+     * При сильном наклоне верх экрана может смотреть в небо — такие точки пропускаются.
+     */
+    fun visibleArea(result: (GeoBounds?) -> Unit) = thread.post {
+        val x0 = leftInsetPx.coerceIn(0f, (width - 1).toFloat())
+        val xs = listOf(x0, (x0 + width) / 2, width - 1f)
+        val ys = listOf(0f, height / 2f, height - 1f)
+        val pts = xs.flatMap { x -> ys.mapNotNull { y -> locate(x, y) } }
+        result(if (pts.size < 2) null else GeoBounds(pts.minOf { it.first }, pts.minOf { it.second }, pts.maxOf { it.first }, pts.maxOf { it.second }))
+    }
+
     /** Остановить отрисовку перед выходом. */
     fun stop() = thread.close()
 
@@ -156,4 +168,11 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         const val MIN_ZOOM = MapRenderSession.MIN_ZOOM
         const val MAX_ZOOM = MapRenderSession.MAX_ZOOM
     }
+}
+
+/** Прямоугольник широт и долгот. */
+data class GeoBounds(val minLat: Double, val minLon: Double, val maxLat: Double, val maxLon: Double) {
+    fun contains(lat: Double, lon: Double) = lat in minLat..maxLat && lon in minLon..maxLon
+    fun intersects(aMinLat: Double, aMinLon: Double, aMaxLat: Double, aMaxLon: Double) =
+        aMinLat <= maxLat && aMaxLat >= minLat && aMinLon <= maxLon && aMaxLon >= minLon
 }

@@ -101,6 +101,7 @@ fun MainScreen(
     val drawer = screen.drawer
     val scope = rememberCoroutineScope()
     var about by remember { mutableStateOf(false) }
+    var pick by remember { mutableStateOf<MapPick?>(null) }
 
     fun open(p: Panel) {
         screen.panel = p
@@ -172,7 +173,11 @@ fun MainScreen(
         },
     ) {
         Box(Modifier.fillMaxSize()) {
-            MapView(map, onTap = { pos ->
+            MapView(map, onContextTap = { pos ->
+                map.locate(pos.x, pos.y) { ll, _ ->
+                    if (ll != null) uiScope.launch { pick = MapPick(pos, ll.first, ll.second) }
+                }
+            }, onTap = { pos ->
                 // Щелчок по своей точке — её карточка в «Моих местах»
                 val radius = 18.0 * density.density
                 map.locate(pos.x, pos.y) { ll, upp ->
@@ -184,6 +189,13 @@ fun MainScreen(
                     }
                 }
             })
+
+            pick?.let { pk ->
+                MapContextMenu(pk, onDismiss = { pick = null }, onAddPoint = {
+                    screen.places.newPoint(it.lat, it.lon)
+                    screen.panel = Panel.MY_PLACES
+                })
+            }
 
             // Левый верхний угол: меню
             Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -262,7 +274,9 @@ fun MainScreen(
                 exit = slideOutHorizontally { -it },
             ) {
                 val p = screen.panel ?: Panel.MAPS
-                SidePanel(tr(p.titleKey), onClose = { screen.panel = null }) {
+                // в карточке своей точки или трека — один заголовок, карточки
+                val card = p == Panel.MY_PLACES && screen.places.let { it.draft != null || it.pointId != null || it.trackId != null }
+                SidePanel(tr(p.titleKey), onClose = { screen.panel = null }, showHeader = !card) {
                     when (p) {
                         Panel.MAPS -> MapsPanel(maps)
                         Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
@@ -300,14 +314,14 @@ fun MainScreen(
 val PANEL_WIDTH = 420.dp
 
 @Composable
-private fun SidePanel(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
+private fun SidePanel(title: String, onClose: () -> Unit, showHeader: Boolean = true, content: @Composable () -> Unit) {
     Surface(
         Modifier.fillMaxHeight().width(PANEL_WIDTH),
         shadowElevation = 8.dp,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
     ) {
         Column {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (showHeader) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("shared_string_close")) }
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp))
             }

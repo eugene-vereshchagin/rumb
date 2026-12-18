@@ -69,7 +69,9 @@ class MapRenderThread(
                 // Всё нарисовано и ядро простаивает — ждём команду, иначе крутим кадры
                 val waiting = settledFrames >= 2 || !sizeKnown
                 val cmd = if (waiting) commands.poll(50, TimeUnit.MILLISECONDS) else commands.poll()
-                if (cmd == null && waiting) continue
+                // ядро просило кадр (догрузились символы или тайлы) — рисуем, даже если команд нет
+                if (session.takeFrameRequest()) settledFrames = 0
+                else if (cmd == null && waiting) continue
                 if (cmd != null) {
                     session.cmd()
                     while (true) {

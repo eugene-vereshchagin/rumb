@@ -30,11 +30,18 @@ import kotlin.math.hypot
 /**
  * Карта на весь размер: картинка из ядра + мышь.
  * Левая кнопка — перетаскивание (с инерцией), колесо — зум вокруг курсора,
- * двойной щелчок — приблизить, правая кнопка — поворот (влево-вправо) и наклон (вверх-вниз).
+ * двойной щелчок — приблизить, правая кнопка — поворот (влево-вправо) и наклон (вверх-вниз),
+ * правый щелчок без движения — меню точки карты.
  */
 @Composable
-fun MapView(map: MapController, modifier: Modifier = Modifier, onTap: (Offset) -> Unit = {}) {
+fun MapView(
+    map: MapController, modifier: Modifier = Modifier,
+    onTap: (Offset) -> Unit = {},
+    /** Правый щелчок без движения — контекстное меню точки карты (как долгое нажатие в OsmAnd). */
+    onContextTap: (Offset) -> Unit = {},
+) {
     val tap by androidx.compose.runtime.rememberUpdatedState(onTap)
+    val contextTap by androidx.compose.runtime.rememberUpdatedState(onContextTap)
     val image by map.image.collectAsState()
     val scope = rememberCoroutineScope()
     var inertia: Job? = null
@@ -82,7 +89,9 @@ fun MapView(map: MapController, modifier: Modifier = Modifier, onTap: (Offset) -
                             }
                             PointerEventType.Release -> if (dragging) {
                                 dragging = false
-                                if (!rotating && moved) {
+                                if (rotating && !moved) {
+                                    contextTap(ch.position)
+                                } else if (!rotating && moved) {
                                     val v = tracker.calculateVelocity()
                                     if (hypot(v.x, v.y) > 300f) {
                                         inertia = scope.launch { fling(map, v.x, v.y) }

@@ -9,6 +9,20 @@ import kotlin.test.assertTrue
 
 class PlacesHelpersTest {
     @Test
+    fun periodFilter() {
+        val now = java.time.Instant.parse("2026-12-18T12:00:00Z")
+        val p = osmand.app.ui.PlacesSelection.PERIOD_ALL
+        assertTrue(osmand.app.ui.periodMatches(p, null, now))
+        assertFalse(osmand.app.ui.periodMatches("30d", null, now))
+        assertTrue(osmand.app.ui.periodMatches("30d", "2026-12-01T00:00:00Z", now))
+        assertFalse(osmand.app.ui.periodMatches("30d", "2026-10-01T00:00:00Z", now))
+        assertTrue(osmand.app.ui.periodMatches("365d", "2026-01-01T00:00:00Z", now))
+        assertTrue(osmand.app.ui.periodMatches("y2023", "2023-06-15T10:00:00Z", now))
+        assertFalse(osmand.app.ui.periodMatches("y2023", "2024-06-15T10:00:00Z", now))
+        assertFalse(osmand.app.ui.periodMatches("y2023", "мусор", now))
+    }
+
+    @Test
     fun translitSearch() {
         fun m(text: String, q: String) = Translit.matches(text, q, Translit.key(q))
         assertTrue(m("Перевал Лантпахи", "lantpahi"))
