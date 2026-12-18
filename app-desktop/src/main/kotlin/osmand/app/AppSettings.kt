@@ -386,7 +386,7 @@ data class AppSettings(
                     .mapNotNull { n -> ScreenElement.entries.firstOrNull { it.name == n.trim() } }.toSet(),
                 proxy = p.getProperty("proxy") ?: "",
                 terrainRelief = b("map.terrain.relief") ?: true,
-                terrainExaggeration = (f("map.terrain.exaggeration") ?: 1f).coerceIn(0.5f, 3f),
+                terrainExaggeration = (f("map.terrain.exaggeration") ?: 1f).coerceIn(0.5f, 5f),
                 terrainShadows = b("map.terrain.shadows") ?: true,
                 terrainOverlay = e("map.terrain.overlay", osmand.bridge.TerrainOverlay.entries.toTypedArray(), osmand.bridge.TerrainOverlay.NONE),
                 terrainOpacity = (f("map.terrain.opacity") ?: 0.5f).coerceIn(0.1f, 1f),
@@ -427,7 +427,9 @@ object Palettes {
 /** Вид карты для ядра по настройкам; [night] — уже решённый ночной режим. */
 fun AppSettings.mapLook(styles: MapStyles?, night: Boolean): MapLook {
     val id = mapStyle.takeIf { id -> styles?.styles?.any { it.id == id } == true } ?: MapStyles.DEFAULT
-    var settings = styles?.let { styleSettingsFor(it.definition(id), styleValues, night) }
+    // горизонтали по умолчанию — с масштаба 13 (как в OsmAnd); видны, если есть файлы изолиний
+    val values = if (styleValues["contourLines"].isNullOrEmpty()) styleValues + ("contourLines" to osmand.app.ui.CONTOURS_DEFAULT) else styleValues
+    var settings = styles?.let { styleSettingsFor(it.definition(id), values, night) }
         ?: if (night) mapOf("nightMode" to "true") else emptyMap()
     // «Трасса» — отрисовка как в профиле «Автомобиль» OsmAnd (дороги ярче, мелочь прячется)
     if (id == MapStyles.ROAD) settings = settings + mapOf("appMode" to "car", "baseAppMode" to "car")

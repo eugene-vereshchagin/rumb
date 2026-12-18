@@ -12,8 +12,8 @@ import java.time.Duration
 import java.util.zip.GZIPInputStream
 import javax.xml.parsers.SAXParserFactory
 
-/** Вид файла каталога: обычная карта (.obf) или высоты (GeoTIFF «Карты рельефа 3D»). */
-enum class MapKind { MAP, HEIGHTMAP }
+/** Вид файла каталога: обычная карта (.obf), высоты (GeoTIFF «Карты рельефа 3D») или изолинии (.srtm.obf, в метрах). */
+enum class MapKind { MAP, HEIGHTMAP, CONTOURS }
 
 /** Карта из каталога OsmAnd (download.osmand.net). */
 data class CatalogMap(
@@ -36,7 +36,11 @@ data class CatalogMap(
     val targetPath: String get() = if (kind == MapKind.HEIGHTMAP) "$GEOTIFF_DIR/$obfName" else obfName
     val zipped: Boolean get() = fileName.endsWith(".zip")
     val downloadUrl: String get() = "https://download.osmand.net/download?" +
-        (if (kind == MapKind.HEIGHTMAP) "heightmap=yes" else "standard=yes") + "&file=$fileName"
+        (when (kind) {
+            MapKind.HEIGHTMAP -> "heightmap=yes"
+            MapKind.CONTOURS -> "srtmcountry=yes"
+            MapKind.MAP -> "standard=yes"
+        }) + "&file=$fileName"
 
     companion object {
         const val GEOTIFF_DIR = "geotiff"
@@ -98,10 +102,13 @@ class MapCatalog(private val cacheFile: File) {
                     val kind = when (a.getValue("type")) {
                         "map" -> MapKind.MAP
                         "geotiff" -> MapKind.HEIGHTMAP
+                        "srtm_map" -> MapKind.CONTOURS
                         else -> return
                     }
                     val name = a.getValue("name") ?: return
                     if (kind == MapKind.MAP && !name.endsWith(".obf.zip")) return
+                    // изолинии — в метрах (в футах — .srtmf, их не берём)
+                    if (kind == MapKind.CONTOURS && !name.endsWith(".srtm.obf.zip")) return
                     if (kind == MapKind.HEIGHTMAP && !name.endsWith(".tif")) return
                     val (title, continent) = describe(name)
                     result += CatalogMap(
@@ -123,8 +130,16 @@ class MapCatalog(private val cacheFile: File) {
         private fun continentOrder(c: String) = CONTINENTS.indexOf(c).let { if (it < 0) 99 else it }
 
         /** «Russia_moscow_asia_2.obf.zip» → («Russia moscow», «asia»); «World_basemap_2…» → («World basemap», «world»). */
+        /** Вид файла по имени: «….srtm.obf» — изолинии. */
+        fun kindOf(fileName: String): MapKind = when {
+            fileName.endsWith(".tif") -> MapKind.HEIGHTMAP
+            fileName.contains(".srtm.obf") -> MapKind.CONTOURS
+            else -> MapKind.MAP
+        }
+
         fun describe(fileName: String): Pair<String, String> {
-            val base = fileName.removeSuffix(".obf.zip").removeSuffix(".tif").removePrefix("Heightmap_").removeSuffix("_2")
+            val base = fileName.removeSuffix(".zip").removeSuffix(".obf").removeSuffix(".srtm").removeSuffix(".tif")
+                .removePrefix("Heightmap_").removeSuffix("_2")
             val parts = base.split('_')
             val last = parts.last().lowercase()
             val continent = last.takeIf { it in CONTINENTS }

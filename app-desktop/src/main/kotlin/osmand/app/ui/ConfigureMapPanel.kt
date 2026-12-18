@@ -120,7 +120,7 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
         def?.property("roadStyle")?.let { p -> StringProperty(t, p, settings.styleValues, ::setValue) }
 
         SectionDivider()
-        TerrainSection(settings, onChange)
+        TerrainSection(settings, def, ::setValue, onChange)
 
         SectionDivider()
         SectionTitle(t("map_locale"))
@@ -141,7 +141,7 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
 
         if (def != null) {
             for (cat in CATEGORIES) {
-                val props = def.properties.filter { it.category == cat && it.attr !in MapStyles.HIDDEN && it.attr != "roadStyle" }
+                val props = def.properties.filter { it.category == cat && it.attr !in MapStyles.HIDDEN && it.attr != "roadStyle" && it.attr != "contourLines" }
                 if (props.isEmpty()) continue
                 SectionDivider()
                 val on = props.count { p -> settings.styleValues[p.attr].let { if (p.boolean) it == "true" else !it.isNullOrEmpty() } }
@@ -206,7 +206,10 @@ private fun StringProperty(t: Strings, p: StyleProperty, values: Map<String, Str
 
 /** «Рельеф»: объёмный (при наклоне карты) и цветной слой по файлам высот. */
 @Composable
-private fun TerrainSection(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+private fun TerrainSection(
+    settings: AppSettings, def: StyleDefinition?, setValue: (String, String) -> Unit,
+    onChange: ((AppSettings) -> AppSettings) -> Unit,
+) {
     val t = LocalStrings.current
     SectionTitle(t("shared_string_terrain"))
     Text(t("app_terrain_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -231,8 +234,26 @@ private fun TerrainSection(settings: AppSettings, onChange: ((AppSettings) -> Ap
         ChoiceRow(t("shared_string_transparency"), OPACITY.map { Choice(it, "${100 - (it * 100).toInt()} %") },
             selected = OPACITY.minBy { kotlin.math.abs(it - settings.terrainOpacity) }) { v -> onChange { it.copy(terrainOpacity = v) } }
     }
+    // Горизонтали с отметками высот — из файлов изолиний («Карты» → «Скачать» → «Изолинии»)
+    val contours = def?.property("contourLines")
+    if (contours != null) {
+        val zoom = settings.styleValues["contourLines"].takeUnless { it.isNullOrEmpty() } ?: CONTOURS_DEFAULT
+        ChoiceRow(t("rendering_attr_contourLines_name"),
+            contours.possibleValues.map { v -> Choice(v, if (v == "disabled") t("shared_string_off") else t("app_from_zoom", v)) },
+            zoom, ) { v -> setValue("contourLines", v) }
+        if (zoom != "disabled") {
+            for (attr in listOf("contourColorScheme", "contourWidth", "contourDensity")) {
+                def.property(attr)?.let { p -> StringProperty(t, p, settings.styleValues, setValue) }
+            }
+        }
+        Text(t("app_contours_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+    }
 }
 
-private val EXAGGERATION = listOf(0.5f, 1f, 1.5f, 2f, 3f)
+/** Горизонтали по умолчанию — с масштаба 13, как в OsmAnd. */
+const val CONTOURS_DEFAULT = "13"
+
+private val EXAGGERATION = listOf(0.5f, 1f, 1.5f, 2f, 3f, 4f, 5f)
 /** Непрозрачность слоя; в списке — как прозрачность (100 % − это). */
 private val OPACITY = listOf(0.2f, 0.35f, 0.5f, 0.65f, 0.8f, 1f)

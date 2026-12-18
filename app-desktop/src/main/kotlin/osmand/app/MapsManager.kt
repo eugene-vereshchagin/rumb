@@ -74,7 +74,7 @@ class MapsManager(mapsDir: File, private val onMapsChanged: () -> Unit) {
         val heights = heightmapDir.listFiles { f -> f.isFile && f.name.endsWith(".tif") && !f.name.startsWith(".") } ?: emptyArray()
         _installed.value = (files.map { f ->
             val (title, continent) = MapCatalog.describe(f.name + ".zip")
-            InstalledMap(f, title, continent, f.length(), f.lastModified())
+            InstalledMap(f, title, continent, f.length(), f.lastModified(), MapCatalog.kindOf(f.name))
         } + heights.map { f ->
             val (title, continent) = MapCatalog.describe(f.name)
             InstalledMap(f, title, continent, f.length(), f.lastModified(), MapKind.HEIGHTMAP)

@@ -206,10 +206,14 @@ private fun CatalogList(
         Row(Modifier.padding(start = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (k in MapKind.entries) {
                 androidx.compose.material3.FilterChip(selected = kind == k, onClick = { kind = k },
-                    label = { Text(tr(if (k == MapKind.MAP) "app_kind_maps" else "app_kind_heightmaps")) })
+                    label = { Text(tr(when (k) {
+                        MapKind.MAP -> "app_kind_maps"
+                        MapKind.HEIGHTMAP -> "app_kind_heightmaps"
+                        MapKind.CONTOURS -> "app_kind_contours"
+                    })) })
             }
         }
-        if (kind == MapKind.HEIGHTMAP) Text(tr("app_heightmaps_descr"), style = MaterialTheme.typography.bodySmall,
+        if (kind != MapKind.MAP) Text(tr(if (kind == MapKind.HEIGHTMAP) "app_heightmaps_descr" else "app_contours_descr"), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -314,9 +318,9 @@ private fun DownloadProgress(dl: DownloadState?, onCancel: () -> Unit, onDismiss
 private fun KindTitle(title: String, kind: MapKind) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (kind == MapKind.HEIGHTMAP) Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+        if (kind != MapKind.MAP) Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer,
             modifier = Modifier.padding(start = 8.dp)) {
-            Text(tr("app_kind_heightmap_tag"), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+            Text(tr(if (kind == MapKind.HEIGHTMAP) "app_kind_heightmap_tag" else "app_kind_contours_tag"), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
         }
     }
 }

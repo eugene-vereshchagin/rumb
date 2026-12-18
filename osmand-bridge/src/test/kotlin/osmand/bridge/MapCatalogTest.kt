@@ -22,9 +22,15 @@ class MapCatalogTest {
               <wiki type="wikimap" name="Georgia_asia_2.wiki.obf.zip"/>
               <heightmap type="geotiff" date="05.11.2024" containerSize="140184968" name="Heightmap_Georgia_asia.tif" timestamp="1730813300000"/>
               <hillshade type="hillshade" name="Hillshade_Georgia_asia.sqlitedb"/>
+              <srtmcountry type="srtm_map" containerSize="1" name="Georgia_asia_2.srtm.obf.zip"/>
+              <srtmfeetcountry type="srtm_map" containerSize="1" name="Georgia_asia_2.srtmf.obf.zip"/>
             </osmand_regions>"""
         val all = MapCatalog.parse(xml.byteInputStream())
-        assertEquals(2, all.size)
+        assertEquals(3, all.size)
+        val c = all.single { it.kind == osmand.bridge.maps.MapKind.CONTOURS }
+        assertEquals("Georgia" to "asia", c.title to c.continent)
+        assertEquals("Georgia_asia_2.srtm.obf", c.targetPath)
+        assertEquals("https://download.osmand.net/download?srtmcountry=yes&file=Georgia_asia_2.srtm.obf.zip", c.downloadUrl)
         val h = all.single { it.kind == osmand.bridge.maps.MapKind.HEIGHTMAP }
         assertEquals("Georgia" to "asia", h.title to h.continent)
         assertEquals("geotiff/Heightmap_Georgia_asia.tif", h.targetPath)
