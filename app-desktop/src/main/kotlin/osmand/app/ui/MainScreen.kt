@@ -421,6 +421,10 @@ fun MainScreen(
                         }
                         screen.panel = Panel.ROUTE
                     },
+                    onTarget = { pk2 ->
+                        val name = pk2.title ?: placesData.points.firstOrNull { kotlin.math.abs(it.lat - pk2.lat) < 1e-5 && kotlin.math.abs(it.lon - pk2.lon) < 1e-5 }?.name ?: ""
+                        settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(pk2.lat, pk2.lon, name)).takeLast(5))
+                    },
                     onOpenMaps = { screen.panel = Panel.MAPS },
                     onMeasure = { screen.measure.start(it.lat to it.lon) }, onAddPoint = {
                     screen.places.newPoint(it.lat, it.lon, it.title.orEmpty())
@@ -634,6 +638,39 @@ fun MainScreen(
                 Modifier.align(Alignment.TopStart).padding(start = inset).padding(start = 12.dp, top = 72.dp))
             WidgetPanelColumn(s, osmand.app.WidgetPanel.RIGHT, wd,
                 Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp))
+
+            // цели: флажки и пунктир от своего места (или центра) до первой; плашка с расстояниями
+            val fix = loc.fix?.takeIf { loc.status == osmand.app.location.LocationStatus.OK }
+            val from = fix?.let { it.lat to it.lon } ?: (camera.lat to camera.lon)
+            val tgDensity = androidx.compose.ui.platform.LocalDensity.current.density
+            LaunchedEffect(s.targets, if (s.targets.isEmpty()) null else from.let { (a, b) -> (a * 2000).toInt() to (b * 2000).toInt() }) {
+                val dots = s.targets.mapIndexed { i, tg ->
+                    osmand.bridge.MapPointMarker(980000 + i, tg.lat, tg.lon, osmand.app.places.MarkerIcons.pin((30 * tgDensity).toInt(), TARGET_COLORS[i % TARGET_COLORS.size]))
+                }
+                val line = s.targets.firstOrNull()?.let { tg ->
+                    osmand.bridge.MapTrackLine(981000, intArrayOf(osmand.bridge.MercatorMath.x31(from.second), osmand.bridge.MercatorMath.x31(tg.lon)),
+                        intArrayOf(osmand.bridge.MercatorMath.y31(from.first), osmand.bridge.MercatorMath.y31(tg.lat)), TARGET_COLORS[0], 3f * tgDensity,
+                        dashPx = doubleArrayOf(14.0 * tgDensity, 8.0 * tgDensity))
+                }
+                map.setLayer("targets", listOfNotNull(line), dots, osmand.bridge.LayerOrder.TARGETS)
+            }
+            TargetsBar(s, from, fix != null, onShow = { tg -> map.showPoint(tg.lat, tg.lon) },
+                onRemove = { tg -> settings.value = settings.value.copy(targets = settings.value.targets - tg) },
+                modifier = Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 60.dp))
+
+            // круги-радиусы вокруг своего места (или центра карты); шаг — по масштабу
+            val ringStep = niceStep(metersPerPixel * 110)
+            LaunchedEffect(s.rings, ringStep, if (s.rings) from.let { (a, b) -> (a * 5000).toInt() to (b * 5000).toInt() } else null) {
+                map.setLayer("rings", if (!s.rings) emptyList() else (1..5).map { k ->
+                    val (xs, ys) = circle31(from.first, from.second, ringStep * k)
+                    osmand.bridge.MapTrackLine(982000 + k, xs, ys, 0xE0283593.toInt(), 3f * tgDensity, dashPx = doubleArrayOf(10.0 * tgDensity, 6.0 * tgDensity))
+                }, emptyList(), osmand.bridge.LayerOrder.CIRCLES)
+            }
+            if (s.rings) Surface(Modifier.align(Alignment.BottomStart).padding(start = inset).padding(start = 16.dp, bottom = 56.dp),
+                shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f)) {
+                Text(LocalStrings.current("app_rings_step", formatLength(LocalStrings.current, ringStep, s.units)),
+                    style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+            }
 
             // плашка линейки — над нижней панелью виджетов
             if (screen.measure.active) MeasureBar(screen.measure, s, elevation,

@@ -181,6 +181,10 @@ data class AppSettings(
     val routeParams: Set<String> = emptySet(),
     /** Синхронизировать хранилище с сервером при запуске. */
     val syncOnStart: Boolean = false,
+    /** Цели на карте (до 5): расстояние и направление до них — в плашке сверху. */
+    val targets: List<TargetPoint> = emptyList(),
+    /** Круги-радиусы вокруг своего места (или центра карты). */
+    val rings: Boolean = false,
     /** Раскраска выбранного трека: одним цветом, по высоте, уклону, скорости. */
     val trackColoring: TrackColoring = TrackColoring.NONE,
     /** Как выделять свои точки среди мест карты (можно сочетать). */
@@ -279,6 +283,8 @@ data class AppSettings(
         p["route.params"] = routeParams.joinToString(",")
         p["sync.onStart"] = syncOnStart.toString()
         p["sync.githubClientId"] = githubClientId
+        p["targets"] = targets.joinToString(";") { "${it.lat},${it.lon},${it.name.replace(';', ' ').replace(',', ' ')}" }
+        p["map.rings"] = rings.toString()
         p["tracks.coloring"] = trackColoring.name
         p["points.ownMarks"] = ownMarks.joinToString(",") { it.name }
         p["poi.layerOn"] = poiLayerOn.toString()
@@ -488,6 +494,11 @@ data class AppSettings(
                 routeParams = ids(p.getProperty("route.params")),
                 syncOnStart = b("sync.onStart") ?: false,
                 githubClientId = p.getProperty("sync.githubClientId") ?: "",
+                targets = p.getProperty("targets").orEmpty().split(';').mapNotNull { e ->
+                    val v = e.split(',', limit = 3); if (v.size < 2) null else
+                        TargetPoint(v[0].toDoubleOrNull() ?: return@mapNotNull null, v[1].toDoubleOrNull() ?: return@mapNotNull null, v.getOrElse(2) { "" })
+                },
+                rings = p.getProperty("map.rings")?.toBoolean() ?: false,
                 trackColoring = TrackColoring.entries.firstOrNull { it.name == p.getProperty("tracks.coloring") } ?: TrackColoring.NONE,
                 ownMarks = p.getProperty("points.ownMarks")?.let { v -> v.split(',').mapNotNull { n -> OwnMark.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: OwnMark.DEFAULT,
@@ -638,3 +649,6 @@ enum class OwnMark(val titleKey: String, val descrKey: String) {
 
 /** Раскраска трека на карте. */
 enum class TrackColoring(val key: String) { NONE("app_color_none"), ELEVATION("app_color_ele"), SLOPE("app_color_slope"), SPEED("app_color_speed") }
+
+/** Цель на карте. */
+data class TargetPoint(val lat: Double, val lon: Double, val name: String)

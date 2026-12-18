@@ -1,5 +1,7 @@
 package osmand.app.ui
 
+import androidx.compose.material.icons.filled.Flag
+
 import androidx.compose.material.icons.filled.Directions
 
 import androidx.compose.foundation.layout.Box
@@ -40,6 +42,7 @@ fun MapContextMenu(
     onDismiss: () -> Unit, onOpenMaps: () -> Unit, onMeasure: (MapPick) -> Unit, onAddPoint: (MapPick) -> Unit,
     /** Маршрут: 0 — отсюда, 1 — сюда, 2 — через. */
     onRoute: (Int) -> Unit = {},
+    onTarget: (MapPick) -> Unit = {},
 ) {
     val coords = format.format(pick.lat, pick.lon)
     // высота: null — ещё считается, NaN — нет файла высот для этого места
@@ -98,6 +101,11 @@ fun MapContextMenu(
                 text = { Text(tr(key)) },
                 leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.Directions, null) },
                 onClick = { onDismiss(); onRoute(n) },
+            )
+            DropdownMenuItem(
+                text = { Text(tr("app_target_set")) },
+                leadingIcon = { Icon(Icons.Filled.Flag, null) },
+                onClick = { onDismiss(); onTarget(pick) },
             )
             DropdownMenuItem(
                 text = { Text(tr("app_measure_from_here")) },

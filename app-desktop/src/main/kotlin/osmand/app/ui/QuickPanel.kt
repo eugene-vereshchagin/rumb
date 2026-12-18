@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Timeline
@@ -64,6 +65,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
     HILLSHADE("shared_string_hillshade", androidx.compose.material.icons.Icons.Filled.FilterHdr),
     REGIONS("app_quick_regions", androidx.compose.material.icons.Icons.Filled.Map),
     CENTER("app_center_mark", androidx.compose.material.icons.Icons.Filled.CenterFocusStrong),
+    RINGS("app_quick_rings", androidx.compose.material.icons.Icons.Filled.TrackChanges),
     BUILDINGS("app_quick_buildings", androidx.compose.material.icons.Icons.Filled.Apartment),
     HORSE("app_quick_horse", androidx.compose.material.icons.Icons.Filled.Pets, trail = true),
     HIKING("app_quick_hiking", androidx.compose.material.icons.Icons.Filled.Hiking, trail = true),
@@ -85,6 +87,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             HILLSHADE -> s.terrainOverlay == TerrainOverlay.HILLSHADE
             REGIONS -> s.downloadedRegions
             CENTER -> s.centerMark
+            RINGS -> s.rings
             BUILDINGS -> !style("hideBuildings")
             HORSE -> style("horseRoutes")
             HIKING -> !s.styleValues["hikingRoutesOSMC"].isNullOrEmpty() && s.styleValues["hikingRoutesOSMC"] != "disabled"
@@ -108,6 +111,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             HILLSHADE -> s.copy(terrainOverlay = if (v) TerrainOverlay.HILLSHADE else TerrainOverlay.NONE)
             REGIONS -> s.copy(downloadedRegions = v)
             CENTER -> s.copy(centerMark = v)
+            RINGS -> s.copy(rings = v)
             BUILDINGS -> style("hideBuildings", !v)
             HORSE -> style("horseRoutes", v)
             HIKING -> s.copy(styleValues = s.styleValues + ("hikingRoutesOSMC" to if (v) "walkingRoutesOSMC" else ""))
