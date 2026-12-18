@@ -148,6 +148,8 @@ data class AppSettings(
     val compass: CompassMode = CompassMode.ROTATED,
     val zoomButtons: Boolean = true,
     val scaleBar: Boolean = true,
+    /** Отметка центра карты (крестик). */
+    val centerMark: Boolean = false,
     // Рельеф по файлам высот (свой у профиля: ключи map.terrain.*)
     val terrainRelief: Boolean = true,
     val terrainExaggeration: Float = 1f,
@@ -208,6 +210,7 @@ data class AppSettings(
         p["screen.compass"] = compass.name
         p["screen.zoomButtons"] = zoomButtons.toString()
         p["screen.scaleBar"] = scaleBar.toString()
+        p["screen.centerMark"] = centerMark.toString()
         p["screen.hidden"] = hidden.joinToString(",") { it.name }
         p["map.terrain.relief"] = terrainRelief.toString()
         p["map.terrain.exaggeration"] = terrainExaggeration.toString()
@@ -378,6 +381,7 @@ data class AppSettings(
                 compass = e("screen.compass", CompassMode.entries.toTypedArray(), def.compass),
                 zoomButtons = b("screen.zoomButtons") ?: true,
                 scaleBar = b("screen.scaleBar") ?: true,
+                centerMark = b("screen.centerMark") ?: false,
                 hidden = (p.getProperty("screen.hidden") ?: "").split(',')
                     .mapNotNull { n -> ScreenElement.entries.firstOrNull { it.name == n.trim() } }.toSet(),
                 proxy = p.getProperty("proxy") ?: "",

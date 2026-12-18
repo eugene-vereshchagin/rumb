@@ -190,3 +190,4 @@ shared_string_transparency
 cast_shadows
 map_widget_altitude_map_center
 map_widget_altitude_map_center_desc
+shared_string_map_center

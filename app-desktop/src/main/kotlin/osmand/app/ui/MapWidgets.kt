@@ -62,6 +62,8 @@ import osmand.app.i18n.Strings
 import osmand.bridge.Camera
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import java.io.File
 import java.time.Duration
 import java.time.Instant
@@ -75,6 +77,8 @@ class WidgetData(
     val location: osmand.app.location.LocationState = osmand.app.location.LocationState(),
     /** Высота центра карты по файлам высот (null — нет данных). */
     val centerHeight: Float? = null,
+    /** Включить/выключить отметку центра карты (значок в плашке координат центра). */
+    val onToggleCenterMark: () -> Unit = {},
 )
 
 /** Виджеты одной панели (OsmAnd: левая, правая, верхняя, нижняя). */
@@ -105,8 +109,8 @@ private fun Widget(k: WidgetKind, s: AppSettings, data: WidgetData, now: Instant
     when (k) {
         // мышь не над картой — центр карты (со своим значком), чтобы полоса не пустовала
         WidgetKind.COORDS_CURSOR -> if (data.cursor != null) CoordsWidget(Icons.Filled.Mouse, data.cursor, s)
-            else CoordsWidget(Icons.Filled.CenterFocusStrong, cam.lat to cam.lon, s)
-        WidgetKind.COORDS_CENTER -> CoordsWidget(Icons.Filled.CenterFocusStrong, cam.lat to cam.lon, s)
+            else CoordsWidget(Icons.Filled.CenterFocusStrong, cam.lat to cam.lon, s, data.onToggleCenterMark)
+        WidgetKind.COORDS_CENTER -> CoordsWidget(Icons.Filled.CenterFocusStrong, cam.lat to cam.lon, s, data.onToggleCenterMark)
         WidgetKind.TIME -> SmallWidget(t(k.titleKey), Icons.Filled.Schedule, timeOf(t, now), null, s)
         WidgetKind.SUNRISE, WidgetKind.SUNSET, WidgetKind.SUN_POSITION -> {
             val sun = rememberSun(cam.lat, cam.lon, now)
@@ -199,7 +203,7 @@ private fun SmallWidget(title: String, icon: ImageVector, value: String, unit: S
 
 /** Координаты полосой, как верхний виджет OsmAnd; щелчок копирует. */
 @Composable
-private fun CoordsWidget(icon: ImageVector, ll: Pair<Double, Double>?, s: AppSettings) {
+private fun CoordsWidget(icon: ImageVector, ll: Pair<Double, Double>?, s: AppSettings, onIcon: (() -> Unit)? = null) {
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1200); copied = false } }
     val text = ll?.let { s.coordFormat.format(it.first, it.second) } ?: "—"
@@ -212,7 +216,14 @@ private fun CoordsWidget(icon: ImageVector, ll: Pair<Double, Double>?, s: AppSet
             }.padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, null, Modifier.size(18.dp), tint = Color.White.copy(alpha = 0.8f))
+            // у центра карты значок включает и выключает отметку центра
+            if (onIcon != null) {
+                val t = LocalStrings.current
+                Hint(t("app_center_mark") + ": " + t(if (s.centerMark) "shared_string_on" else "shared_string_off")) {
+                    Icon(icon, t("app_center_mark"), Modifier.size(22.dp).clip(CircleShape).clickable(onClick = onIcon).padding(2.dp),
+                        tint = if (s.centerMark) Color(0xFFFF8A50) else Color.White.copy(alpha = 0.8f))
+                }
+            } else Icon(icon, null, Modifier.size(18.dp), tint = Color.White.copy(alpha = 0.8f))
             Spacer(Modifier.width(8.dp))
             Text(
                 if (copied) LocalStrings.current("copied_to_clipboard") else text,

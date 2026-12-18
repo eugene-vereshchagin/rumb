@@ -350,7 +350,10 @@ fun MainScreen(
                 delay(150)
                 centerHeight = elevation.height(camera.lat, camera.lon)
             }
-            val wd = WidgetData(camera, cursor, loc, centerHeight)
+            val wd = WidgetData(camera, cursor, loc, centerHeight,
+                onToggleCenterMark = { settings.value = settings.value.copy(centerMark = !settings.value.centerMark) })
+            // отметка центра карты: крестик (центр окна карты — точка, куда смотрит камера)
+            if (s.centerMark) CenterMark(night, Modifier.align(Alignment.Center))
             WidgetPanelColumn(s, osmand.app.WidgetPanel.TOP, wd,
                 Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 12.dp))
             WidgetPanelColumn(s, osmand.app.WidgetPanel.BOTTOM, wd,
@@ -620,5 +623,24 @@ private fun Mode3dButton(tilted: Boolean, onClick: () -> Unit) {
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
         }
+    }
+}
+
+/** Крестик в центре карты: светлая подложка и тёмные линии (днём), наоборот — ночью. */
+@Composable
+private fun CenterMark(night: Boolean, modifier: Modifier) {
+    val fg = if (night) Color(0xFFF0F0F0) else Color(0xFF202124)
+    val bg = if (night) Color(0xCC000000) else Color(0xCCFFFFFF)
+    androidx.compose.foundation.Canvas(modifier.size(36.dp)) {
+        val c = size.width / 2
+        val gap = size.width * 0.14f
+        for ((color, w) in listOf(bg to 5.dp.toPx(), fg to 2.dp.toPx())) {
+            drawLine(color, androidx.compose.ui.geometry.Offset(0f, c), androidx.compose.ui.geometry.Offset(c - gap, c), w)
+            drawLine(color, androidx.compose.ui.geometry.Offset(c + gap, c), androidx.compose.ui.geometry.Offset(size.width, c), w)
+            drawLine(color, androidx.compose.ui.geometry.Offset(c, 0f), androidx.compose.ui.geometry.Offset(c, c - gap), w)
+            drawLine(color, androidx.compose.ui.geometry.Offset(c, c + gap), androidx.compose.ui.geometry.Offset(c, size.height), w)
+        }
+        drawCircle(bg, radius = 3.dp.toPx(), center = androidx.compose.ui.geometry.Offset(c, c))
+        drawCircle(fg, radius = 1.6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(c, c))
     }
 }
