@@ -21,6 +21,7 @@ import net.osmand.core.jni.ZoomLevel
 import net.osmand.core.jni.FColorRGB
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL11.*
+import org.lwjgl.opengl.GL12.GL_BGRA
 import org.lwjgl.opengl.GL30.*
 import java.io.File
 import java.nio.ByteBuffer
@@ -68,11 +69,14 @@ data class Camera(
     val elevation: Float = 90f,
 )
 
-/** Кадр карты: пиксели RGBA, строки снизу вверх (как отдаёт glReadPixels). */
+/**
+ * Кадр карты: пиксели BGRA (порядок байт экранных картинок Skia на x86), строки сверху вниз.
+ * Такой кадр интерфейс рисует простым копированием, без пересчёта каждого пикселя.
+ */
 class MapFrame(
     val width: Int,
     val height: Int,
-    val rgbaBottomUp: ByteArray,
+    val bgra: ByteArray,
     val renderMs: Double,
     val readbackMs: Double,
     val idle: Boolean,
@@ -80,7 +84,13 @@ class MapFrame(
     val camera: Camera,
     /** Метров в экранном пикселе в центре карты (для масштабной линейки). */
     val metersPerPixel: Double,
-)
+) {
+    /** Цвет пикселя 0xRRGGBB (для отладочных снимков). */
+    fun rgb(x: Int, y: Int): Int {
+        val i = (y * width + x) * 4
+        return ((bgra[i + 2].toInt() and 255) shl 16) or ((bgra[i + 1].toInt() and 255) shl 8) or (bgra[i].toInt() and 255)
+    }
+}
 
 /**
  * Сессия отрисовки нового ядра OsmAnd в свой framebuffer.
@@ -357,9 +367,11 @@ class MapRenderSession(
             glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo)
             glPixelStorei(GL_PACK_ALIGNMENT, 1)
             readBuffer.clear()
-            glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, readBuffer)
-            pixels = ByteArray(width * height * 4)
-            readBuffer.get(pixels)
+            glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, readBuffer)
+            // glReadPixels отдаёт строки снизу вверх — переворачиваем построчным копированием
+            val stride = width * 4
+            pixels = ByteArray(stride * height)
+            for (y in 0 until height) readBuffer.get((height - 1 - y) * stride, pixels, y * stride, stride)
         }
         val t2 = System.nanoTime()
         measureScale()

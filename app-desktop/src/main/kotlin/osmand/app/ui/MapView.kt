@@ -9,7 +9,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -112,10 +114,10 @@ fun MapView(map: MapController, modifier: Modifier = Modifier, onTap: (Offset) -
     ) {
         drawRect(Color(0xFFEDEAE6)) // фон, пока нет кадра (цвет суши в стиле OsmAnd)
         val img = image ?: return@Canvas
-        // glReadPixels отдаёт строки снизу вверх — отражаем по вертикали
-        scale(1f, -1f, pivot = Offset(size.width / 2, size.height / 2)) {
-            drawImage(img)
-        }
+        // Кадр уже в порядке байт экрана и строками сверху вниз: рисуется простым копированием.
+        // Любое преобразование здесь (отражение, фильтрация) на 4K стоит десятки миллисекунд на кадр.
+        val sz = IntSize(img.width, img.height)
+        drawImage(img, IntOffset.Zero, sz, IntOffset.Zero, sz, filterQuality = FilterQuality.None)
     }
 }
 

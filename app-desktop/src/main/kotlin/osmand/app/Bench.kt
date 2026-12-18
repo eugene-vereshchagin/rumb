@@ -89,14 +89,7 @@ private fun saveFrame(s: MapRenderSession, file: File) {
         Thread.sleep(2); f = s.renderFrame(readback = true)
     }
     val img = BufferedImage(f.width, f.height, BufferedImage.TYPE_INT_RGB)
-    val px = f.rgbaBottomUp
-    for (y in 0 until f.height) {
-        val row = (f.height - 1 - y) * f.width * 4
-        for (x in 0 until f.width) {
-            val i = row + x * 4
-            img.setRGB(x, y, ((px[i].toInt() and 255) shl 16) or ((px[i + 1].toInt() and 255) shl 8) or (px[i + 2].toInt() and 255))
-        }
-    }
+    for (y in 0 until f.height) for (x in 0 until f.width) img.setRGB(x, y, f.rgb(x, y))
     ImageIO.write(img, "png", file)
 }
 

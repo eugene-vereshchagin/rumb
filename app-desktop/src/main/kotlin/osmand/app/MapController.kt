@@ -77,19 +77,15 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         lastDump = now
         System.err.println("frame #${f.frameNo} ${f.width}x${f.height} render=%.1f idle=${f.idle} cam=${f.camera}".format(f.renderMs))
         val img = java.awt.image.BufferedImage(f.width, f.height, java.awt.image.BufferedImage.TYPE_INT_RGB)
-        val p = f.rgbaBottomUp
-        for (y in 0 until f.height) for (x in 0 until f.width) {
-            val i = ((f.height - 1 - y) * f.width + x) * 4
-            img.setRGB(x, y, ((p[i].toInt() and 255) shl 16) or ((p[i + 1].toInt() and 255) shl 8) or (p[i + 2].toInt() and 255))
-        }
+        for (y in 0 until f.height) for (x in 0 until f.width) img.setRGB(x, y, f.rgb(x, y))
         runCatching { javax.imageio.ImageIO.write(img, "png", File(dumpDir, "frame-${f.frameNo}.png")) }
             .onFailure { System.err.println("кадр не сохранён: $it") }
     }
 
     private fun onFrame(f: MapFrame) {
         dump(f)
-        val info = ImageInfo(f.width, f.height, ColorType.RGBA_8888, ColorAlphaType.OPAQUE)
-        _image.value = Image.makeRaster(info, f.rgbaBottomUp, f.width * 4).toComposeImageBitmap()
+        val info = ImageInfo(f.width, f.height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
+        _image.value = Image.makeRaster(info, f.bgra, f.width * 4).toComposeImageBitmap()
         _camera.value = f.camera
         _metersPerPixel.value = f.metersPerPixel
         if (f.idle) _firstFrameReady.value = true

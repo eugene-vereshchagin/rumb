@@ -43,9 +43,7 @@ fun main(args: Array<String>) {
     if (f != null) {
         val img = BufferedImage(f.width, f.height, BufferedImage.TYPE_INT_RGB)
         for (y in 0 until f.height) for (x in 0 until f.width) {
-            val i = ((f.height - 1 - y) * f.width + x) * 4
-            val p = f.rgbaBottomUp
-            img.setRGB(x, y, ((p[i].toInt() and 255) shl 16) or ((p[i + 1].toInt() and 255) shl 8) or (p[i + 2].toInt() and 255))
+            img.setRGB(x, y, f.rgb(x, y))
         }
         ImageIO.write(img, "png", out)
     }
