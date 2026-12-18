@@ -95,11 +95,26 @@ class MapRenderThread(
                 }
                 sizeKnown = session.width > 16 || session.height > 16
                 if (!sizeKnown) continue
+                // кадры только ради догрузки (без команд) — не чаще ~30 в секунду; команда
+                // (движение карты) прерывает ожидание и рисуется сразу
+                if (cmd == null) {
+                    val wait = MIN_LOADING_FRAME_NANOS - (System.nanoTime() - lastFrameAt)
+                    if (wait > 1_000_000) commands.poll(wait / 1_000_000, TimeUnit.MILLISECONDS)?.let { c -> session.c(); settledFrames = 0 }
+                }
+                if (DEBUG_LOOP) {
+                    when { cmd != null -> dbgCmd++; requested -> dbgReq++; else -> dbgBusy++ }
+                    val now = System.nanoTime()
+                    if (now - dbgAt > 2_000_000_000L) {
+                        System.err.println("[loop] за 2 с: команды $dbgCmd, запросы ядра $dbgReq, ядро не в покое $dbgBusy (idle ядра ${session.isIdle})")
+                        dbgCmd = 0; dbgReq = 0; dbgBusy = 0; dbgAt = now
+                    }
+                }
                 val frame = session.renderFrame(readback = true)
                 if (frame == null) {
                     Thread.sleep(2)
                     continue
                 }
+                lastFrameAt = System.nanoTime()
                 onFrame(frame)
                 settledFrames = if (frame.idle) settledFrames + 1 else 0
             }
@@ -113,6 +128,11 @@ class MapRenderThread(
      * Поток с текущим EGL-контекстом не должен завершаться: драйвер NVIDIA падает, освобождая
      * данные потока (как и при releaseRendering/eglMakeCurrent(NO_CONTEXT)). Спим до выхода процесса.
      */
+    private var lastFrameAt = 0L
+    private val MIN_LOADING_FRAME_NANOS = 33_000_000L
+    private var dbgCmd = 0; private var dbgReq = 0; private var dbgBusy = 0; private var dbgAt = 0L
+    private val DEBUG_LOOP = System.getProperty("osmand.debugLoop") != null
+
     private fun parkForever(): Nothing {
         stopped.countDown()
         while (true) {

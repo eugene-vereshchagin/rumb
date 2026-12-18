@@ -377,6 +377,7 @@ class MapRenderSession(
      * кадров не рисует: после смены слоя рисуем ещё немного, сколько бы ядро ни считало себя готовым.
      */
     private var busyUntilNanos = 0L
+    private val pixelBufs = arrayOf(ByteArray(0), ByteArray(0))
     private fun settleSymbols() { busyUntilNanos = System.nanoTime() + SYMBOLS_SETTLE_NANOS }
 
     /** Ядро просило кадр с прошлой проверки (сбрасывает запрос). */
@@ -552,6 +553,7 @@ class MapRenderSession(
     fun renderFrame(readback: Boolean = true): MapFrame? {
         check(initialized) { "сначала resize()" }
         val t0 = System.nanoTime()
+        overlays?.syncRegions(zoom)
         renderer.update()
         if (!renderer.prepareFrame()) return null
         glBindFramebuffer(GL_FRAMEBUFFER, fbo)
@@ -567,7 +569,11 @@ class MapRenderSession(
             glReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, readBuffer)
             // glReadPixels отдаёт строки снизу вверх — переворачиваем построчным копированием
             val stride = width * 4
-            pixels = ByteArray(stride * height)
+            // два массива по очереди, а не новый на каждый кадр (6 МБ на 1600×1000): тот, кто
+            // получил кадр, копирует пиксели сразу (Image.makeRaster копирует)
+            val need = stride * height
+            if (pixelBufs[frameNo.toInt() and 1].size != need) pixelBufs[frameNo.toInt() and 1] = ByteArray(need)
+            pixels = pixelBufs[frameNo.toInt() and 1]
             for (y in 0 until height) readBuffer.get((height - 1 - y) * stride, pixels, y * stride, stride)
         }
         val t2 = System.nanoTime()

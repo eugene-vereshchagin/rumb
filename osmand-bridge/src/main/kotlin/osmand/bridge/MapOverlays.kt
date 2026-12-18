@@ -114,11 +114,25 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
 
     // Скачанные регионы: заливка на мелких масштабах, как слой DownloadedRegionsLayer в OsmAnd
     private var regions: PolygonsCollection? = null
+    /** Заливка отдана ядру. Только на её масштабах: вне их ядро считает её недогруженной и не
+     *  успокаивается — кадры шли без остановки и грузили процессор (найдено 19.12.2026). */
+    private var regionsAttached = false
+    private var lastZoom = 0f
+
+    /** Подключать заливку регионов только на мелких масштабах (зовётся перед каждым кадром). */
+    fun syncRegions(zoom: Float) {
+        lastZoom = zoom
+        val want = regions != null && zoom < REGIONS_MAX_ZOOM
+        if (want == regionsAttached) return
+        regions?.let { if (want) renderer.addSymbolsProvider(it) else renderer.removeSymbolsProvider(it) }
+        regionsAttached = want
+    }
 
     /** Многоугольники (широта, долгота парами) с цветом заливки; пусто — убрать. */
     fun setRegions(list: List<Pair<FloatArray, Int>>) {
-        regions?.let { renderer.removeSymbolsProvider(it); retired += it }
+        regions?.let { if (regionsAttached) renderer.removeSymbolsProvider(it); retired += it }
         regions = null
+        regionsAttached = false
         if (list.isEmpty()) return redraw()
         // как в OsmAnd: видно с 4-го по 7-й масштаб, ближе — уже сама карта
         val c = PolygonsCollection(ZoomLevel.ZoomLevel3, ZoomLevel.ZoomLevel7)
@@ -138,7 +152,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
             order--
         }
         regions = c
-        renderer.addSymbolsProvider(c)
+        syncRegions(lastZoom)
         redraw()
     }
 
@@ -366,7 +380,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         lines?.let { renderer.addSymbolsProvider(it) }
         highlight?.let { renderer.addSymbolsProvider(it) }
         location?.let { renderer.addSymbolsProvider(it) }
-        regions?.let { renderer.addSymbolsProvider(it) }
+        if (regionsAttached) regions?.let { renderer.addSymbolsProvider(it) }
         measureLine?.let { renderer.addSymbolsProvider(it) }
         measureDots?.let { renderer.addSymbolsProvider(it) }
         routeLines?.let { renderer.addSymbolsProvider(it) }
@@ -427,6 +441,8 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         const val MEASURE_LINE_ORDER = -300000
         // скачанные регионы — под треками
         const val REGIONS_ORDER = 1_100_000 // как в OsmAnd: z −11 · −100000
+        /** Заливка видна до 7-го масштаба включительно (ZoomLevel7). */
+        const val REGIONS_MAX_ZOOM = 8f
         const val MEASURE_DOTS_ORDER = -600000
         /** Маршрут: над треками, под линейкой. */
         const val ROUTE_LINE_ORDER = -200000
