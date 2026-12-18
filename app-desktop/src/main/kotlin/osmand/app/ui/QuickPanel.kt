@@ -1,6 +1,9 @@
 package osmand.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxWidth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +18,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.TravelExplore
@@ -134,9 +139,6 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
         }
     }
 
-    companion object {
-        val DEFAULT_PINNED = listOf(MAP_POI, ANY_ZOOM_POI, MY_POINTS, MY_TRACKS, HIKING, CONTOURS)
-    }
 }
 
 /**
@@ -144,10 +146,10 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
  * какие из них закрепить прямо на карте (там — один щелчок). Всё меняет настройки текущего профиля.
  */
 @Composable
-fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, modifier: Modifier = Modifier) {
+fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, modifier: Modifier = Modifier, onConfigure: () -> Unit = {}) {
     val t = LocalStrings.current
     Surface(modifier.width(360.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(t("app_quick_show"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (q in QuickToggle.entries.filter { !it.trail }) Chip(t(q.key), q.isOn(s)) { v -> onChange { q.set(it, v) } }
@@ -182,14 +184,50 @@ fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit,
                     FilterChip(selected = s.dayNight == d, onClick = { onChange { it.copy(dayNight = d) } }, label = { Text(t(key)) })
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text(t("app_quick_pinned"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (q in QuickToggle.entries) {
-                    val pinned = q in s.quickPinned
-                    androidx.compose.material3.FilledIconToggleButton(checked = pinned, onCheckedChange = { v ->
-                        onChange { it.copy(quickPinned = if (v) it.quickPinned + q else it.quickPinned - q) }
-                    }, modifier = Modifier.size(36.dp)) {
-                        androidx.compose.material3.Icon(q.icon, t(q.key), Modifier.size(20.dp))
+            androidx.compose.material3.TextButton(onClick = onConfigure) { Text(t("app_qb_configure")) }
+        }
+    }
+}
+
+/**
+ * Панель кнопок на карте (настраивается в «Настройке экрана»): кнопка — один щелчок (подсвечена —
+ * включено), группа — всплывающее меню со своими кнопками (подсвечена, если включено хоть что-то).
+ */
+@Composable
+fun QuickBar(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, modifier: Modifier = Modifier) {
+    if (s.quickBar.isEmpty()) return
+    val t = LocalStrings.current
+    var openGroup by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Int?>(null) }
+    Surface(modifier, shape = RoundedCornerShape(24.dp), shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            s.quickBar.forEachIndexed { i, item ->
+                when (item) {
+                    is QuickButton -> {
+                        val a = item.action
+                        Hint(a.label(t)) {
+                            androidx.compose.material3.FilledIconToggleButton(checked = a.isOn(s), onCheckedChange = { onChange { a.click(it) } },
+                                modifier = Modifier.size(40.dp)) { QuickActionIcon(a, 22.dp, a.label(t)) }
+                        }
+                    }
+                    is QuickGroup -> androidx.compose.foundation.layout.Box {
+                        val on = item.actions.count { it.isOn(s) }
+                        Hint(item.title(t)) {
+                            androidx.compose.material3.FilledIconToggleButton(checked = on > 0 || openGroup == i,
+                                onCheckedChange = { openGroup = if (openGroup == i) null else i }, modifier = Modifier.size(40.dp)) {
+                                androidx.compose.material3.BadgedBox(badge = {
+                                    if (on > 0) androidx.compose.material3.Badge { Text("$on") }
+                                }) { androidx.compose.material3.Icon(groupIcon(item.icon), item.title(t), Modifier.size(22.dp)) }
+                            }
+                        }
+                        if (openGroup == i) androidx.compose.ui.window.Popup(
+                            alignment = androidx.compose.ui.Alignment.TopStart,
+                            offset = androidx.compose.ui.unit.IntOffset((48 * androidx.compose.ui.platform.LocalDensity.current.density).toInt(), 0),
+                            onDismissRequest = { openGroup = null },
+                            properties = androidx.compose.ui.window.PopupProperties(focusable = true),
+                        ) {
+                            TrackPopup()
+                            QuickGroupMenu(item, s, onChange)
+                        }
                     }
                 }
             }
@@ -197,23 +235,27 @@ fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit,
     }
 }
 
-/**
- * Закреплённые переключатели прямо на карте: щелчок — включить или выключить (подсвечен —
- * включён). Подсказка при наведении — что это.
- */
+/** Меню группы: её кнопки с подписями; щелчок переключает, меню не закрывается. */
 @Composable
-fun QuickBar(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, modifier: Modifier = Modifier) {
-    if (s.quickPinned.isEmpty()) return
+private fun QuickGroupMenu(g: QuickGroup, s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
     val t = LocalStrings.current
-    Surface(modifier, shape = RoundedCornerShape(24.dp), shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            for (q in s.quickPinned) {
-                val on = q.isOn(s)
-                Hint(t(q.key)) {
-                    androidx.compose.material3.FilledIconToggleButton(checked = on, onCheckedChange = { v -> onChange { q.set(it, v) } },
-                        modifier = Modifier.size(40.dp)) {
-                        androidx.compose.material3.Icon(q.icon, t(q.key), Modifier.size(22.dp))
-                    }
+    Surface(Modifier.width(260.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            Text(g.title(t), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            if (g.actions.isEmpty()) Text(t("app_qb_group_empty"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))
+            for (a in g.actions) {
+                val on = a.isOn(s)
+                androidx.compose.foundation.layout.Row(
+                    Modifier.fillMaxWidth().clickable { onChange { a.click(it) } }
+                        .background(if (on) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    androidx.compose.foundation.layout.Box(Modifier.size(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { QuickActionIcon(a, 20.dp) }
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(12.dp))
+                    Text(a.label(t), modifier = Modifier.weight(1f))
+                    if (on) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Check, null, Modifier.size(18.dp))
                 }
             }
         }

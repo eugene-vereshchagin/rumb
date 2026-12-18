@@ -76,6 +76,10 @@ fun ConfigureScreenPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings
         SwitchRow(t("map_widget_transparent"), checked = s.transparentWidgets) { v -> onChange { it.copy(transparentWidgets = v) } }
 
         SectionDivider()
+        SectionTitle(t("app_qb_title"))
+        QuickBarEditor(s, onChange)
+
+        SectionDivider()
         SectionTitle(t("help_article_widgets_map_buttons_name"))
         ChoiceRow(
             t("map_widget_compass"),

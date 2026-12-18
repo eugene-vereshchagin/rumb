@@ -542,7 +542,8 @@ fun MainScreen(
                     if (screen.quickOpen) androidx.compose.ui.window.Popup(offset = androidx.compose.ui.unit.IntOffset(0, (56 * density.density).toInt()),
                         onDismissRequest = { screen.quickOpen = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
                         TrackPopup()
-                        QuickPanel(s, onChange = { f -> settings.value = f(settings.value) })
+                        QuickPanel(s, onChange = { f -> settings.value = f(settings.value) },
+                            onConfigure = { screen.quickOpen = false; screen.panel = Panel.CONFIGURE_SCREEN })
                     }
                 }
                 // маршрут
