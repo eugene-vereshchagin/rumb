@@ -69,6 +69,13 @@ fun Strings.mapLanguageName(code: String): String = when {
         ?: Locale.forLanguageTag(code).getDisplayName(locale).replaceFirstChar { it.titlecase(locale) }
 }
 
+/** Для поиска: самоназвание языка, английское название и код. */
+fun languageKeywords(code: String): String {
+    if (code.isEmpty()) return ""
+    val l = Locale.forLanguageTag(code)
+    return "${l.getDisplayName(l)} ${l.getDisplayName(Locale.ENGLISH)} $code"
+}
+
 private fun Strings.attrName(p: StyleProperty) = or("rendering_attr_${p.attr}_name", p.name)
 private fun Strings.attrDescription(p: StyleProperty) = raw("rendering_attr_${p.attr}_description")
 private fun Strings.valueName(v: String) = or("rendering_value_${v}_name", v.replace('_', ' '))
@@ -115,7 +122,7 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
         val labels = settings.labels
         ChoiceRow(
             t("map_locale"),
-            MAP_LANGUAGES.map { Choice(it, t.mapLanguageName(it)) }.let { l -> l.take(2) + l.drop(2).sortedBy { it.label.lowercase() } },
+            MAP_LANGUAGES.map { Choice(it, t.mapLanguageName(it), keywords = languageKeywords(it)) }.let { l -> l.take(2) + l.drop(2).sortedBy { it.label.lowercase() } },
             labels.locale,
         ) { v -> onChange { it.copy(labels = it.labels.copy(locale = v)) } }
         if (labels.locale.isNotEmpty()) {
@@ -136,7 +143,7 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
                 ExpandableGroup(
                     t.or("rendering_category_" + if (cat == "other") "others" else cat, cat),
                     summary = t("app_enabled_of", on, props.size),
-                    initiallyOpen = cat == "details",
+                    initiallyOpen = false,
                 ) {
                     props.forEach { p -> PropertyRow(t, def, p, settings.styleValues, ::setValue) }
                     Spacer(Modifier.height(8.dp))

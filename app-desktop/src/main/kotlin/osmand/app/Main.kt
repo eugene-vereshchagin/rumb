@@ -14,6 +14,11 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -25,6 +30,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import osmand.app.ui.AppTheme
 import osmand.app.ui.MainScreen
+import osmand.app.ui.OpenPopups
 import osmand.app.ui.Panel
 import osmand.app.ui.ScreenState
 import kotlinx.coroutines.delay
@@ -34,6 +40,14 @@ import osmand.bridge.Camera
 import osmand.bridge.NativeExit
 import osmand.bridge.OsmAndCoreRuntime
 import osmand.bridge.style.MapStyles
+
+/** Размер окна по умолчанию: 1280×820 в масштабе интерфейса, но не больше 90 % экрана. */
+private fun defaultWindowSize(scale: Float): DpSize {
+    val screen = runCatching { java.awt.Toolkit.getDefaultToolkit().screenSize }.getOrNull()
+    val w = (1280 * scale).coerceAtMost((screen?.width ?: 99999) * 0.9f)
+    val h = (820 * scale).coerceAtMost((screen?.height ?: 99999) * 0.9f)
+    return DpSize(w.dp, h.dp)
+}
 
 /** Ночь ли сейчас для карты: по настройке или, в режиме «авто», по Солнцу в центре карты. */
 fun isNight(s: AppSettings, camera: Camera): Boolean = when (s.dayNight) {
@@ -108,15 +122,47 @@ private fun runApp(
     }
 
     val uiScope = rememberCoroutineScope()
+    val windowState = rememberWindowState(
+        placement = if (s.window?.maximized == true) WindowPlacement.Maximized else WindowPlacement.Floating,
+        position = s.window?.let { WindowPosition(it.x.dp, it.y.dp) } ?: WindowPosition.PlatformDefault,
+        size = s.window?.let { DpSize(it.width.dp, it.height.dp) } ?: defaultWindowSize(s.effectiveScale),
+    )
+    // Положение и размер окна запоминаем (Java здесь в масштабе 1: dp окна = пиксели экрана)
+    LaunchedEffect(windowState) {
+        snapshotFlow { Triple(windowState.position, windowState.size, windowState.placement) }
+            .drop(1).debounce(1000).collect { (pos, size, placement) ->
+                val old = settings.value.window
+                val maximized = placement == WindowPlacement.Maximized
+                val w = if (maximized || pos !is WindowPosition.Absolute) old?.copy(maximized = maximized)
+                else osmand.app.WindowPlacement(pos.x.value.toInt(), pos.y.value.toInt(),
+                    size.width.value.toInt(), size.height.value.toInt(), false)
+                if (w != null && w != old) settings.value = settings.value.copy(window = w)
+            }
+    }
+    fun scaleBy(step: Int) {
+        val cur = settings.value.effectiveScale
+        val list = UiScale.choices
+        val i = list.indexOfFirst { it >= cur - 0.01f }.let { if (it < 0) list.lastIndex else it }
+        val next = list[(i + step).coerceIn(0, list.lastIndex)]
+        settings.value = settings.value.copy(uiScale = next)
+    }
     Window(
         onCloseRequest = ::quit,
         title = "OsmAnd Desktop",
-        state = rememberWindowState(size = DpSize(1280.dp, 820.dp)),
+        state = windowState,
         onKeyEvent = { e ->
             if (e.type != KeyEventType.KeyDown) return@Window false
             when {
                 e.isCtrlPressed && e.key == Key.Q -> { quit(); true }
+                // Масштаб интерфейса: Ctrl + / Ctrl − / Ctrl 0 (как в браузере)
+                e.isCtrlPressed && (e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd) -> { scaleBy(1); true }
+                e.isCtrlPressed && (e.key == Key.Minus || e.key == Key.NumPadSubtract) -> { scaleBy(-1); true }
+                e.isCtrlPressed && (e.key == Key.Zero || e.key == Key.NumPad0) -> {
+                    settings.value = settings.value.copy(uiScale = 0f); true
+                }
                 e.key == Key.F3 -> { settings.value = settings.value.copy(showDebug = !settings.value.showDebug); true }
+                // Открыто меню или диалог — Escape закрывает только его
+                e.key == Key.Escape && OpenPopups.count > 0 -> false
                 e.key == Key.Escape && screen.drawer.isOpen -> { uiScope.launch { screen.drawer.close() }; true }
                 e.key == Key.Escape && screen.panel != null -> { screen.panel = null; true }
                 e.isCtrlPressed && e.key == Key.Comma -> {
@@ -135,7 +181,9 @@ private fun runApp(
             }
         },
     ) {
-        CompositionLocalProvider(LocalStrings provides strings) {
+        val base = LocalDensity.current
+        val density = remember(base, s.effectiveScale) { Density(base.density * s.effectiveScale, base.fontScale) }
+        CompositionLocalProvider(LocalStrings provides strings, LocalDensity provides density) {
             AppTheme(dark) {
                 MainScreen(map, maps, settings, screen, startError, styles, night)
             }

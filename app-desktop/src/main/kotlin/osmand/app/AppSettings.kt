@@ -46,7 +46,13 @@ data class AppSettings(
     val magnifier: Float = 1f,
     val textScale: Float = 1f,
     val labels: MapLabels = MapLabels(locale = "ru"),
+    /** Масштаб интерфейса и карты; 0 — как в системе ([UiScale.system]). */
+    val uiScale: Float = 0f,
+    /** Окно: положение и размер в пикселях экрана; пусто — по умолчанию. */
+    val window: WindowPlacement? = null,
 ) {
+    /** Действующий масштаб: заданный или системный. */
+    val effectiveScale: Float get() = if (uiScale > 0f) uiScale else UiScale.system
     fun save(file: File = defaultFile) {
         val p = Properties()
         p["mapsDir"] = mapsDir.absolutePath
@@ -66,6 +72,8 @@ data class AppSettings(
         p["map.locale"] = labels.locale
         p["map.transliterate"] = labels.transliterate.toString()
         p["map.showLocal"] = labels.showLocal.toString()
+        p["uiScale"] = uiScale.toString()
+        window?.let { p["window"] = it.encode() }
         styleValues.forEach { (k, v) -> p["style.$k"] = v }
         file.parentFile.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
@@ -122,6 +130,8 @@ data class AppSettings(
                     transliterate = b("map.transliterate") ?: false,
                     showLocal = b("map.showLocal") ?: false,
                 ) else oldLabels ?: def.labels,
+                uiScale = f("uiScale") ?: 0f,
+                window = p.getProperty("window")?.let(WindowPlacement::decode),
             )
         }
     }
@@ -132,5 +142,18 @@ fun AppSettings.mapLook(styles: MapStyles?, night: Boolean): MapLook {
     val id = mapStyle.takeIf { id -> styles?.styles?.any { it.id == id } == true } ?: MapStyles.DEFAULT
     val settings = styles?.let { styleSettingsFor(it.definition(id), styleValues, night) }
         ?: if (night) mapOf("nightMode" to "true") else emptyMap()
-    return MapLook(style = id, styleSettings = settings, labels = labels, magnifier = magnifier, textScale = textScale)
+    return MapLook(style = id, styleSettings = settings, labels = labels, magnifier = magnifier, textScale = textScale,
+        density = effectiveScale)
+}
+
+/** Положение и размер окна (пиксели экрана), развёрнуто ли оно. */
+data class WindowPlacement(val x: Int, val y: Int, val width: Int, val height: Int, val maximized: Boolean) {
+    fun encode() = "$x,$y,$width,$height,$maximized"
+
+    companion object {
+        fun decode(s: String): WindowPlacement? = runCatching {
+            val v = s.split(',')
+            WindowPlacement(v[0].toInt(), v[1].toInt(), v[2].toInt(), v[3].toInt(), v[4].toBoolean())
+        }.getOrNull()
+    }
 }

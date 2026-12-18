@@ -55,6 +55,8 @@ data class MapLook(
     val labels: MapLabels = MapLabels(),
     val magnifier: Float = 1f,
     val textScale: Float = 1f,
+    /** Плотность экрана (масштаб интерфейса): размер тайла, подписей и значков, как density в OsmAnd. */
+    val density: Float = 1f,
 )
 
 /** Положение камеры. */
@@ -89,11 +91,10 @@ class MapRenderSession(
     look: MapLook = MapLook(),
     /** Папка стилей OsmAnd (*.render.xml); без неё — только встроенный в ядро default. */
     stylesDir: File? = null,
-    private val density: Float = 1f,
     private val symbols: Boolean = true,
 ) : AutoCloseable {
 
-    val tileSizePx = 256f * density
+    val tileSizePx: Float get() = 256f * look.density
 
     // Ссылки на объекты ядра держим, чтобы сборщик мусора не освободил их раньше рендерера.
     // Заменённые наборы поставщиков тоже не отпускаем: рендерер может ещё доделывать их задачи.
@@ -154,9 +155,7 @@ class MapRenderSession(
             ?: error("Нет рендерера AtlasMapRenderer_OpenGL2plus")
         setupOptions.gpuWorkerThreadEnabled = false
         check(renderer.setup(setupOptions)) { "renderer.setup" }
-        val cfg = AtlasMapRendererConfiguration.Casts.upcastFrom(renderer.configuration)
-        cfg.referenceTileSizeOnScreenInPixels = tileSizePx
-        renderer.setConfiguration(AtlasMapRendererConfiguration.Casts.downcastTo_MapRendererConfiguration(cfg))
+        applyTileSize()
         renderer.setAzimuth(azimuth)
         renderer.setElevationAngle(elevation)
         renderer.setTarget(target31)
@@ -168,7 +167,7 @@ class MapRenderSession(
     private fun buildProviders(): Providers {
         val style = styles.getResolvedStyleByName(look.style)
             ?: styles.getResolvedStyleByName("default") ?: error("Стиль default не найден")
-        val env = MapPresentationEnvironment(style, density, look.magnifier, look.textScale)
+        val env = MapPresentationEnvironment(style, look.density, look.magnifier, look.textScale)
         env.setLocaleLanguageId(look.labels.locale.ifEmpty { "en" })
         env.setLanguagePreference(look.labels.preference)
         val hash = QStringStringHash()
@@ -207,7 +206,15 @@ class MapRenderSession(
     }
 
     /** Увеличение карты (как OsmAnd: сдвиг визуального зума) и цвет фона из стиля. */
+    private fun applyTileSize() {
+        val cfg = AtlasMapRendererConfiguration.Casts.upcastFrom(renderer.configuration)
+        if (cfg.referenceTileSizeOnScreenInPixels == tileSizePx) return
+        cfg.referenceTileSizeOnScreenInPixels = tileSizePx
+        renderer.setConfiguration(AtlasMapRendererConfiguration.Casts.downcastTo_MapRendererConfiguration(cfg))
+    }
+
     private fun applyLookToRenderer() {
+        applyTileSize()
         renderer.setVisualZoomShift(look.magnifier - 1f)
         measuredUpp = 0.0
         val c = providers.env.getDefaultBackgroundColor(ZoomLevel.ZoomLevel10)

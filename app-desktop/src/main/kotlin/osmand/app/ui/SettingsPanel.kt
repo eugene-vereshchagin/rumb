@@ -24,6 +24,7 @@ import osmand.app.AppPaths
 import osmand.app.AppSettings
 import osmand.app.LengthUnits
 import osmand.app.ThemeMode
+import osmand.app.UiScale
 import osmand.app.i18n.LocalStrings
 import osmand.app.i18n.Strings
 import osmand.app.i18n.UiLanguage
@@ -44,9 +45,15 @@ fun SettingsPanel(
         ChoiceRow(
             t("preferred_locale"),
             listOf(Choice("", t("system_locale"), UiLanguage(system).nativeName)) +
-                Strings.available.map { Choice(it.tag, it.nativeName, t.mapLanguageName(it.tag).takeIf { n -> n != it.nativeName }) },
+                Strings.available.map { Choice(it.tag, it.nativeName, t.mapLanguageName(it.tag).takeIf { n -> n != it.nativeName }, languageKeywords(it.tag)) },
             settings.uiLanguage,
         ) { v -> onChange { it.copy(uiLanguage = v) } }
+        ChoiceRow(
+            t("app_ui_scale"),
+            listOf(Choice(0f, t("app_ui_scale_system", (UiScale.system * 100).toInt()))) +
+                UiScale.choices.map { Choice(it, "${(it * 100).toInt()} %") },
+            settings.uiScale,
+        ) { v -> onChange { it.copy(uiScale = v) } }
         ChoiceRow(
             t("daynight_mode_app_theme"),
             listOf(

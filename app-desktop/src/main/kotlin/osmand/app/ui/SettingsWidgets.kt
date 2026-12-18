@@ -9,9 +9,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
@@ -26,7 +45,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +59,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import osmand.app.i18n.tr
+
+/** Сколько открыто меню и диалогов: пока они есть, Escape окна не закрывает панель. */
+object OpenPopups {
+    var count by mutableIntStateOf(0)
+}
+
+/** Вызывать внутри меню или диалога. */
+@Composable
+fun TrackPopup() = DisposableEffect(Unit) {
+    OpenPopups.count++
+    onDispose { OpenPopups.count-- }
+}
 
 @Composable
 fun SectionTitle(text: String) {
@@ -92,29 +125,58 @@ fun CheckRow(title: String, checked: Boolean, enabled: Boolean = true, indent: D
 }
 
 /** Вариант выбора: значение, название, пояснение. */
-data class Choice<T>(val value: T, val label: String, val description: String? = null)
+data class Choice<T>(val value: T, val label: String, val description: String? = null, val keywords: String = "")
 
-/** Строка «название — выбранное значение»; по щелчку — диалог со списком (как в OsmAnd). */
+/**
+ * Выбор одного значения. Вид — по числу и длине вариантов, чтобы не гонять по диалогам:
+ * 2–3 коротких — кнопки прямо в строке; до 12 без пояснений — выпадающее меню на месте;
+ * длинные списки — диалог (с поиском и в несколько колонок, если вариантов много).
+ */
 @Composable
 fun <T> ChoiceRow(title: String, choices: List<Choice<T>>, selected: T, indent: Dp = 0.dp, onSelect: (T) -> Unit) {
+    val short = choices.size <= 3 && choices.all { it.label.length <= 14 }
+    if (short) {
+        SegmentedChoice(title, choices, selected, indent, onSelect)
+        return
+    }
+    val menu = choices.size <= 12 && choices.none { !it.description.isNullOrBlank() }
     var open by remember { mutableStateOf(false) }
     val current = choices.firstOrNull { it.value == selected }
-    Row(
-        Modifier.fillMaxWidth().clickable { open = true }.padding(start = 20.dp + indent, end = 20.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                current?.label ?: selected.toString(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = true }.padding(start = 20.dp + indent, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    current?.label ?: selected.toString(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(if (menu) Icons.Filled.ArrowDropDown else Icons.Filled.ChevronRight, null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (menu) {
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(20.dp + indent, 0.dp)) {
+                TrackPopup()
+                choices.forEach { c ->
+                    DropdownMenuItem(
+                        text = { Text(c.label) },
+                        leadingIcon = {
+                            if (c.value == selected) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
+                            else Spacer(Modifier.width(24.dp))
+                        },
+                        onClick = { open = false; onSelect(c.value) },
+                    )
+                }
+            }
         }
     }
-    if (open) {
+    if (open && !menu) {
         ChoiceDialog(title, choices, selected, onDismiss = { open = false }) {
             open = false
             onSelect(it)
@@ -122,27 +184,74 @@ fun <T> ChoiceRow(title: String, choices: List<Choice<T>>, selected: T, indent: 
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> SegmentedChoice(title: String, choices: List<Choice<T>>, selected: T, indent: Dp, onSelect: (T) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp + indent, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(6.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            choices.forEachIndexed { i, c ->
+                SegmentedButton(
+                    selected = c.value == selected,
+                    onClick = { onSelect(c.value) },
+                    shape = SegmentedButtonDefaults.itemShape(i, choices.size),
+                    label = { Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
+        }
+        choices.firstOrNull { it.value == selected }?.description?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp))
+        }
+    }
+}
+
 @Composable
 fun <T> ChoiceDialog(title: String, choices: List<Choice<T>>, selected: T, onDismiss: () -> Unit, onSelect: (T) -> Unit) {
-    val listState = rememberLazyListState()
+    TrackPopup()
+    var query by remember { mutableStateOf("") }
+    val withDescr = choices.any { !it.description.isNullOrBlank() }
+    // Много коротких вариантов — в несколько колонок; длинный список — с поиском
+    val columns = if (withDescr) 1 else if (choices.size > 24) 3 else if (choices.size > 10) 2 else 1
+    val searchable = choices.size > 15
+    val shown = if (query.isBlank()) choices else choices.filter { c ->
+        val q = query.trim().lowercase()
+        c.label.lowercase().contains(q) || c.description?.lowercase()?.contains(q) == true || c.keywords.lowercase().contains(q) || c.value.toString().lowercase() == q
+    }
+    val gridState = rememberLazyGridState()
     LaunchedEffect(Unit) {
         val i = choices.indexOfFirst { it.value == selected }
-        if (i > 3) listState.scrollToItem(i - 3)
+        if (i > columns * 3) gridState.scrollToItem(i - columns * 2)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(max = if (columns > 1) 820.dp else 600.dp),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         title = { Text(title) },
         text = {
-            LazyColumn(Modifier.heightIn(max = 480.dp), state = listState) {
-                itemsIndexed(choices) { _, c ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .selectable(selected = c.value == selected, role = Role.RadioButton) { onSelect(c.value) }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = c.value == selected, onClick = null, modifier = Modifier.padding(8.dp))
-                        RowTexts(c.label, c.description, Modifier.padding(start = 4.dp))
+            Column {
+                if (searchable) {
+                    val focus = remember { FocusRequester() }
+                    OutlinedTextField(
+                        value = query, onValueChange = { query = it }, singleLine = true,
+                        leadingIcon = { Icon(Icons.Filled.Search, null) },
+                        placeholder = { Text(tr("shared_string_search")) },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).focusRequester(focus),
+                    )
+                    LaunchedEffect(Unit) { focus.requestFocus() }
+                }
+                LazyVerticalGrid(GridCells.Fixed(columns), Modifier.heightIn(max = 560.dp), state = gridState) {
+                    items(shown) { c ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .selectable(selected = c.value == selected, role = Role.RadioButton) { onSelect(c.value) }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = c.value == selected, onClick = null, modifier = Modifier.padding(8.dp))
+                            RowTexts(c.label, c.description, Modifier.padding(start = 4.dp, end = 8.dp))
+                        }
                     }
                 }
             }

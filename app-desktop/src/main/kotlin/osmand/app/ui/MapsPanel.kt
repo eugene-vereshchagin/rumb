@@ -97,6 +97,7 @@ fun MapsPanel(manager: MapsManager) {
     }
 
     toDelete?.let { m ->
+        TrackPopup()
         AlertDialog(
             onDismissRequest = { toDelete = null },
             title = { Text(tr("app_delete_map_title")) },

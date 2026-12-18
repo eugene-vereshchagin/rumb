@@ -252,6 +252,7 @@ fun MainScreen(
     }
 
     if (about) {
+        TrackPopup()
         AlertDialog(
             onDismissRequest = { about = false },
             title = { Text("OsmAnd Desktop") },
