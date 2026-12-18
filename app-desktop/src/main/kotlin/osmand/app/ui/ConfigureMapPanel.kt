@@ -41,12 +41,14 @@ private val CATEGORIES = listOf("details", "hide", "routes", "transport", "other
 
 /** Переводы названий стилей и их описаний — ключи OsmAnd (RendererRegistry). */
 private val STYLE_NAME_KEYS = mapOf(
+    "road" to "app_style_road",
     "Touring-view_(more-contrast-and-details)" to "touring_view_renderer",
     "skimap" to "winter_and_ski_renderer",
     "nautical" to "nautical_renderer",
     "marine" to "marine_renderer",
 )
 private val STYLE_DESCR_KEYS = mapOf(
+    "road" to "app_style_road_descr",
     "default" to "default_render_descr",
     "Touring-view_(more-contrast-and-details)" to "touring_view_render_descr",
     "osm-carto" to "osm_carto_render_descr",

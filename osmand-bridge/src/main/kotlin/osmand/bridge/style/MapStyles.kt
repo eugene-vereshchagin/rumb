@@ -118,10 +118,14 @@ class MapStyles(val dir: File) {
 
     companion object {
         const val DEFAULT = "default"
+        /** Свой стиль «Трасса»: стандартный без мелочи, в режиме «авто». */
+        const val ROAD = "road"
 
         /** Порядок и внутренние имена стилей OsmAnd (RendererRegistry) — по ним ищутся переводы. */
         val KNOWN = listOf(
             "default" to "OsmAnd",
+            // свой: desktop/styles/road.render.xml (scripts/make-road-style.py)
+            "road" to "Road trip",
             "Touring-view_(more-contrast-and-details)" to "Touring view (contrast and details)",
             "topo" to "Topo",
             "offroad" to "Offroad",

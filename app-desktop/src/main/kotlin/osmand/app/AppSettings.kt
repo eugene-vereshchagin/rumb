@@ -219,8 +219,10 @@ data class AppSettings(
 /** Вид карты для ядра по настройкам; [night] — уже решённый ночной режим. */
 fun AppSettings.mapLook(styles: MapStyles?, night: Boolean): MapLook {
     val id = mapStyle.takeIf { id -> styles?.styles?.any { it.id == id } == true } ?: MapStyles.DEFAULT
-    val settings = styles?.let { styleSettingsFor(it.definition(id), styleValues, night) }
+    var settings = styles?.let { styleSettingsFor(it.definition(id), styleValues, night) }
         ?: if (night) mapOf("nightMode" to "true") else emptyMap()
+    // «Трасса» — отрисовка как в профиле «Автомобиль» OsmAnd (дороги ярче, мелочь прячется)
+    if (id == MapStyles.ROAD) settings = settings + mapOf("appMode" to "car", "baseAppMode" to "car")
     return MapLook(style = id, styleSettings = settings, labels = labels, magnifier = magnifier, textScale = textScale,
         density = effectiveScale)
 }

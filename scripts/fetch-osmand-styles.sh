@@ -19,6 +19,8 @@ cp "$SRC"/*.render.xml "$DST"/
 # шаблоны и служебные — не стили
 rm -f "$DST"/template.addon.render.xml "$DST"/standalone-template.render.xml "$DST"/regions.render.xml "$DST"/mapnik.render.xml
 (cd "$SRC/.." && git log -1 --format='%H %cd' 2>/dev/null) > "$DST/VERSION" || true
+# свои стили (desktop/styles) — рядом со стилями OsmAnd
+cp styles/*.render.xml "$DST"/
 ls "$DST" | wc -l | xargs echo "стилей:"
 ICONS=third_party/osmand-icons
 mkdir -p "$ICONS"
