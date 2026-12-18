@@ -53,13 +53,13 @@ data class DownloadState(val progress: Float, val error: String? = null, val que
  * Управление картами: список установленных, каталог OsmAnd, скачивание и удаление.
  * После изменений в папке просит [onMapsChanged] перечитать карты в ядре.
  */
-class MapsManager(mapsDir: File, private val onMapsChanged: () -> Unit) {
+class MapsManager(mapsDir: File, private val onMapsChanged: (Set<MapKind>) -> Unit) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val catalog = MapCatalog(File(AppPaths.cacheDir, "indexes.xml.gz"))
     private val downloader = MapDownloader()
     private val cancels = HashMap<String, AtomicBoolean>()
-    private val jobs = HashMap<String, Job>()
+    private val jobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
     private val _mapsDir = MutableStateFlow(mapsDir)
     val mapsDir: StateFlow<File> = _mapsDir
@@ -131,6 +131,20 @@ class MapsManager(mapsDir: File, private val onMapsChanged: () -> Unit) {
         selection.value = hit.filter { r -> r.descendants().none { it in set } }.sortedBy { it.name }
     }
 
+    /**
+     * Регионы со скачанной картой для заливки: зелёные — свежие, оранжевые — вышло обновление
+     * (цвета как в OsmAnd: map_region_downloaded_fill / map_region_outdated_fill).
+     */
+    fun downloadedRegionPolygons(): List<Pair<FloatArray, Int>> {
+        val reg = _regions.value ?: return emptyList()
+        val remote = (_catalog.value as? CatalogState.Loaded)?.maps?.associateBy { it.targetPath } ?: emptyMap()
+        return _installed.value.filter { it.kind == MapKind.MAP || it.kind == MapKind.ROADS }.flatMap { m ->
+            val r = reg.byDownloadName(MapCatalog.regionKey(m.file.name)) ?: return@flatMap emptyList()
+            val outdated = remote[m.path]?.let { it.timestamp - m.modified > 24 * 3600_000L } == true
+            r.polygons.map { it to if (outdated) 0x66FF8800 else 0x66339944 }
+        }
+    }
+
     /** Скачать всё из списка, чего ещё нет и что не качается. */
     fun downloadAll(list: List<CatalogMap>) {
         val have = _installed.value.map { it.path }.toSet()
@@ -193,14 +207,39 @@ class MapsManager(mapsDir: File, private val onMapsChanged: () -> Unit) {
                 }
                 _downloads.update { it - map.fileName }
                 refreshInstalled()
-                onMapsChanged()
+                changed(map.kind)
               }
             } catch (_: MapDownloader.Cancelled) {
                 _downloads.update { it - map.fileName }
             } catch (e: Exception) {
                 _downloads.update { it + (map.fileName to DownloadState(0f, e.message ?: e.toString())) }
+            } finally {
+                // последний из очереди (отменён или с ошибкой) — показать накопленное
+                if (jobs.values.count { it.isActive } <= 1) flushChanges()
             }
         }
+    }
+
+    // Перечитывать карты в ядре после каждого файла — карта мигает при «Скачать всё».
+    // Копим и перечитываем, когда очередь опустела, а при долгой очереди — не чаще раза в 2 минуты.
+    private val pendingKinds = HashSet<MapKind>()
+    private var lastFlush = System.currentTimeMillis()
+
+    @Synchronized
+    private fun changed(kind: MapKind) {
+        pendingKinds += kind
+        val busy = jobs.values.count { it.isActive } > 1 // сам этот файл ещё считается активным
+        if (busy && System.currentTimeMillis() - lastFlush < 120_000) return
+        flushChanges()
+    }
+
+    @Synchronized
+    private fun flushChanges() {
+        if (pendingKinds.isEmpty()) return
+        val k = pendingKinds.toSet()
+        pendingKinds.clear()
+        lastFlush = System.currentTimeMillis()
+        onMapsChanged(k)
     }
 
     fun cancel(fileName: String) {
@@ -213,6 +252,6 @@ class MapsManager(mapsDir: File, private val onMapsChanged: () -> Unit) {
     fun delete(map: InstalledMap) {
         map.file.delete()
         refreshInstalled()
-        onMapsChanged()
+        onMapsChanged(setOf(map.kind))
     }
 }

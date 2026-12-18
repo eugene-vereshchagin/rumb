@@ -151,6 +151,8 @@ data class AppSettings(
     val scaleBar: Boolean = true,
     /** Отметка центра карты (крестик). */
     val centerMark: Boolean = false,
+    /** Заливать скачанные регионы на мелких масштабах (OsmAnd: «Границы скачанных карт»). */
+    val downloadedRegions: Boolean = true,
     // Рельеф по файлам высот (свой у профиля: ключи map.terrain.*)
     val terrainRelief: Boolean = true,
     val terrainExaggeration: Float = 1f,
@@ -212,6 +214,7 @@ data class AppSettings(
         p["screen.zoomButtons"] = zoomButtons.toString()
         p["screen.scaleBar"] = scaleBar.toString()
         p["screen.centerMark"] = centerMark.toString()
+        p["map.downloadedRegions"] = downloadedRegions.toString()
         p["screen.hidden"] = hidden.joinToString(",") { it.name }
         p["map.terrain.relief"] = terrainRelief.toString()
         p["map.terrain.exaggeration"] = terrainExaggeration.toString()
@@ -383,6 +386,7 @@ data class AppSettings(
                 zoomButtons = b("screen.zoomButtons") ?: true,
                 scaleBar = b("screen.scaleBar") ?: true,
                 centerMark = b("screen.centerMark") ?: false,
+                downloadedRegions = b("map.downloadedRegions") ?: true,
                 hidden = (p.getProperty("screen.hidden") ?: "").split(',')
                     .mapNotNull { n -> ScreenElement.entries.firstOrNull { it.name == n.trim() } }.toSet(),
                 proxy = p.getProperty("proxy") ?: "",

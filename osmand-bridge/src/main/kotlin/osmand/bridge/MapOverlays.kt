@@ -13,6 +13,9 @@ import net.osmand.core.jni.SingleSkImage
 import net.osmand.core.jni.SkImages
 import net.osmand.core.jni.VectorLineBuilder
 import net.osmand.core.jni.VectorLinesCollection
+import net.osmand.core.jni.PolygonBuilder
+import net.osmand.core.jni.PolygonsCollection
+import net.osmand.core.jni.ZoomLevel
 
 /** Картинка значка: пиксели RGBA с premultiplied alpha; [key] — для кэша в ядре. */
 class MarkerIcon(val key: String, val width: Int, val height: Int, val rgbaPremul: ByteArray)
@@ -104,6 +107,36 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
             System.err.println("overlays: lines=${c.lines.size()} points=${list.sumOf { it.x31.size }} first=${list.firstOrNull()?.let { "${it.x31[0]},${it.y31[0]}" }}")
         lines?.let { renderer.removeSymbolsProvider(it); retired += it }
         lines = c
+        renderer.addSymbolsProvider(c)
+        redraw()
+    }
+
+    // Скачанные регионы: заливка на мелких масштабах, как слой DownloadedRegionsLayer в OsmAnd
+    private var regions: PolygonsCollection? = null
+
+    /** Многоугольники (широта, долгота парами) с цветом заливки; пусто — убрать. */
+    fun setRegions(list: List<Pair<FloatArray, Int>>) {
+        regions?.let { renderer.removeSymbolsProvider(it); retired += it }
+        regions = null
+        if (list.isEmpty()) return redraw()
+        // как в OsmAnd: видно с 4-го по 7-й масштаб, ближе — уже сама карта
+        val c = PolygonsCollection(ZoomLevel.ZoomLevel3, ZoomLevel.ZoomLevel7)
+        var order = REGIONS_ORDER
+        var id = 0
+        // ядро заливает многоугольник «веером» из первой точки — вогнутые границы выходят криво;
+        // поэтому режем контур на треугольники сами (отрезание ушей) и отдаём их по одному
+        for ((poly, argb) in list) {
+            val color = argb(argb)
+            for (t in triangulate(poly)) {
+                val pts = QVectorPointI()
+                for (k in t)
+                    pts.add(PointI(MercatorMath.x31(poly[2 * k + 1].toDouble()), MercatorMath.y31(poly[2 * k].toDouble())))
+                PolygonBuilder().setBaseOrder(order).setIsHidden(false).setPolygonId(++id).setPoints(pts)
+                    .setFillColor(color).buildAndAddToCollection(c)
+            }
+            order--
+        }
+        regions = c
         renderer.addSymbolsProvider(c)
         redraw()
     }
@@ -222,6 +255,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         lines?.let { renderer.addSymbolsProvider(it) }
         highlight?.let { renderer.addSymbolsProvider(it) }
         location?.let { renderer.addSymbolsProvider(it) }
+        regions?.let { renderer.addSymbolsProvider(it) }
         measureLine?.let { renderer.addSymbolsProvider(it) }
         measureDots?.let { renderer.addSymbolsProvider(it) }
     }
@@ -237,11 +271,44 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
     companion object {
         const val LINE_SCALE = 5.5
 
+        /**
+         * Треугольники простого многоугольника (широта, долгота парами; замкнутый — последняя точка
+         * повторяет первую): индексы вершин, каждый треугольник — против часовой в долготе-широте.
+         */
+        fun triangulate(poly: FloatArray): List<IntArray> {
+            var n = poly.size / 2
+            if (n > 1 && poly[0] == poly[2 * n - 2] && poly[1] == poly[2 * n - 1]) n--
+            if (n < 3) return emptyList()
+            fun x(i: Int) = poly[2 * i + 1].toDouble()
+            fun y(i: Int) = poly[2 * i].toDouble()
+            var area = 0.0
+            for (i in 0 until n) { val j = (i + 1) % n; area += x(i) * y(j) - x(j) * y(i) }
+            val idx = ArrayList<Int>(n)
+            if (area >= 0) for (i in 0 until n) idx += i else for (i in n - 1 downTo 0) idx += i
+            fun cross(a: Int, b: Int, c: Int) = (x(b) - x(a)) * (y(c) - y(a)) - (y(b) - y(a)) * (x(c) - x(a))
+            fun inside(p: Int, a: Int, b: Int, c: Int) = cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0
+            val out = ArrayList<IntArray>(n)
+            var guard = 0
+            var i = 0
+            while (idx.size > 3 && guard < idx.size * 2) {
+                val m = idx.size
+                val a = idx[(i + m - 1) % m]; val b = idx[i % m]; val c = idx[(i + 1) % m]
+                val ear = cross(a, b, c) > 0 && idx.none { it != a && it != b && it != c && inside(it, a, b, c) }
+                if (ear) { out += intArrayOf(a, b, c); idx.removeAt(i % m); guard = 0; if (i >= idx.size) i = 0 }
+                else { i = (i + 1) % m; guard++ }
+            }
+            // остаток (вырожденные точки) — веером, чтобы не потерять площадь
+            for (k in 1 until idx.size - 1) out += intArrayOf(idx[0], idx[k], idx[k + 1])
+            return out
+        }
+
         // Как в OsmAnd: слой избранного — z 4, слой GPX — z 0.9 (порядок = z · −100000)
         const val FAVORITES_ORDER = -400000
         const val TRACKS_ORDER = -90000
         // линейка — над треками и точками (в OsmAnd слой измерения тоже выше)
         const val MEASURE_LINE_ORDER = -300000
+        // скачанные регионы — под треками
+        const val REGIONS_ORDER = 1_100_000 // как в OsmAnd: z −11 · −100000
         const val MEASURE_DOTS_ORDER = -600000
         // слой местоположения в OsmAnd — выше всех
         const val LOCATION_ORDER = -1_000_000

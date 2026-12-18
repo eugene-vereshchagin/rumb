@@ -121,7 +121,7 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     /** Рельеф (объёмный и цветной слой) по файлам высот папки карт. */
     fun setTerrain(t: osmand.bridge.Terrain) = thread.post { setTerrain(t, File(AppPaths.cacheDir, "geotiff-render")) }
     /** Перечитать папку карт (после скачивания или удаления). */
-    fun rescanMaps() = thread.post { setMapsDir(mapsDir, force = true) }
+    fun rescanMaps(obf: Boolean = true, heights: Boolean = true) = thread.post { setMapsDir(mapsDir, force = true, obf = obf, heights = heights) }
     fun goTo(camera: Camera) = thread.post { setCamera(camera) }
 
     /** Слева карту закрывает панель (пикселей): точки и треки показываются правее неё. */
@@ -153,6 +153,8 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     fun setLines(list: List<osmand.bridge.MapTrackLine>) = thread.post { setLines(list) }
     fun setHighlight(lat: Double?, lon: Double?, ring: osmand.bridge.MarkerIcon?) = thread.post { setHighlight(lat, lon, ring) }
     fun setLocation(m: osmand.bridge.LocationMarker?) = thread.post { setLocation(m) }
+    /** Заливка скачанных регионов: многоугольники (широта, долгота парами) и цвет. */
+    fun setRegions(list: List<Pair<FloatArray, Int>>) = thread.post { setRegions(list) }
     /** Линейка: линия через точки и их значки. */
     fun setMeasure(points: List<Pair<Double, Double>>, argb: Int, widthPx: Float, dot: osmand.bridge.MarkerIcon?) {
         val lats = DoubleArray(points.size) { points[it].first }

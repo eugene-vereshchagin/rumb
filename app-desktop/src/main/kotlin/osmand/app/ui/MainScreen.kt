@@ -1,5 +1,10 @@
 package osmand.app.ui
 
+import kotlinx.coroutines.Dispatchers
+
+import kotlinx.coroutines.withContext
+import osmand.app.i18n.LocalStrings
+
 import androidx.compose.material.icons.filled.Close
 
 import androidx.compose.material.icons.filled.CropFree
@@ -317,6 +322,17 @@ fun MainScreen(
                     screen.panel = Panel.MY_PLACES
                 })
             }
+
+            // скачанные регионы (заливка на мелких масштабах)
+            val regionsTree by maps.regions.collectAsState()
+            val catalogNow by maps.catalogState.collectAsState()
+            LaunchedEffect(s.downloadedRegions, installed, regionsTree, catalogNow) {
+                map.setRegions(if (s.downloadedRegions) withContext(Dispatchers.Default) { maps.downloadedRegionPolygons() } else emptyList())
+            }
+            // каталог и регионы нужны и без панели «Карты»
+            val uiLang = LocalStrings.current.locale.language
+            LaunchedEffect(uiLang) { maps.loadRegions(uiLang) }
+            LaunchedEffect(Unit) { maps.loadCatalog() }
 
             // линейка на карте
             val measurePts = screen.measure.points

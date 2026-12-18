@@ -118,6 +118,9 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
             selected = TEXT_SCALE.minBy { kotlin.math.abs(it - settings.textScale) },
         ) { v -> onChange { it.copy(textScale = v) } }
         def?.property("roadStyle")?.let { p -> StringProperty(t, p, settings.styleValues, ::setValue) }
+        SwitchRow(t("show_borders_of_downloaded_maps"), t("app_downloaded_regions_descr"), checked = settings.downloadedRegions) { v ->
+            onChange { it.copy(downloadedRegions = v) }
+        }
 
         SectionDivider()
         TerrainSection(settings, def, ::setValue, onChange)

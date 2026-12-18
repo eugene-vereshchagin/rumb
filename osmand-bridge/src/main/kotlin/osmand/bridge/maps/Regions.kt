@@ -15,6 +15,8 @@ class Region(
     val name: String,
     /** Все имена (русское, английское, местное…) строчными — для поиска. */
     val searchText: String,
+    /** Границы: многоугольники, широта и долгота парами. */
+    val polygons: List<FloatArray> = emptyList(),
 ) {
     var parent: Region? = null
         internal set
@@ -70,7 +72,8 @@ class Regions private constructor(private val osm: OsmandRegions, val world: Reg
             val byDownload = HashMap<String, Region>()
             fun conv(w: WorldRegion, parent: Region?): Region {
                 val dn = w.regionDownloadNameLC
-                val r = Region(dn ?: w.regionId.lowercase(), dn, w.localeName, (w.regionSearchText ?: "") + " " + w.localeName.lowercase())
+                val r = Region(dn ?: w.regionId.lowercase(), dn, w.localeName, (w.regionSearchText ?: "") + " " + w.localeName.lowercase(),
+                    if (w.hasBoundaries()) w.polygons else emptyList())
                 r.parent = parent
                 if (dn != null) byDownload[dn] = r
                 w.subregions.forEach { r.children += conv(it, r) }

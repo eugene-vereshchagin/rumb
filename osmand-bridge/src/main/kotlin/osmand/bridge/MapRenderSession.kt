@@ -292,6 +292,7 @@ class MapRenderSession(
     fun setLines(list: List<MapTrackLine>) { overlays().setLines(list); settleSymbols() }
     fun setHighlight(lat: Double?, lon: Double?, ring: MarkerIcon?) { overlays().setHighlight(lat, lon, ring); settleSymbols() }
     fun setLocation(m: LocationMarker?) { overlays().setLocation(m); settleSymbols() }
+    fun setRegions(list: List<Pair<FloatArray, Int>>) { overlays().setRegions(list); settleSymbols() }
     fun setMeasure(lats: DoubleArray, lons: DoubleArray, argb: Int, widthPx: Float, dot: MarkerIcon?) {
         overlays().setMeasure(lats, lons, argb, widthPx, dot); settleSymbols()
     }
@@ -357,17 +358,25 @@ class MapRenderSession(
     }
 
     /** Сменить папку карт или перечитать её (после скачивания или удаления карты). */
-    fun setMapsDir(dir: File, force: Boolean = false) {
-        if (dir == mapsDir && !force) return
+    /**
+     * Папка карт. Та же папка с [force] — перечитать после скачивания: [obf] — карты,
+     * [heights] — файлы высот (рельеф пересоздаётся, только если они менялись).
+     */
+    fun setMapsDir(dir: File, force: Boolean = false, obf: Boolean = true, heights: Boolean = true) {
+        val same = dir == mapsDir
+        if (same && !force) return
         mapsDir = dir
-        retired += obfs
-        obfs = ObfsCollection()
-        obfs.addDirectory(dir.absolutePath, false)
-        replaceProviders()
-        // файлы высот: новая папка или в ней что-то скачали
-        geoTiffs?.let { retired += it }
-        geoTiffs = null
-        applyTerrain()
+        if (!same || obf) {
+            retired += obfs
+            obfs = ObfsCollection()
+            obfs.addDirectory(dir.absolutePath, false)
+            replaceProviders()
+        }
+        if (!same || heights) {
+            geoTiffs?.let { retired += it }
+            geoTiffs = null
+            applyTerrain()
+        }
     }
 
     fun resize(w: Int, h: Int) {

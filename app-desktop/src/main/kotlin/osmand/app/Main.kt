@@ -77,9 +77,12 @@ fun main() {
     val map = MapController(settings.value, settings.value.mapLook(styles, isNight(settings.value, settings.value.camera)), stylesDir)
     val startError = map.awaitReady()?.let { it.message ?: it.toString() }
     lateinit var elevation: ElevationService
-    val maps = MapsManager(settings.value.mapsDir, onMapsChanged = {
-        map.rescanMaps()
-        kotlinx.coroutines.runBlocking { elevation.setDir(File(settings.value.mapsDir, osmand.bridge.maps.CatalogMap.GEOTIFF_DIR)) }
+    val maps = MapsManager(settings.value.mapsDir, onMapsChanged = { kinds ->
+        // Википедия на отрисовку не влияет; рельеф — только если менялись файлы высот
+        val heights = osmand.bridge.maps.MapKind.HEIGHTMAP in kinds
+        val obf = kinds.any { it != osmand.bridge.maps.MapKind.HEIGHTMAP && it != osmand.bridge.maps.MapKind.WIKI }
+        if (obf || heights) map.rescanMaps(obf, heights)
+        if (heights) kotlinx.coroutines.runBlocking { elevation.setDir(File(settings.value.mapsDir, osmand.bridge.maps.CatalogMap.GEOTIFF_DIR)) }
     })
     elevation = ElevationService(maps.heightmapDir)
     val places = PlacesController(settings.value.storeDir)
