@@ -44,6 +44,22 @@ object GpxWriter {
         }
     }
 
+    /** Линия карты (река, тропа): каждый кусок — свой trkseg; rte — концы кусков, чтобы открывалась как план. */
+    fun writeLines(name: String, profile: String, segs: List<Pair<DoubleArray, DoubleArray>>, out: File) {
+        out.bufferedWriter().use { w ->
+            w.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+            w.write("<gpx version=\"1.1\" creator=\"Rumb\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+            w.write("  <metadata><name>${esc(name)}</name></metadata>\n")
+            w.write("  <trk>\n    <name>${esc(name)}</name>\n    <type>${esc(profile)}</type>\n")
+            for ((la, lo) in segs) {
+                w.write("    <trkseg>\n")
+                for (i in la.indices) w.write("      <trkpt lat=\"${f(la[i])}\" lon=\"${f(lo[i])}\"/>\n")
+                w.write("    </trkseg>\n")
+            }
+            w.write("  </trk>\n</gpx>\n")
+        }
+    }
+
     /** Точки маршрута и профиль из GPX (rte); нет rte — null. */
     fun readPlanPoints(input: InputStream): Pair<String?, List<Pair<Double, Double>>>? {
         val r = XMLInputFactory.newInstance().apply {
