@@ -22,3 +22,12 @@ tasks.test {
         outputs.upToDateWhen { false }
     }
 }
+
+// «Был тут» по настоящему хранилищу — только по запросу: -PvisitsStore=<папка>
+tasks.test {
+    (findProperty("visitsStore") as String?)?.let {
+        systemProperty("osmand.visitsStore", it)
+        outputs.upToDateWhen { false }
+        testLogging { showStandardStreams = true }
+    }
+}
