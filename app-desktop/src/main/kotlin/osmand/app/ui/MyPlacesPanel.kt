@@ -1,5 +1,7 @@
 package osmand.app.ui
 
+import androidx.compose.material.icons.filled.FileUpload
+
 import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -104,6 +106,9 @@ enum class TrackFilter { RECORDED, PLAN, PLAN_DONE, NEEDS_SCOUTING }
 
 /** Что выбрано в «Моих местах» (и щелчком по карте). Фильтры общие для обеих вкладок, кроме статуса. */
 class PlacesSelection {
+    /** Точки, которые сейчас в списке (с фильтрами) — для выгрузки. */
+    var found: List<Point> = emptyList()
+    var exportOpen by mutableStateOf(false)
     var tab by mutableStateOf(0)
     var query by mutableStateOf("")
     var status by mutableStateOf<PointStatus?>(null)
@@ -229,6 +234,10 @@ fun MyPlacesPanel(
                 Hint(tr("app_import_osmand")) {
                     IconButton(onClick = onImport) { Icon(Icons.Filled.FileDownload, tr("app_import_osmand")) }
                 }
+                Hint(tr("app_export_points")) {
+                    IconButton(onClick = { sel.exportOpen = true }, enabled = data.points.isNotEmpty()) { Icon(Icons.Filled.FileUpload, tr("app_export_points")) }
+                }
+                if (sel.exportOpen) ExportDialog(sel.found.ifEmpty { data.points }, data, onClose = { sel.exportOpen = false })
             }
             val area = rememberVisibleArea(map, sel.inArea)
             if (data.points.isNotEmpty() || data.tracks.isNotEmpty()) FiltersRow(data, sel)
@@ -353,6 +362,7 @@ private fun PointsList(
                 p.address?.let { Translit.matches(it, q, qk) } == true || p.tags.any { Translit.matches(it, q, qk) })
     }
     FoundLine(sel, filtered.size)
+    sel.found = filtered
     val iconPx = with(LocalDensity.current) { 22.dp.roundToPx() }
     val narrowed = sel.filtering()
     val open = { p: Point -> sel.pointId = p.id; map.showPoint(p.lat, p.lon) }
@@ -584,6 +594,7 @@ private fun PointCard(
 
     Column(Modifier.fillMaxSize()) {
         CardHeader(if (isNew) t("favourites_context_menu_add") else p.name, onBack) {
+            if (!isNew) ShareButton(p.lat, p.lon, p.name, coords.format(p.lat, p.lon), p, data)
             Hint(tr("shared_string_show_on_map")) { IconButton(onClick = { map.showPoint(p.lat, p.lon) }) { Icon(Icons.Filled.MyLocation, null) } }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {

@@ -110,6 +110,21 @@ class PlacesController(storeDir: File) {
         }
     }
 
+    /** Данные друга из GPX — в отдельные группы (см. [osmand.model.share.FriendImport]). */
+    fun importFriend(file: File, friend: String) {
+        if (_import.value?.let { it.report == null && it.error == null } == true) return
+        _import.value = ImportState(0, 1, file.name)
+        scope.launch {
+            val s = store ?: run { _import.value = ImportState(0, 0, "", error = _error.value ?: "Хранилище не открыто"); return@launch }
+            runCatching { osmand.model.share.FriendImport(s).import(file, friend) }
+                .onSuccess { r ->
+                    _import.value = ImportState(1, 1, "", report = ImportReport(pointsAdded = r.points, pointsSkipped = r.skipped,
+                        groupsAdded = r.groups, tracksAdded = r.tracks))
+                    publish()
+                }.onFailure { _import.value = ImportState(0, 0, "", error = it.message ?: it.toString()) }
+        }
+    }
+
     fun dismissImport() { _import.value = null }
 
     /** Файл содержимого трека (для симуляции поездки). */
@@ -153,8 +168,9 @@ class PlacesController(storeDir: File) {
         if (_visits.value.running) return
         scope.launch {
             val s = store ?: return@launch
-            val points = s.allPoints.filter { !it.deleted }
             val groups = s.allGroups.associateBy { it.id }
+            // точки друзей — не мои планы: «Был тут?» их не трогает
+            val points = s.allPoints.filter { !it.deleted && it.groupId?.let { g -> groups[g]?.from } == null }
             val tracks = s.allTracks.filter { !it.deleted && it.kind == osmand.model.TrackKind.RECORDED }
             val files = tracks.associate { it.id to s.trackFile(it.id) }
             _visits.value = _visits.value.copy(running = true, done = 0, total = tracks.size)
@@ -183,7 +199,7 @@ class PlacesController(storeDir: File) {
         return visitStats.flatMap { (trackId, byPoint) ->
             if (s.track(trackId)?.deleted != false) return@flatMap emptyList()
             byPoint.mapNotNull { (pid, v) ->
-                val p = s.point(pid)?.takeIf { !it.deleted } ?: return@mapNotNull null
+                val p = s.point(pid)?.takeIf { !it.deleted && it.groupId?.let { g -> s.group(g)?.from } == null } ?: return@mapNotNull null
                 if (osmand.model.visits.Suggestion.key(pid, trackId) in rejected) return@mapNotNull null
                 if (p.log.any { it.trackId == trackId }) return@mapNotNull null
                 osmand.model.visits.VisitRules.suggest(p, trackId, v, visitConfig)

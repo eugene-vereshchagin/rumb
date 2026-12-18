@@ -58,6 +58,8 @@ data class Group(
     val pinned: Boolean = false,
     val hidden: Boolean = false,
     val deleted: Boolean = false,
+    /** Данные друга: от кого (такие точки «Был тут?» не трогает). */
+    val from: String? = null,
 )
 
 /** Вид трека: пройденный (запись) или план. */

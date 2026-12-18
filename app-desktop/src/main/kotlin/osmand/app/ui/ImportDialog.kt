@@ -42,6 +42,9 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
     val t = LocalStrings.current
     val state by places.import.collectAsState()
     var path by remember { mutableStateOf("") }
+    var friendMode by remember { mutableStateOf(false) }
+    var friendFile by remember { mutableStateOf("") }
+    var friend by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val running = state != null && state?.report == null && state?.error == null
     val dir = File(path.trim())
@@ -50,7 +53,7 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = { if (!running) { places.dismissImport(); onClose() } },
         modifier = Modifier.width(620.dp),
-        title = { Text(t("app_import_osmand")) },
+        title = { Text(t(if (friendMode) "app_import_friend" else "app_import_osmand")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val s = state
@@ -74,6 +77,23 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
                         Text(s!!.current, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     else -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            androidx.compose.material3.FilterChip(!friendMode, { friendMode = false }, label = { Text(t("app_import_mode_osmand")) })
+                            androidx.compose.material3.FilterChip(friendMode, { friendMode = true }, label = { Text(t("app_import_friend")) })
+                        }
+                    }
+                }
+                if (s == null && friendMode) {
+                    Text(t("app_import_friend_hint"), style = MaterialTheme.typography.bodyMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(friendFile, { friendFile = it }, singleLine = true, label = { Text(t("app_path")) }, modifier = Modifier.weight(1f))
+                        OutlinedButton(onClick = {
+                            scope.launch { SystemDialogs.openFile(t("app_import_friend"), "*.gpx")?.let { friendFile = it; if (friend.isBlank()) friend = File(it).nameWithoutExtension } }
+                        }, modifier = Modifier.padding(top = 8.dp)) { Text(t("app_browse")) }
+                    }
+                    OutlinedTextField(friend, { friend = it }, singleLine = true, label = { Text(t("app_import_friend_name")) }, modifier = Modifier.fillMaxWidth())
+                } else if (s == null) {
+                    run {
                         Text(t("app_import_hint"), style = MaterialTheme.typography.bodyMedium)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(path, { path = it }, singleLine = true, label = { Text(t("app_path")) },
@@ -83,7 +103,7 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
                                         color = if (looksOk) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                                 })
                             OutlinedButton(onClick = {
-                                scope.launch { pickFolder(t("app_import_osmand"))?.let { path = it } }
+                                scope.launch { SystemDialogs.folder(t("app_import_osmand"))?.let { path = it } }
                             }, modifier = Modifier.padding(top = 8.dp)) { Text(t("app_browse")) }
                         }
                         Text(t("app_import_note"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -95,6 +115,8 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
             val s = state
             if (s?.report != null || s?.error != null) {
                 Button(onClick = { places.dismissImport(); onClose() }) { Text(t("shared_string_close")) }
+            } else if (!running && friendMode) {
+                Button(onClick = { places.importFriend(File(friendFile.trim()), friend) }, enabled = File(friendFile.trim()).isFile) { Text(t("shared_string_import")) }
             } else if (!running) {
                 Button(onClick = { places.importFrom(dir) }, enabled = dir.isDirectory) { Text(t("shared_string_import")) }
             }
@@ -103,20 +125,4 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
             if (state == null) TextButton(onClick = onClose) { Text(t("shared_string_cancel")) }
         },
     )
-}
-
-/** Системный выбор папки (kdialog, иначе zenity); null — отменено или нечем. */
-private suspend fun pickFolder(title: String): String? = withContext(Dispatchers.IO) {
-    val home = System.getProperty("user.home")
-    val cmds = listOf(
-        listOf("kdialog", "--title", title, "--getexistingdirectory", home),
-        listOf("zenity", "--file-selection", "--directory", "--title=$title"),
-    )
-    for (c in cmds) {
-        val p = runCatching { ProcessBuilder(c).redirectErrorStream(false).start() }.getOrNull() ?: continue
-        val out = p.inputStream.bufferedReader().readText().trim()
-        p.waitFor(10, TimeUnit.MINUTES)
-        return@withContext out.takeIf { p.exitValue() == 0 && it.isNotEmpty() }
-    }
-    null
 }
