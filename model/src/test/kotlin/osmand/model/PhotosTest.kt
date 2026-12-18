@@ -65,3 +65,48 @@ class RemoteCheckTest {
         } finally { dir.deleteRecursively() }
     }
 }
+
+class ExifGpsTest {
+    /** JPEG с EXIF: Make/Model, DateTimeOriginal, GPS 41°39'37" N, 44°40'46.5" E, 1375 м (big-endian TIFF). */
+    private fun jpeg(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val d = java.io.DataOutputStream(out)
+        // TIFF: заголовок; IFD0 c 4 записями @8; данные дальше
+        val ifd0 = 8; val n0 = 4; val ifd0End = ifd0 + 2 + n0 * 12 + 4
+        val makeOff = ifd0End; val make = "Google\u0000".toByteArray()
+        val modelOff = makeOff + make.size; val model = "Pixel 7\u0000".toByteArray()
+        val exifOff = modelOff + model.size; val exifEnd = exifOff + 2 + 12 + 4
+        val dtOff = exifEnd; val dt = "2023:07:13 14:02:11\u0000".toByteArray()
+        val gpsOff = dtOff + dt.size; val nG = 6; val gpsEnd = gpsOff + 2 + nG * 12 + 4
+        val latOff = gpsEnd; val lonOff = latOff + 24; val altOff = lonOff + 24
+        d.write("MM".toByteArray()); d.writeShort(42); d.writeInt(ifd0)
+        fun entry(tag: Int, type: Int, count: Int, value: Int) { d.writeShort(tag); d.writeShort(type); d.writeInt(count); d.writeInt(value) }
+        d.writeShort(n0)
+        entry(0x010F, 2, make.size, makeOff); entry(0x0110, 2, model.size, modelOff)
+        entry(0x8769, 4, 1, exifOff); entry(0x8825, 4, 1, gpsOff); d.writeInt(0)
+        d.write(make); d.write(model)
+        d.writeShort(1); entry(0x9003, 2, dt.size, dtOff); d.writeInt(0)
+        d.write(dt)
+        d.writeShort(nG)
+        entry(1, 2, 2, 'N'.code shl 24); entry(2, 5, 3, latOff); entry(3, 2, 2, 'E'.code shl 24); entry(4, 5, 3, lonOff)
+        entry(5, 1, 1, 0); entry(6, 5, 1, altOff); d.writeInt(0)
+        fun r(a: Int, b: Int) { d.writeInt(a); d.writeInt(b) }
+        r(41, 1); r(39, 1); r(37, 1); r(44, 1); r(40, 1); r(465, 10); r(1375, 1)
+        val tiff = out.toByteArray()
+        val app1 = "Exif".toByteArray() + byteArrayOf(0, 0) + tiff
+        val len = app1.size + 2
+        return byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE1.toByte(), (len shr 8).toByte(), len.toByte()) + app1 + byteArrayOf(0xFF.toByte(), 0xD9.toByte())
+    }
+
+    @Test
+    fun gps() {
+        val e = Photos.exif(jpeg())
+        assertEquals(41 + 39 / 60.0 + 37 / 3600.0, e.lat!!, 1e-9)
+        assertEquals(44 + 40 / 60.0 + 46.5 / 3600.0, e.lon!!, 1e-9)
+        assertEquals(1375.0, e.ele!!, 1e-9)
+        assertEquals("2023-07-13T14:02:11", e.time)
+        assertEquals("Google Pixel 7", e.camera)
+        assertEquals(1, e.orientation)
+        assertEquals(Photos.Exif(), Photos.exif(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE1.toByte(), 0, 3, 1)))
+    }
+}

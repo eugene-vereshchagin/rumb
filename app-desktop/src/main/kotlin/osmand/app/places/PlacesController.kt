@@ -408,8 +408,13 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         val pt = ds.point(id) ?: return@withContext "no point"
         if (pt.photos.size >= osmand.model.store.Photos.MAX_PER_POINT) return@withContext "limit"
         val jpeg = osmand.model.store.Photos.prepare(file) ?: return@withContext "not an image"
+        val ex = runCatching { osmand.model.store.Photos.exif(file.readBytes()) }.getOrDefault(osmand.model.store.Photos.Exif())
+        val info = osmand.model.PhotoInfo(ex.lat, ex.lon, ex.ele, ex.time, ex.camera).takeIf { it != osmand.model.PhotoInfo() }
         val name = osmand.model.newId() + ".jpg"
-        ds.change("Точка «${pt.name}»: фото добавлено") { putPhoto(id, name, jpeg); put(pt.copy(photos = pt.photos + name)) }
+        ds.change("Точка «${pt.name}»: фото добавлено") {
+            putPhoto(id, name, jpeg)
+            put(pt.copy(photos = pt.photos + name, photoInfo = if (info == null) pt.photoInfo else pt.photoInfo + (name to info)))
+        }
         publish()
         null
     }
@@ -417,7 +422,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
     fun removePhoto(pointId: String, name: String) = scope.launch {
         val (ds, id) = storeOf(pointId) ?: return@launch
         val pt = ds.point(id) ?: return@launch
-        ds.change("Точка «${pt.name}»: фото убрано") { removePhoto(id, name); put(pt.copy(photos = pt.photos - name)) }
+        ds.change("Точка «${pt.name}»: фото убрано") { removePhoto(id, name); put(pt.copy(photos = pt.photos - name, photoInfo = pt.photoInfo - name)) }
         publish()
     }
 

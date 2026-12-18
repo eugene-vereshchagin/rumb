@@ -44,7 +44,10 @@ import osmand.model.store.Photos
 
 /** Фото точки (до двух): миниатюры, щелчок — крупно, ✕ — убрать; «Добавить фото» — из файла. */
 @Composable
-fun PointPhotos(p: Point, places: PlacesController, isNew: Boolean) {
+fun PointPhotos(
+    p: Point, places: PlacesController, isNew: Boolean, coords: osmand.app.CoordFormat,
+    onShow: (Double, Double) -> Unit, onMoveHere: (Double, Double) -> Unit,
+) {
     val t = LocalStrings.current
     val scope = rememberCoroutineScope()
     var error by remember(p.id) { mutableStateOf<String?>(null) }
@@ -77,10 +80,31 @@ fun PointPhotos(p: Point, places: PlacesController, isNew: Boolean) {
         }
     }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp)) }
+    // где снято (из EXIF): строка под миниатюрами
+    p.photos.mapNotNull { p.photoInfo[it] }.firstOrNull { it.lat != null }?.let { info ->
+        Text(photoWhere(t, info, p, coords), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp))
+    }
     big?.let { name ->
+        val info = p.photoInfo[name]
         TrackPopup()
-        AlertDialog(onDismissRequest = { big = null }, confirmButton = { TextButton(onClick = { big = null }) { Text(t("shared_string_close")) } },
-            text = { photoBitmap(places, p.id, name)?.let { Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.widthIn(max = 900.dp).heightIn(max = 700.dp)) } })
+        AlertDialog(onDismissRequest = { big = null },
+            confirmButton = { TextButton(onClick = { big = null }) { Text(t("shared_string_close")) } },
+            dismissButton = if (info?.lat != null && info.lon != null) { {
+                Row {
+                    TextButton(onClick = { onShow(info.lat!!, info.lon!!); big = null }) { Text(t("app_photo_show_place")) }
+                    TextButton(onClick = { onMoveHere(info.lat!!, info.lon!!); big = null }) { Text(t("app_photo_move_point")) }
+                }
+            } } else null,
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    photoBitmap(places, p.id, name)?.let { Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.widthIn(max = 900.dp).heightIn(max = 640.dp)) }
+                    info?.let { i ->
+                        val line = listOfNotNull(i.time?.replace('T', ' '), i.camera, i.lat?.let { photoWhere(t, i, p, coords) }).joinToString(" · ")
+                        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            })
     }
     confirmRemove?.let { name ->
         TrackPopup()
@@ -97,3 +121,9 @@ private fun photoBitmap(places: PlacesController, pointId: String, name: String)
             places.photoFile(pointId, name)?.let { f -> runCatching { org.jetbrains.skia.Image.makeFromEncoded(f.readBytes()).toComposeImageBitmap() }.getOrNull() }
         }
     }.value
+
+/** «Снято: координаты, N м от точки». */
+private fun photoWhere(t: osmand.app.i18n.Strings, i: osmand.model.PhotoInfo, p: Point, coords: osmand.app.CoordFormat): String {
+    val d = osmand.model.gpx.GpxReader.distanceMeters(p.lat, p.lon, i.lat!!, i.lon!!)
+    return t("app_photo_taken_at", coords.format(i.lat!!, i.lon!!), formatLength(t, d, osmand.app.LengthUnits.KM_M))
+}

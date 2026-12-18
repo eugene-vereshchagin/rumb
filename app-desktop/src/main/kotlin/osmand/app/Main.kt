@@ -64,7 +64,21 @@ fun isNight(s: AppSettings, camera: Camera): Boolean = when (s.dayNight) {
     DayNight.AUTO -> SunPosition.isNight(camera.lat, camera.lon)
 }
 
+/** Записать необработанную ошибку в ~/.local/state/rumb/crash.log (новые — в конец, файл до ~1 МБ). */
+fun logCrash(where: String, e: Throwable) {
+    runCatching {
+        val f = java.io.File(AppPaths.stateDir, "crash.log")
+        f.parentFile.mkdirs()
+        if (f.length() > 1_000_000) f.writeText("")
+        val sw = java.io.StringWriter(); e.printStackTrace(java.io.PrintWriter(sw))
+        f.appendText("=== ${java.time.LocalDateTime.now().withNano(0)} · $where\n$sw\n")
+    }
+    System.err.println("[rumb] ошибка ($where): $e")
+}
+
 fun main() {
+    Thread.setDefaultUncaughtExceptionHandler { t, e -> logCrash("поток ${t.name}", e) }
+    runCatching { AppPaths.stateDir.mkdirs() } // туда же JVM пишет отчёт о падении ядра (-XX:ErrorFile)
     // Интерфейс рисуем программно: попытка Skiko создать свой OpenGL-контекст (даже неудачная)
     // ломает отрисовку ядра — карта выходит пустой. Карта и так приходит готовой картинкой.
     // Поэкспериментировать: -Dskiko.renderApi=OPENGL (или ./gradlew :app-desktop:run -PskikoApi=OPENGL).

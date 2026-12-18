@@ -33,6 +33,9 @@ val iconsDir = "${rootDir}/third_party/osmand-icons"
 compose.desktop {
     application {
         mainClass = "osmand.app.MainKt"
+        // падение ядра (native): отчёт JVM — в ~/.local/state/rumb, рядом с crash.log
+        val stateDir = (System.getenv("XDG_STATE_HOME") ?: (System.getProperty("user.home") + "/.local/state")) + "/rumb"
+        jvmArgs += listOf("-XX:ErrorFile=$stateDir/hs_err_pid%p.log")
         jvmArgs += listOf("-Xmx2g", "-Dosmand.coreDir=$coreDir", "-Dosmand.stylesDir=$stylesDir",
             "-Dosmand.iconsDir=$iconsDir")
         if (mapsDir != null) jvmArgs += "-Dosmand.initialMapsDir=$mapsDir"

@@ -22,6 +22,8 @@ object AppPaths {
     val configDir: File get() = xdg("XDG_CONFIG_HOME", ".config")
     val dataDir: File get() = xdg("XDG_DATA_HOME", ".local/share")
     val cacheDir: File get() = xdg("XDG_CACHE_HOME", ".cache")
+    /** Журналы (падения): ~/.local/state/rumb. */
+    val stateDir: File get() = xdg("XDG_STATE_HOME", ".local/state")
     val defaultMapsDir: File get() = File(dataDir, "maps")
     /** Хранилище точек и треков (git-репозиторий). */
     val defaultStoreDir: File get() = File(dataDir, "store")
