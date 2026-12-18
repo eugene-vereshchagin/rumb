@@ -259,7 +259,7 @@ private fun runApp(
             AppTheme(dark) {
                 MainScreen(map, maps, settings, screen, startError, styles, night, places, search, location, elevation, routes, record)
                 PlacesOnMap(places, map, s, screen)
-                PoiLayerOnMap(search.poi, maps, map, s)
+                PoiLayerOnMap(search.poi, places, maps, map, s)
                 RecordingOnMap(record, map, s)
                 LocationOnMap(location, map, s, screen)
             }
@@ -349,7 +349,7 @@ private fun autoZoomFor(speed: Double): Float = when {
  */
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 @Composable
-private fun PoiLayerOnMap(poi: osmand.app.search.PoiService, maps: MapsManager, map: MapController, s: AppSettings) {
+private fun PoiLayerOnMap(poi: osmand.app.search.PoiService, places: PlacesController, maps: MapsManager, map: MapController, s: AppSettings) {
     val installed by maps.installed.collectAsState()
     val files = remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }
     val px = LocalDensity.current.density
@@ -360,17 +360,39 @@ private fun PoiLayerOnMap(poi: osmand.app.search.PoiService, maps: MapsManager, 
         }
     }
     val st by poi.state.collectAsState()
-    LaunchedEffect(st.hits, px) {
-        val size = (22 * px).toInt()
+    val data by places.data.collectAsState()
+    LaunchedEffect(st.hits, px, s.ownMarks, if (osmand.app.OwnMark.HIDE_DUPES in s.ownMarks && s.showPoints) data.revision else -1) {
+        val marks = s.ownMarks
+        val invert = osmand.app.OwnMark.INVERT_POI in marks
+        val size = ((if (invert) 19 else 22) * px).toInt()
+        val look = when {
+            invert -> osmand.app.places.MarkerIcons.Look.INVERTED
+            osmand.app.OwnMark.BOLD_OWN in marks -> osmand.app.places.MarkerIcons.Look.FLAT
+            else -> osmand.app.places.MarkerIcons.Look.NORMAL
+        }
         val dots = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            st.hits.mapIndexed { i, (h, p) ->
+            // свои точки по клеткам ~30 м: место слоя рядом со своей точкой не рисуем
+            val own = if (osmand.app.OwnMark.HIDE_DUPES in marks && s.showPoints) data.points.mapTo(HashSet()) { cell(it.lat, it.lon) } else emptySet()
+            fun dupe(lat: Double, lon: Double): Boolean {
+                if (own.isEmpty()) return false
+                val (a, b) = cell(lat, lon)
+                for (da in -1..1) for (db in -1..1) if ((a + da) to (b + db) in own) {
+                    if (data.points.any { p -> kotlin.math.abs(p.lat - lat) < 0.0003 && kotlin.math.abs(p.lon - lon) < 0.0003 / kotlin.math.cos(Math.toRadians(lat)) }) return true
+                    return false
+                }
+                return false
+            }
+            st.hits.filter { (h, _) -> !dupe(h.lat, h.lon) }.mapIndexed { i, (h, p) ->
                 val icon = osmand.app.places.MarkerIcons.poiIcon(h.icon, h.category?.let { "${it}_${h.subtype}" }, h.subtype)
-                osmand.bridge.MapPointMarker(900000 + i, h.lat, h.lon, osmand.app.places.MarkerIcons.marker(icon, p.color, "circle", size))
+                osmand.bridge.MapPointMarker(900000 + i, h.lat, h.lon, osmand.app.places.MarkerIcons.marker(icon, p.color, "circle", size, look))
             }
         }
         map.setLayer("poi", emptyList(), dots, osmand.bridge.LayerOrder.POI)
     }
 }
+
+/** Клетка ~30 м для поиска своих точек рядом. */
+private fun cell(lat: Double, lon: Double): Pair<Int, Int> = (lat / 0.0003).toInt() to (lon / 0.0004).toInt()
 
 @Composable
 private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSettings, screen: ScreenState) {
@@ -379,9 +401,11 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     // с какого масштаба показывать точки: перерисовываем только при переходе порога
     val camera by map.camera.collectAsState()
     val zoomOk = camera.zoom >= s.pointsMinZoom
-    LaunchedEffect(data.revision, s.hiddenGroups, px, s.showPoints, s.pointStatuses, s.pointSize, zoomOk) {
+    LaunchedEffect(data.revision, s.hiddenGroups, px, s.showPoints, s.pointStatuses, s.pointSize, zoomOk, s.ownMarks) {
         map.setMarkers(if (!s.showPoints || !zoomOk) emptyList() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            places.markers(data, s.hiddenGroups, (s.pointSize * px).toInt(), s.pointStatuses)
+            places.markers(data, s.hiddenGroups, (s.pointSize * px).toInt(), s.pointStatuses,
+                if (osmand.app.OwnMark.BOLD_OWN in s.ownMarks) osmand.app.places.MarkerIcons.Look.BOLD else osmand.app.places.MarkerIcons.Look.NORMAL,
+                pin = osmand.app.OwnMark.PIN_OWN in s.ownMarks)
         })
     }
     var linesRev by remember { mutableStateOf(0) }

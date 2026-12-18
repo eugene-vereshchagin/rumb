@@ -53,7 +53,7 @@ object LayerOrder {
     const val SELECTED_TRACK = -95000
     const val TARGETS = -700000
     const val CIRCLES = -280000
-    const val POI = -450000
+    const val POI = -300000 // значки — на −350000: под своими точками (−400000)
 }
 
 internal class MapOverlays(private val renderer: IMapRenderer) {

@@ -71,11 +71,17 @@ object MarkerIcons {
         }
     }
 
-    /** Значок для карты (пиксели для ядра). */
-    fun marker(icon: String?, color: Int, background: String?, sizePx: Int): MarkerIcon {
-        val key = "$icon|$color|$background|$sizePx"
+    /** Вид значка: обычный (как в OsmAnd), жирная обводка с тенью, плоский, перевёрнутый (белый с цветным символом). */
+    enum class Look { NORMAL, BOLD, FLAT, INVERTED }
+
+    /**
+     * Значок для карты (пиксели для ядра). [pin] — булавкой: головка с символом, остриё —
+     * в середине картинки (ядро ставит середину на место точки).
+     */
+    fun marker(icon: String?, color: Int, background: String?, sizePx: Int, look: Look = Look.NORMAL, pin: Boolean = false): MarkerIcon {
+        val key = "$icon|$color|$background|$sizePx|$look|$pin"
         return markerCache.getOrPut(key) {
-            val (w, h, px) = render(icon, color, background, sizePx)
+            val (w, h, px) = render(icon, color, background, sizePx, look, pin)
             MarkerIcon(key, w, h, px)
         }
     }
@@ -161,30 +167,45 @@ object MarkerIcons {
         MarkerIcon("pin|$s|$argb", s, s, pixels(surface, s, s))
     }
 
-    private fun render(icon: String?, color: Int, background: String?, sizePx: Int): Triple<Int, Int, ByteArray> {
-        val pad = (sizePx * 0.12f).toInt().coerceAtLeast(2)
-        val s = sizePx + pad * 2
-        val surface = Surface.makeRaster(ImageInfo(s, s, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+    private fun render(icon: String?, color: Int, background: String?, sizePx: Int,
+                       look: Look = Look.NORMAL, pin: Boolean = false): Triple<Int, Int, ByteArray> {
+        val pad = (sizePx * (if (look == Look.BOLD) 0.2f else 0.12f)).toInt().coerceAtLeast(2)
+        val w = sizePx + pad * 2
+        // булавка: головка сверху, остриё — ровно в середине по высоте (картинка вдвое выше)
+        val headCy = if (pin) w / 2f else w / 2f
+        val h = if (pin) (headCy + sizePx * 0.95f).let { tip -> (tip * 2).toInt() + 1 } else w
+        val surface = Surface.makeRaster(ImageInfo(w, h, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
         val c = surface.canvas
-        val cx = s / 2f
+        val cx = w / 2f
         val r = sizePx / 2f
-        val shape = shapePath(background, cx, cx, r)
-        // тень и белая обводка, как у значков OsmAnd
-        c.save(); c.translate(0f, pad * 0.35f)
-        c.drawPath(shape, Paint().apply { this.color = 0x40000000; isAntiAlias = true })
-        c.restore()
-        c.drawPath(shape, Paint().apply { this.color = color; isAntiAlias = true })
-        c.drawPath(shape, Paint().apply {
-            this.color = 0xFFFFFFFF.toInt(); mode = PaintMode.STROKE; strokeWidth = sizePx * 0.07f; isAntiAlias = true
+        val cy = if (pin) h / 2f - sizePx * 0.95f else headCy
+        val shape = if (pin) pinPath(background, cx, cy, r, h / 2f) else shapePath(background, cx, cy, r)
+        val fill = if (look == Look.INVERTED) 0xFFFFFFFF.toInt() else color
+        val rim = if (look == Look.INVERTED) color else 0xFFFFFFFF.toInt()
+        val rimW = sizePx * when (look) { Look.BOLD -> 0.14f; Look.FLAT -> 0.0f; Look.INVERTED -> 0.09f; else -> 0.07f }
+        // тень
+        if (look != Look.FLAT) {
+            c.save(); c.translate(0f, pad * (if (look == Look.BOLD) 0.5f else 0.35f))
+            c.drawPath(shape, Paint().apply {
+                this.color = if (look == Look.BOLD) 0x70000000 else 0x40000000; isAntiAlias = true
+                if (look == Look.BOLD) maskFilter = org.jetbrains.skia.MaskFilter.makeBlur(org.jetbrains.skia.FilterBlurMode.NORMAL, pad * 0.4f)
+            })
+            c.restore()
+        }
+        c.drawPath(shape, Paint().apply { this.color = fill; isAntiAlias = true })
+        if (rimW > 0f) c.drawPath(shape, Paint().apply {
+            this.color = rim; mode = PaintMode.STROKE; strokeWidth = rimW; isAntiAlias = true
         })
         val svg = svg(icon) ?: svg("special_star")
         if (svg != null) {
             runCatching {
                 val dom = SVGDOM(Data.makeFromBytes(svg))
                 val g = sizePx * 0.58f
-                dom.setContainerSize(g, g)
-                c.save()
-                c.translate(cx - g / 2, cx - g / 2)
+                // перевёрнутый — символ цветом точки (перекраска слоя)
+                if (look == Look.INVERTED) c.saveLayer(null, Paint().apply {
+                    colorFilter = org.jetbrains.skia.ColorFilter.makeBlend(color, org.jetbrains.skia.BlendMode.SRC_IN)
+                }) else c.save()
+                c.translate(cx - g / 2, cy - g / 2)
                 // символы OsmAnd нарисованы в квадрате 12×12
                 val vb = 12f
                 c.scale(g / vb, g / vb)
@@ -193,7 +214,19 @@ object MarkerIcons {
                 c.restore()
             }
         }
-        return Triple(s, s, pixels(surface, s, s))
+        return Triple(w, h, pixels(surface, w, h))
+    }
+
+    /** Булавка: головка формы [background] с центром ([cx], [cy]) и остриё в ([cx], [tipY]). */
+    private fun pinPath(background: String?, cx: Float, cy: Float, r: Float, tipY: Float): Path {
+        val head = shapePath(background, cx, cy, r)
+        val tail = PathBuilder().apply {
+            moveTo(cx - r * 0.55f, cy + r * 0.6f)
+            lineTo(cx, tipY)
+            lineTo(cx + r * 0.55f, cy + r * 0.6f)
+            closePath()
+        }.detach()
+        return Path.makeCombining(head, tail, org.jetbrains.skia.PathOp.UNION) ?: head
     }
 
     private fun shapePath(background: String?, cx: Float, cy: Float, r: Float): Path = when (background) {

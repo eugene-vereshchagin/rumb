@@ -181,6 +181,8 @@ data class AppSettings(
     val routeParams: Set<String> = emptySet(),
     /** Синхронизировать хранилище с сервером при запуске. */
     val syncOnStart: Boolean = false,
+    /** Как выделять свои точки среди мест карты (можно сочетать). */
+    val ownMarks: Set<OwnMark> = OwnMark.DEFAULT,
     /** Слой «места на любом масштабе»: включён ли и какие наборы. */
     val poiLayerOn: Boolean = false,
     val poiLayer: Set<osmand.app.search.PoiPreset> = osmand.app.search.PoiPreset.DEFAULT,
@@ -275,6 +277,7 @@ data class AppSettings(
         p["route.params"] = routeParams.joinToString(",")
         p["sync.onStart"] = syncOnStart.toString()
         p["sync.githubClientId"] = githubClientId
+        p["points.ownMarks"] = ownMarks.joinToString(",") { it.name }
         p["poi.layerOn"] = poiLayerOn.toString()
         p["poi.layer"] = poiLayer.joinToString(",") { it.name }
         p["shared.repos"] = osmand.app.places.SharedRepo.encode(sharedRepos)
@@ -482,6 +485,8 @@ data class AppSettings(
                 routeParams = ids(p.getProperty("route.params")),
                 syncOnStart = b("sync.onStart") ?: false,
                 githubClientId = p.getProperty("sync.githubClientId") ?: "",
+                ownMarks = p.getProperty("points.ownMarks")?.let { v -> v.split(',').mapNotNull { n -> OwnMark.entries.firstOrNull { it.name == n } }.toSet() }
+                    ?: OwnMark.DEFAULT,
                 poiLayerOn = p.getProperty("poi.layerOn")?.toBoolean() ?: false,
                 poiLayer = p.getProperty("poi.layer")?.let { v -> v.split(',').mapNotNull { n -> osmand.app.search.PoiPreset.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: osmand.app.search.PoiPreset.DEFAULT,
@@ -608,5 +613,21 @@ object AppProxy {
                 System.setProperty("$scheme.proxyHost", hp.first); System.setProperty("$scheme.proxyPort", hp.second.toString())
             }
         }
+    }
+}
+
+/** Способы выделить свои точки среди мест карты; включаются независимо. */
+enum class OwnMark(val titleKey: String, val descrKey: String) {
+    /** Места слоя «на любом масштабе» — белые с цветным символом, чуть меньше. */
+    INVERT_POI("app_mark_invert", "app_mark_invert_descr"),
+    /** Свои точки — с толстой белой обводкой и тенью; места слоя — плоские. */
+    BOLD_OWN("app_mark_bold", "app_mark_bold_descr"),
+    /** Свои точки — булавкой. */
+    PIN_OWN("app_mark_pin", "app_mark_pin_descr"),
+    /** Не показывать место слоя, если рядом (30 м) своя точка. */
+    HIDE_DUPES("app_mark_dupes", "app_mark_dupes_descr");
+
+    companion object {
+        val DEFAULT = setOf(INVERT_POI, BOLD_OWN, HIDE_DUPES)
     }
 }

@@ -33,6 +33,12 @@ fun PointsSettingsPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings)
             ChoiceRow(t("app_points_min_zoom"), listOf(0, 6, 8, 10, 12, 14).map { Choice(it, if (it == 0) t("app_always") else t("app_from_zoom", it)) },
                 s.pointsMinZoom) { v -> onChange { it.copy(pointsMinZoom = v) } }
         }
+        SectionDivider()
+        SectionTitle(t("app_own_marks"))
+        for (m in osmand.app.OwnMark.entries) SwitchRow(t(m.titleKey), t(m.descrKey), checked = m in s.ownMarks) { v ->
+            onChange { it.copy(ownMarks = if (v) it.ownMarks + m else it.ownMarks - m) }
+        }
+        SectionDivider()
         SwitchRow(t("app_show_tracks"), t("app_show_tracks_descr"), checked = s.showTracks) { v -> onChange { it.copy(showTracks = v) } }
 
         SectionDivider()

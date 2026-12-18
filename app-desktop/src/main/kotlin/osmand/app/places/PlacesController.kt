@@ -475,7 +475,8 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
 
     /** Маркеры видимых точек: группа не скрыта, точка не в архиве. */
     fun markers(d: PlacesData, hiddenGroups: Set<String>, sizePx: Int,
-                statuses: Set<PointStatus> = PointStatus.entries.toSet() - PointStatus.ARCHIVED): List<MapPointMarker> {
+                statuses: Set<PointStatus> = PointStatus.entries.toSet() - PointStatus.ARCHIVED,
+                look: MarkerIcons.Look = MarkerIcons.Look.NORMAL, pin: Boolean = false): List<MapPointMarker> {
         val list = d.points.filter { p ->
             osmand.model.visits.VisitRules.statusOf(p) in statuses && (p.groupId == null || p.groupId !in hiddenGroups)
         }
@@ -483,7 +484,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         return list.mapIndexed { i, p ->
             val g = d.group(p)
             val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
-            MapPointMarker(i, p.lat, p.lon, MarkerIcons.marker(p.icon ?: g?.icon, color, p.background ?: g?.background, sizePx))
+            MapPointMarker(i, p.lat, p.lon, MarkerIcons.marker(p.icon ?: g?.icon, color, p.background ?: g?.background, sizePx, look, pin))
         }
     }
 
