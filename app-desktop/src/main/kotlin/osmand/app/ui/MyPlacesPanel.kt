@@ -106,6 +106,8 @@ enum class TrackFilter { RECORDED, PLAN, PLAN_DONE, NEEDS_SCOUTING }
 
 /** Что выбрано в «Моих местах» (и щелчком по карте). Фильтры общие для обеих вкладок, кроме статуса. */
 class PlacesSelection {
+    /** Новое место выбранной точки, перетащенной мышью (ещё не сохранено), или null. */
+    var moved by mutableStateOf<Pair<Double, Double>?>(null)
     /** Точки, которые сейчас в списке (с фильтрами) — для выгрузки. */
     var found: List<Point> = emptyList()
     var exportOpen by mutableStateOf(false)
@@ -211,12 +213,12 @@ fun MyPlacesPanel(
     val track = sel.trackId?.let { id -> data.tracks.firstOrNull { it.id == id } }
     val draft = sel.draft
     when {
-        draft != null -> PointCard(draft, data, places, map, settings.coordFormat, isNew = true, onBack = { sel.draft = null }, onSaved = { saved ->
+        draft != null -> PointCard(draft, data, places, map, settings.coordFormat, sel, isNew = true, onBack = { sel.draft = null }, onSaved = { saved ->
             sel.lastGroupId = saved.groupId
             sel.draft = null
             sel.pointId = saved.id
         })
-        point != null -> PointCard(point, data, places, map, settings.coordFormat, onBack = { sel.pointId = null })
+        point != null -> PointCard(point, data, places, map, settings.coordFormat, sel, onBack = { sel.pointId = null })
         track != null -> TrackCard(track, data, places, map, settings, onSettings, onBack = { sel.trackId = null }, onEditPlan = onEditPlan, onSnap = onSnap)
         else -> Column(Modifier.fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
@@ -573,9 +575,12 @@ private fun tagsOf(s: String) = s.split(',').map { it.trim() }.filter { it.isNot
 
 @Composable
 private fun PointCard(
-    p: Point, data: PlacesData, places: PlacesController, map: MapController, coords: osmand.app.CoordFormat,
+    p: Point, data: PlacesData, places: PlacesController, map: MapController, coords: osmand.app.CoordFormat, sel: PlacesSelection,
     isNew: Boolean = false, onBack: () -> Unit, onSaved: (Point) -> Unit = {},
 ) {
+    // перетащенная мышью — новое место (до сохранения); другая точка — сбросить
+    androidx.compose.runtime.LaunchedEffect(p.id) { sel.moved = null }
+    val pos = sel.moved ?: (p.lat to p.lon)
     val t = LocalStrings.current
     var name by remember(p.id, p) { mutableStateOf(p.name) }
     var desc by remember(p.id, p) { mutableStateOf(p.description.orEmpty()) }
@@ -587,14 +592,16 @@ private fun PointCard(
     var confirmDelete by remember { mutableStateOf(false) }
     var pickIcon by remember { mutableStateOf(false) }
     val edited = p.copy(name = name.trim(), description = desc.trim().ifEmpty { null }, tags = tagsOf(tags), status = status,
-        groupId = groupId, background = status?.osmandBackground ?: p.background, color = color, icon = icon)
+        groupId = groupId, background = status?.osmandBackground ?: p.background, color = color, icon = icon, lat = pos.first, lon = pos.second)
     val changed = isNew || edited != p
+    val movedM = if (sel.moved == null) 0.0 else osmand.model.gpx.GpxReader.distanceMeters(p.lat, p.lon, pos.first, pos.second)
     val g = data.groupById[groupId]
     val argb = MarkerIcons.parseColor(color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
     val iconPx = with(LocalDensity.current) { 40.dp.roundToPx() }
     fun reset() {
         name = p.name; desc = p.description.orEmpty(); tags = p.tags.joinToString(", "); status = p.status
         groupId = p.groupId; color = p.color; icon = p.icon
+        sel.moved = null
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -624,7 +631,11 @@ private fun PointCard(
             OutlinedTextField(desc, { desc = it }, label = { Text(t("shared_string_description")) }, minLines = 2,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             Spacer(Modifier.height(8.dp))
-            InfoLine(t("shared_string_location"), coords.format(p.lat, p.lon))
+            Text(if (movedM > 0) t("app_point_moved", formatLength(t, movedM, osmand.app.LengthUnits.KM_M)) else t("app_point_drag_hint"),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (movedM > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
+            InfoLine(t("shared_string_location"), coords.format(pos.first, pos.second))
             p.ele?.let { InfoLine(t("app_elevation"), "%.0f %s".format(Locale.ROOT, it, t("m"))) }
             p.address?.takeIf { it.isNotBlank() }?.let { InfoLine(t("shared_string_address"), it) }
             date(t, p.time)?.let { InfoLine(t("shared_string_time"), it) }
@@ -645,7 +656,12 @@ private fun PointCard(
             Spacer(Modifier.weight(1f))
             OutlinedButton(onClick = { if (isNew) onBack() else reset() }, enabled = changed) { Text(t("shared_string_cancel")) }
             Button(onClick = {
-                places.savePoint(edited, if (isNew) "Точка «${edited.name}»: новая" else "Точка «${edited.name}»: правка")
+                places.savePoint(edited, when {
+                    isNew -> "Точка «${edited.name}»: новая"
+                    movedM > 0 -> "Точка «${edited.name}»: перемещена на %.0f м".format(java.util.Locale.ROOT, movedM)
+                    else -> "Точка «${edited.name}»: правка"
+                })
+                sel.moved = null
                 onSaved(edited)
             }, enabled = changed && name.isNotBlank()) {
                 Text(t("shared_string_save"))

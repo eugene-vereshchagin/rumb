@@ -128,6 +128,9 @@ enum class Panel(val titleKey: String, val group: MenuGroup? = null, val perProf
 }
 
 /** Состояние экрана, которое нужно и окну (горячие клавиши). */
+/** Тащим мышью выбранную свою точку, а не точку маршрута. */
+private const val GRAB_POINT = -2
+
 class ScreenState {
     var panel by mutableStateOf<Panel?>(null)
     val drawer = DrawerState(DrawerValue.Closed)
@@ -418,6 +421,10 @@ fun MainScreen(
                     }
                 }
             }, onGrab = { pos ->
+                // выбранную свою точку можно сдвинуть мышью (карточка открыта)
+                map.grabScreen?.let { g ->
+                    if (map.grabPoint != null && kotlin.math.hypot(g.first - pos.x, g.second - pos.y) <= 18 * density.density) { grabIndex = GRAB_POINT; return@MapView true }
+                }
                 // точку маршрута можно тащить мышью
                 if (screen.route.points.isEmpty()) return@MapView false
                 val r = 16 * density.density
@@ -427,6 +434,11 @@ fun MainScreen(
                 if (hit != null) { grabIndex = hit.index; true } else false
             }, onGrabMove = { pos, done ->
                 val i = grabIndex
+                if (i == GRAB_POINT) {
+                    map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.places.moved = ll } }
+                    if (done) grabIndex = -1
+                    return@MapView
+                }
                 map.locate(pos.x, pos.y) { ll, _ ->
                     if (ll != null) uiScope.launch {
                         if (i < 0 || i >= screen.route.points.size) return@launch

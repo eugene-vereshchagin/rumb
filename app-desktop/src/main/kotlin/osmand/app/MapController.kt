@@ -90,6 +90,7 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         _camera.value = f.camera
         _metersPerPixel.value = f.metersPerPixel
         if (routePts.isNotEmpty()) updateRouteScreen()
+        grabPoint?.let { g -> thread.query { grabScreen = screenOf(g.first, g.second) } }
         // готово: карта дорисовалась или кадры идут уже 4 с (при ведении за местом карта
         // всё время в движении и «покоя» может не быть)
         if (firstFrameAt == 0L) firstFrameAt = System.nanoTime()
@@ -176,6 +177,12 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         thread.post { setRoute(lines, straight, argb, widthPx, lats, lons, icons) }
         updateRouteScreen()
     }
+
+    /** Точка, которую можно тащить мышью (выбранная своя точка), и где она на экране. */
+    @Volatile var grabPoint: Pair<Double, Double>? = null
+        set(v) { field = v; if (v == null) grabScreen = null else thread.query { grabScreen = screenOf(v.first, v.second) } }
+    @Volatile var grabScreen: Pair<Float, Float>? = null
+        private set
 
     /** Точки маршрута на экране (обновляются после каждого кадра): для перетаскивания мышью. */
     @Volatile var routeScreen: List<Pair<Float, Float>?> = emptyList()
