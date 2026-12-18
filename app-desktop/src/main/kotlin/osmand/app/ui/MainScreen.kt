@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -116,6 +117,7 @@ enum class Panel(val titleKey: String, val group: MenuGroup? = null, val perProf
     CONFIGURE_MAP("app_cfg_map_title", MenuGroup.SETTINGS, perProfile = true),
     CONFIGURE_SCREEN("app_cfg_screen_title", MenuGroup.SETTINGS, perProfile = true),
     POINTS_SETTINGS("app_cfg_points_title", MenuGroup.SETTINGS),
+    SYNC("app_sync", MenuGroup.SETTINGS),
     SETTINGS("app_cfg_app_title", MenuGroup.SETTINGS),
 }
 
@@ -256,7 +258,7 @@ fun MainScreen(
                 MenuGroupHeader(screen, MenuGroup.SETTINGS, tr("shared_string_settings"), Icons.Filled.Settings)
                 if (MenuGroup.SETTINGS in screen.openGroups) {
                     for ((panel, icon) in listOf(Panel.CONFIGURE_MAP to Icons.Filled.Layers, Panel.CONFIGURE_SCREEN to Icons.Filled.Dashboard,
-                        Panel.POINTS_SETTINGS to Icons.Filled.Place, Panel.SETTINGS to Icons.Filled.Tune)) {
+                        Panel.POINTS_SETTINGS to Icons.Filled.Place, Panel.SYNC to Icons.Filled.Sync, Panel.SETTINGS to Icons.Filled.Tune)) {
                         NavigationDrawerItem(
                             label = {
                                 Column {
@@ -264,6 +266,7 @@ fun MainScreen(
                                         Panel.CONFIGURE_MAP -> "app_cfg_map"
                                         Panel.CONFIGURE_SCREEN -> "app_cfg_screen"
                                         Panel.POINTS_SETTINGS -> "app_cfg_points"
+                                        Panel.SYNC -> "app_sync"
                                         else -> "app_cfg_app"
                                     }))
                                     if (panel.perProfile) Text(tr(s.profile.titleKey), style = MaterialTheme.typography.bodySmall,
@@ -651,6 +654,7 @@ fun MainScreen(
                         Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.CONFIGURE_MAP -> ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) })
                         Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
+                        Panel.SYNC -> SyncPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SETTINGS -> SettingsPanel(
                             settings = s,
                             installedCount = installed.size,

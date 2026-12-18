@@ -101,6 +101,12 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
 
     override fun close() = git.close()
 
+    /** Перечитать всё с диска (после получения изменений с сервера). */
+    fun reload() {
+        points.clear(); groups.clear(); tracks.clear(); visitDecisions = VisitDecisions()
+        load()
+    }
+
     private fun load() {
         fun <T> each(sub: String, parse: (String) -> T, put: (T) -> Unit) {
             File(dir, sub).listFiles { f -> f.name.endsWith(".json") }?.sortedBy { it.name }?.forEach { f ->

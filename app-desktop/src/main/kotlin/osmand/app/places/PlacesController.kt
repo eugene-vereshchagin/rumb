@@ -50,13 +50,21 @@ data class VisitsState(
 class VisitsUndo(val before: List<Point>, val count: Int)
 
 /** Ход импорта для интерфейса. */
+/** Синхронизация: состояние, идёт ли, итог последней попытки, время последней удачной. */
+data class SyncState(
+    val running: Boolean = false,
+    val status: osmand.model.store.SyncStatus? = null,
+    val result: osmand.model.store.SyncResult? = null,
+    val time: java.time.LocalTime? = null,
+)
+
 data class ImportState(val done: Int, val total: Int, val current: String, val report: ImportReport? = null, val error: String? = null)
 
 /**
  * «Мои места»: хранилище (git), импорт, правка, вывод на карту. Всё обращение к хранилищу —
  * в одном фоновом потоке; интерфейс видит [data].
  */
-class PlacesController(storeDir: File) {
+class PlacesController(storeDir: File, private val syncOnStart: Boolean = false) {
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "places").apply { isDaemon = true } }
     private val ioDispatcher = io.asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -78,6 +86,7 @@ class PlacesController(storeDir: File) {
     init {
         scope.launch {
             runCatching { store = DataStore.open(storeDir); publish() }
+                .onSuccess { if (syncOnStart) syncNow() }
                 .onFailure { _error.value = "Хранилище ${storeDir.path}: ${it.message}" }
         }
     }
@@ -126,6 +135,38 @@ class PlacesController(storeDir: File) {
     }
 
     fun dismissImport() { _import.value = null }
+
+    // ---------- синхронизация с сервером (git)
+
+    private val _sync = MutableStateFlow(SyncState())
+    val sync: StateFlow<SyncState> = _sync
+
+    private fun syncer() = store?.let { osmand.model.store.StoreSync(it.dir) }
+
+    fun refreshSync() = scope.launch {
+        val sy = syncer() ?: return@launch
+        _sync.value = _sync.value.copy(status = runCatching { sy.status() }.getOrNull())
+    }
+
+    fun setRemote(url: String) = scope.launch {
+        val sy = syncer() ?: return@launch
+        runCatching { sy.setRemote(url) }
+        _sync.value = _sync.value.copy(status = runCatching { sy.status() }.getOrNull(), result = null)
+    }
+
+    /** Получить и отправить; [prefer] — решение конфликта (null — спросить). */
+    fun syncNow(prefer: osmand.model.store.Prefer? = null, send: Boolean = true) {
+        if (_sync.value.running) return
+        _sync.value = _sync.value.copy(running = true)
+        scope.launch {
+            val s = store ?: return@launch
+            val sy = osmand.model.store.StoreSync(s.dir)
+            val r = runCatching { sy.sync(send, prefer) }.getOrElse { osmand.model.store.SyncResult.Failed(it.message ?: it.toString()) }
+            if (r is osmand.model.store.SyncResult.Ok && r.received > 0) { s.reload(); publish() }
+            _sync.value = SyncState(running = false, status = runCatching { sy.status() }.getOrNull(), result = r,
+                time = if (r is osmand.model.store.SyncResult.Ok) java.time.LocalTime.now().withNano(0) else _sync.value.time)
+        }
+    }
 
     /** Файл содержимого трека (для симуляции поездки). */
     fun trackFile(id: String): File? = store?.trackFile(id)?.takeIf { it.isFile }

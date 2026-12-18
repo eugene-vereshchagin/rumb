@@ -88,7 +88,7 @@ fun main() {
     })
     elevation = ElevationService(maps.heightmapDir)
     routes = osmand.app.route.RouteService(settings.value.mapsDir) { maps.regions.value }
-    val places = PlacesController(settings.value.storeDir)
+    val places = PlacesController(settings.value.storeDir, settings.value.syncOnStart)
     val search = osmand.app.search.SearchService()
     val location = osmand.app.location.LocationService(places::trackFile)
 

@@ -172,6 +172,8 @@ data class AppSettings(
     val routeProfile: String = "car",
     /** Включённые параметры маршрута: «профиль:параметр». */
     val routeParams: Set<String> = emptySet(),
+    /** Синхронизировать хранилище с сервером при запуске. */
+    val syncOnStart: Boolean = false,
     // Рельеф по файлам высот (свой у профиля: ключи map.terrain.*)
     val terrainRelief: Boolean = true,
     val terrainExaggeration: Float = 1f,
@@ -250,6 +252,7 @@ data class AppSettings(
         p["visits.logOthers"] = visits.logOthers.toString()
         p["route.profile"] = routeProfile
         p["route.params"] = routeParams.joinToString(",")
+        p["sync.onStart"] = syncOnStart.toString()
         p["screen.hidden"] = hidden.joinToString(",") { it.name }
         p["map.terrain.relief"] = terrainRelief.toString()
         p["map.terrain.exaggeration"] = terrainExaggeration.toString()
@@ -442,6 +445,7 @@ data class AppSettings(
                 ),
                 routeProfile = p.getProperty("route.profile") ?: "car",
                 routeParams = ids(p.getProperty("route.params")),
+                syncOnStart = b("sync.onStart") ?: false,
                 hidden = (p.getProperty("screen.hidden") ?: "").split(',')
                     .mapNotNull { n -> ScreenElement.entries.firstOrNull { it.name == n.trim() } }.toSet(),
                 proxy = p.getProperty("proxy") ?: "",
