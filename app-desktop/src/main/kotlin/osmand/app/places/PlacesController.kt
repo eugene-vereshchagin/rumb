@@ -49,6 +49,31 @@ data class VisitsState(
 
 class VisitsUndo(val before: List<Point>, val count: Int)
 
+/** Общий репозиторий с друзьями: свой id (папка), имя для показа, адрес. */
+data class SharedRepo(val id: String, val name: String, val url: String) {
+    companion object {
+        fun dir(id: String) = File(AppPaths.dataDir, "shared/$id")
+        fun encode(l: List<SharedRepo>) = l.joinToString(";") { "${it.id}|${it.name.replace('|', ' ').replace(';', ' ')}|${it.url}" }
+        fun decode(s: String?) = s.orEmpty().split(';').mapNotNull { e ->
+            val v = e.split('|'); if (v.size < 3 || v[0].isBlank()) null else SharedRepo(v[0], v[1], v[2])
+        }
+    }
+}
+
+/**
+ * id записей общих репозиториев в общем списке: «s~<репозиторий>~<id>» — чтобы не путались со
+ * своими (копия своей точки в общем репозитории имеет тот же id).
+ */
+object SharedIds {
+    fun wrap(repo: String, id: String) = "s~$repo~$id"
+    fun unwrap(id: String): Pair<String, String>? {
+        if (!id.startsWith("s~")) return null
+        val rest = id.substring(2)
+        val i = rest.indexOf('~').takeIf { it >= 0 } ?: return null
+        return rest.substring(0, i) to rest.substring(i + 1)
+    }
+}
+
 /** Ход импорта для интерфейса. */
 /** Синхронизация: состояние, идёт ли, итог последней попытки, время последней удачной. */
 data class SyncState(
@@ -96,10 +121,18 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
 
     private fun publish() {
         val s = store ?: return
+        val sp = ArrayList<Point>(); val sg = ArrayList<Group>(); val st = ArrayList<Track>()
+        for ((repo, ss) in shared) {
+            val name = sharedNames[repo] ?: repo
+            sg += Group(SharedIds.wrap(repo, ""), name, from = name)
+            ss.allGroups.filter { !it.deleted }.forEach { g -> sg += g.copy(id = SharedIds.wrap(repo, g.id), name = "$name/${g.name}", from = name) }
+            ss.allPoints.filter { !it.deleted }.forEach { p -> sp += p.copy(id = SharedIds.wrap(repo, p.id), groupId = SharedIds.wrap(repo, p.groupId ?: "")) }
+            ss.allTracks.filter { !it.deleted }.forEach { t -> st += t.copy(id = SharedIds.wrap(repo, t.id), folder = if (t.folder.isEmpty()) name else "$name/${t.folder}") }
+        }
         _data.value = PlacesData(
-            points = s.allPoints.filter { !it.deleted },
-            groups = s.allGroups.filter { !it.deleted }.sortedBy { it.name.lowercase() },
-            tracks = s.allTracks.filter { !it.deleted },
+            points = s.allPoints.filter { !it.deleted } + sp,
+            groups = (s.allGroups.filter { !it.deleted } + sg).sortedBy { it.name.lowercase() },
+            tracks = s.allTracks.filter { !it.deleted } + st,
             revision = _data.value.revision + 1,
         )
         // статус точки поменяли руками — предложения пересчитать
@@ -137,6 +170,76 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
 
     fun dismissImport() { _import.value = null }
 
+    // ---------- общие репозитории с друзьями
+
+    /** Открытые общие репозитории: id → хранилище; имена для показа. */
+    private val shared = LinkedHashMap<String, DataStore>()
+    private val sharedNames = HashMap<String, String>()
+
+    private val _sharedRepos = MutableStateFlow<List<SharedRepo>>(emptyList())
+    /** Подключённые общие репозитории (для «выложить»). */
+    val sharedRepos: StateFlow<List<SharedRepo>> = _sharedRepos
+
+    private val _sharedSync = MutableStateFlow<Map<String, SyncState>>(emptyMap())
+    val sharedSync: StateFlow<Map<String, SyncState>> = _sharedSync
+
+    /** Открыть общие репозитории из настроек (новые — создать пустыми и связать с адресом). */
+    fun setSharedRepos(list: List<SharedRepo>) = scope.launch {
+        _sharedRepos.value = list
+        val want = list.associateBy { it.id }
+        shared.keys.filter { it !in want }.forEach { shared.remove(it)?.close(); sharedNames.remove(it) }
+        for (r in list) {
+            sharedNames[r.id] = r.name
+            if (r.id in shared) continue
+            runCatching {
+                val ds = DataStore.open(SharedRepo.dir(r.id))
+                val sy = osmand.model.store.StoreSync(ds.dir)
+                if (sy.remote() != r.url && r.url.isNotBlank()) sy.setRemote(r.url)
+                shared[r.id] = ds
+            }.onFailure { _error.value = "Общий репозиторий «${r.name}»: ${it.message}" }
+        }
+        refreshShared()
+        publish()
+    }
+
+    private fun refreshShared() {
+        _sharedSync.value = shared.mapValues { (id, ds) ->
+            val sy = osmand.model.store.StoreSync(ds.dir, accounts.forUrl(runCatching { osmand.model.store.StoreSync(ds.dir).remote() }.getOrNull()))
+            (_sharedSync.value[id] ?: SyncState()).copy(status = runCatching { sy.status() }.getOrNull())
+        }
+    }
+
+    /** Синхронизировать общий репозиторий [id]. */
+    fun syncShared(id: String, prefer: osmand.model.store.Prefer? = null) = scope.launch {
+        val ds = shared[id] ?: return@launch
+        _sharedSync.value = _sharedSync.value + (id to (_sharedSync.value[id] ?: SyncState()).copy(running = true))
+        val url = runCatching { osmand.model.store.StoreSync(ds.dir).remote() }.getOrNull()
+        val sy = osmand.model.store.StoreSync(ds.dir, accounts.forUrl(url))
+        val r = runCatching { sy.sync(true, prefer) }.getOrElse { osmand.model.store.SyncResult.Failed(it.message ?: it.toString()) }
+        if (r is osmand.model.store.SyncResult.Ok && r.received > 0) { ds.reload(); publish() }
+        _sharedSync.value = _sharedSync.value + (id to SyncState(false, runCatching { sy.status() }.getOrNull(), r,
+            if (r is osmand.model.store.SyncResult.Ok) java.time.LocalTime.now().withNano(0) else null))
+    }
+
+    /**
+     * Выложить в общий репозиторий [repo] копии своих точек [pointIds] и треков [trackIds]
+     * (с их группами). Свои остаются у себя; в общем — копия с тем же id.
+     */
+    fun publishShared(repo: String, pointIds: Collection<String>, trackIds: Collection<String>) = scope.launch {
+        val s = store ?: return@launch
+        val ds = shared[repo] ?: return@launch
+        val pts = pointIds.mapNotNull { s.point(it) }.filter { !it.deleted }
+        val trs = trackIds.mapNotNull { s.track(it) }.filter { !it.deleted }
+        if (pts.isEmpty() && trs.isEmpty()) return@launch
+        ds.change("Выложено: точек ${pts.size}, треков ${trs.size}") {
+            pts.mapNotNull { it.groupId }.distinct().mapNotNull { s.group(it) }.forEach { put(it.copy(pinned = false, hidden = false)) }
+            pts.forEach { put(it) }
+            trs.forEach { put(it, s.trackFile(it.id)) }
+        }
+        publish()
+        refreshShared()
+    }
+
     // ---------- синхронизация с сервером (git)
 
     private val _sync = MutableStateFlow(SyncState())
@@ -172,15 +275,36 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         }
     }
 
-    /** Файл содержимого трека (для симуляции поездки). */
-    fun trackFile(id: String): File? = store?.trackFile(id)?.takeIf { it.isFile }
+    /** Файл содержимого трека (своего или из общего репозитория). */
+    fun trackFile(id: String): File? = fileOf(id)?.takeIf { it.isFile }
 
+    private fun fileOf(id: String): File? = SharedIds.unwrap(id)?.let { (repo, orig) -> shared[repo]?.trackFile(orig) } ?: store?.trackFile(id)
+
+    /** Точка из общего репозитория правится там же (для всех участников), своя — у себя. */
     fun savePoint(p: Point, message: String) = scope.launch {
-        store?.change(message) { put(p) }; publish()
+        val u = SharedIds.unwrap(p.id)
+        if (u != null) {
+            val gid = p.groupId?.let { SharedIds.unwrap(it)?.second }?.ifEmpty { null }
+            shared[u.first]?.change(message) { put(p.copy(id = u.second, groupId = gid)) }
+        } else {
+            // своя точка в группу общего репозитория — переезжает туда
+            val g = p.groupId?.let { SharedIds.unwrap(it) }
+            if (g != null) {
+                shared[g.first]?.change(message) { put(p.copy(groupId = g.second.ifEmpty { null })) }
+                store?.point(p.id)?.let { old -> store?.change("Точка «${p.name}»: перенесена в общий репозиторий") { put(old.copy(deleted = true)) } }
+            } else store?.change(message) { put(p) }
+        }
+        publish()
     }
 
     fun saveTrack(t: Track, message: String) = scope.launch {
-        store?.change(message) { put(t) }; publish()
+        val u = SharedIds.unwrap(t.id)
+        if (u != null) {
+            val ss = shared[u.first] ?: return@launch
+            val name = sharedNames[u.first] ?: u.first
+            ss.change(message) { put(t.copy(id = u.second, folder = t.folder.removePrefix(name).trimStart('/'))) }
+        } else store?.change(message) { put(t) }
+        publish()
     }
 
     /** План маршрута из GPX [gpx]: новый трек-план или новое содержимое существующего [id]. */
@@ -230,7 +354,13 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
     }
 
     fun saveGroup(g: Group, message: String) = scope.launch {
-        store?.change(message) { put(g) }; publish()
+        val u = SharedIds.unwrap(g.id)
+        if (u != null) {
+            if (u.second.isNotEmpty()) shared[u.first]?.change(message) {
+                put(g.copy(id = u.second, name = g.name.substringAfter('/'), from = null))
+            }
+        } else store?.change(message) { put(g) }
+        publish()
     }
 
     // ---------- «был тут»
@@ -363,7 +493,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         var id = 0
         val owners = ArrayList<Pair<String, MapTrackLine>>()
         val out = d.tracks.filter { it.id in visible }.flatMap { t ->
-            val shape = runCatching { geometry.load(s.trackFile(t.id), t.sha256) }.getOrNull() ?: return@flatMap emptyList()
+            val shape = runCatching { geometry.load(fileOf(t.id) ?: s.trackFile(t.id), t.sha256) }.getOrNull() ?: return@flatMap emptyList()
             val color = if (t.kind == osmand.model.TrackKind.PLAN) PLAN_COLOR else TRACK_COLOR
             shape.segments.map { (xs, ys) -> MapTrackLine(id++, xs, ys, color, widthPx).also { owners += t.id to it } }
         }
@@ -381,7 +511,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         fun add(x: Int, y: Int) { cells.putIfAbsent((x.toLong() shr 18 shl 20) or (y.toLong() shr 18), MercatorMath.lat(y) to MercatorMath.lon(x)) }
         s.allPoints.filter { !it.deleted }.forEach { add(MercatorMath.x31(it.lon), MercatorMath.y31(it.lat)) }
         s.allTracks.filter { !it.deleted }.forEach { t ->
-            val shape = runCatching { geometry.load(s.trackFile(t.id), t.sha256) }.getOrNull() ?: return@forEach
+            val shape = runCatching { geometry.load(fileOf(t.id) ?: s.trackFile(t.id), t.sha256) }.getOrNull() ?: return@forEach
             for ((xs, ys) in shape.segments) for (i in xs.indices) add(xs[i], ys[i])
         }
         cells.values.toList()

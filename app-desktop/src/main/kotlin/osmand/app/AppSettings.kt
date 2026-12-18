@@ -181,6 +181,8 @@ data class AppSettings(
     val routeParams: Set<String> = emptySet(),
     /** Синхронизировать хранилище с сервером при запуске. */
     val syncOnStart: Boolean = false,
+    /** Общие репозитории с друзьями. */
+    val sharedRepos: List<osmand.app.places.SharedRepo> = emptyList(),
     /** client id OAuth-приложения GitHub для входа по коду (пусто — встроенный, если есть). */
     val githubClientId: String = "",
     /** Запись трека: фильтры (общие). */
@@ -270,6 +272,7 @@ data class AppSettings(
         p["route.params"] = routeParams.joinToString(",")
         p["sync.onStart"] = syncOnStart.toString()
         p["sync.githubClientId"] = githubClientId
+        p["shared.repos"] = osmand.app.places.SharedRepo.encode(sharedRepos)
         p["rec.minInterval"] = record.minIntervalSec.toString()
         p["rec.minDistance"] = record.minDistance.toString()
         p["rec.maxAccuracy"] = record.maxAccuracy.toString()
@@ -474,6 +477,7 @@ data class AppSettings(
                 routeParams = ids(p.getProperty("route.params")),
                 syncOnStart = b("sync.onStart") ?: false,
                 githubClientId = p.getProperty("sync.githubClientId") ?: "",
+                sharedRepos = osmand.app.places.SharedRepo.decode(p.getProperty("shared.repos")),
                 record = osmand.model.record.RecordConfig(
                     minIntervalSec = (p.getProperty("rec.minInterval")?.toIntOrNull() ?: 2).coerceIn(1, 60),
                     minDistance = (d("rec.minDistance") ?: 5.0).coerceIn(0.0, 100.0),

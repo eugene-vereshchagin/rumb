@@ -368,6 +368,7 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
         map.setLayer("selected-track", lines, emptyList(), osmand.bridge.LayerOrder.SELECTED_TRACK)
     }
     LaunchedEffect(s.visits) { places.visitConfig = s.visits }
+    LaunchedEffect(s.sharedRepos) { places.setSharedRepos(s.sharedRepos) }
     LaunchedEffect(s.newPointStatus) { screen.places.newStatus = s.newPointStatus }
     // выбранная точка или новая, ещё не сохранённая; в поиске — найденное место
     val selected = (screen.places.draft ?: screen.places.pointId?.let { id -> data.points.firstOrNull { it.id == id } })

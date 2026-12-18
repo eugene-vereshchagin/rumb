@@ -637,6 +637,7 @@ private fun PointCard(
             }
             Spacer(Modifier.height(12.dp))
         }
+        if (!isNew) PublishRow(places, listOf(p.id), emptyList())
         HorizontalDivider()
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!isNew) TextButton(onClick = { confirmDelete = true }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
@@ -726,6 +727,7 @@ private fun TrackCard(
             if (tr.kind == TrackKind.RECORDED) Text(t("app_track_recorded_note"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }
+        PublishRow(places, emptyList(), listOf(tr.id))
         HorizontalDivider()
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { confirmDelete = true }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
@@ -750,5 +752,25 @@ private fun TrackCard(
             }) { Text(t("shared_string_delete")) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(t("shared_string_cancel")) } },
         )
+    }
+}
+
+/**
+ * «Выложить в общий репозиторий»: копия своей точки или трека — в выбранный общий репозиторий
+ * (одним щелчком по его имени). У записей из общих репозиториев не показывается.
+ */
+@Composable
+fun PublishRow(places: PlacesController, pointIds: List<String>, trackIds: List<String>) {
+    val repos by places.sharedRepos.collectAsState()
+    if (repos.isEmpty() || (pointIds + trackIds).any { osmand.app.places.SharedIds.unwrap(it) != null }) return
+    val t = LocalStrings.current
+    var done by remember(pointIds, trackIds) { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text(t("app_share_publish"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (r in repos) androidx.compose.material3.AssistChip(onClick = { places.publishShared(r.id, pointIds, trackIds); done = r.name },
+                label = { Text(r.name) }, leadingIcon = { Icon(Icons.Filled.FileUpload, null, Modifier.size(18.dp)) })
+        }
+        done?.let { Text(t("app_share_published", it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
     }
 }

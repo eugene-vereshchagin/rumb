@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -113,6 +114,7 @@ enum class Panel(val titleKey: String, val group: MenuGroup? = null, val perProf
     ROUTE("app_route"),
     MY_PLACES("app_points_tracks", MenuGroup.DATA),
     VISITS("app_visits", MenuGroup.DATA),
+    SHARED("app_shared", MenuGroup.DATA),
     MAPS("shared_string_maps"),
     CONFIGURE_MAP("app_cfg_map_title", MenuGroup.SETTINGS, perProfile = true),
     CONFIGURE_SCREEN("app_cfg_screen_title", MenuGroup.SETTINGS, perProfile = true),
@@ -233,6 +235,14 @@ fun MainScreen(
                         selected = screen.panel == Panel.VISITS,
                         onClick = { open(Panel.VISITS) },
                         badge = { if (visitsState.checked && visitsState.suggestions.isNotEmpty()) Text("${visitsState.suggestions.size}") },
+                        modifier = Modifier.padding(start = 28.dp, end = 12.dp),
+                    )
+                    NavigationDrawerItem(
+                        label = { Text(tr("app_shared")) },
+                        icon = { Icon(Icons.Filled.Groups, null) },
+                        selected = screen.panel == Panel.SHARED,
+                        onClick = { open(Panel.SHARED) },
+                        badge = { if (s.sharedRepos.isNotEmpty()) Text("${s.sharedRepos.size}") },
                         modifier = Modifier.padding(start = 28.dp, end = 12.dp),
                     )
                     NavigationDrawerItem(
@@ -709,6 +719,7 @@ fun MainScreen(
                                 regionName = { id -> maps.regions.value?.byId(id)?.name ?: id })
                         }
                         Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
+                        Panel.SHARED -> SharedPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SYNC -> SyncPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SETTINGS -> SettingsPanel(
                             settings = s,

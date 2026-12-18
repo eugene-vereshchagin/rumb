@@ -16,6 +16,13 @@ object Translit {
         return sb.toString().replace("kh", "h").replace("w", "v").replace("y", "i").replace("j", "i")
     }
 
+    /** Для имён репозиториев: латиница, цифры и «-» («Сванети 2027» → «svaneti-2027»). */
+    fun slug(s: String): String {
+        val sb = StringBuilder()
+        for (ch in s.lowercase()) sb.append(map[ch] ?: ch.toString())
+        return sb.toString().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "trip" }.take(60)
+    }
+
     /** Совпадает ли [text] с запросом [query] (уже приведённым через [key]) хоть как. */
     fun matches(text: String, query: String, queryKey: String): Boolean =
         text.contains(query, ignoreCase = true) || key(text).contains(queryKey)

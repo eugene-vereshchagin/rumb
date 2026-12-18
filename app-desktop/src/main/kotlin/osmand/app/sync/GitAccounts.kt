@@ -117,6 +117,48 @@ class GitHub(private val clientId: String) {
         error(o.s("message") ?: "GitHub: ответ $code")
     }
 
+    private fun api(method: String, path: String, token: String, body: String? = null): Pair<Int, String> {
+        val b = HttpRequest.newBuilder(URI("https://api.github.com$path")).timeout(Duration.ofSeconds(30))
+            .header("Accept", "application/vnd.github+json").header("Authorization", "Bearer $token")
+            .method(method, if (body == null) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofString(body))
+        if (body != null) b.header("Content-Type", "application/json")
+        val r = http.send(b.build(), HttpResponse.BodyHandlers.ofString())
+        return r.statusCode() to r.body()
+    }
+
+    /** Владелец и имя репозитория из адреса https://github.com/<owner>/<name>.git. */
+    fun ownerRepo(url: String): Pair<String, String>? {
+        val m = Regex("""github\.com/([^/]+)/([^/]+?)(\.git)?/?$""").find(url.trim()) ?: return null
+        return m.groupValues[1] to m.groupValues[2]
+    }
+
+    /** Пригласить пользователя GitHub [user] в репозиторий [url] (с правом записи). */
+    fun invite(token: String, url: String, user: String) {
+        val (o, r) = ownerRepo(url) ?: error("это не адрес репозитория GitHub")
+        val (code, body) = api("PUT", "/repos/$o/$r/collaborators/${user.trim()}", token, """{"permission":"push"}""")
+        if (code != 201 && code != 204) error(runCatching { json.parseToJsonElement(body).jsonObject.s("message") }.getOrNull() ?: "GitHub: ответ $code")
+    }
+
+    /** Приглашение в чужой репозиторий. */
+    data class Invitation(val id: Long, val repo: String, val from: String) {
+        val url get() = "https://github.com/$repo.git"
+    }
+
+    fun invitations(token: String): List<Invitation> {
+        val (code, body) = api("GET", "/user/repository_invitations", token)
+        if (code != 200) error("GitHub: ответ $code")
+        return json.parseToJsonElement(body).let { it as kotlinx.serialization.json.JsonArray }.map { e ->
+            val o = e.jsonObject
+            Invitation(o["id"]!!.jsonPrimitive.content.toLong(), o["repository"]!!.jsonObject.s("full_name").orEmpty(),
+                o["inviter"]?.jsonObject?.s("login").orEmpty())
+        }
+    }
+
+    fun accept(token: String, id: Long) {
+        val (code, _) = api("PATCH", "/user/repository_invitations/$id", token)
+        if (code != 204) error("GitHub: ответ $code")
+    }
+
     companion object {
         /**
          * client id OAuth-приложения Rumb на GitHub (с включённым Device Flow). Пусто — вход по
