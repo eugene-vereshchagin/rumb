@@ -121,6 +121,8 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     fun setMapsDir(dir: File) = thread.post { setMapsDir(dir) }
     /** Рельеф (объёмный и цветной слой) по файлам высот папки карт. */
     fun setTerrain(t: osmand.bridge.Terrain) = thread.post { setTerrain(t, File(AppPaths.cacheDir, "geotiff-render")) }
+    /** Онлайн-подложка; тайлы кэшируются в `<cache>/tiles`. */
+    fun setOnline(l: osmand.bridge.OnlineLayer) = thread.post { setOnline(l, File(AppPaths.cacheDir, "tiles")) }
     /** Перечитать папку карт (после скачивания или удаления). */
     fun rescanMaps(obf: Boolean = true, heights: Boolean = true) = thread.post { setMapsDir(mapsDir, force = true, obf = obf, heights = heights) }
     fun goTo(camera: Camera) = thread.post { setCamera(camera) }

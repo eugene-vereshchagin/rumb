@@ -159,6 +159,8 @@ private fun runApp(
     LaunchedEffect(s, night, labelsNow) { map.setLook(s.copy(labels = labelsNow).mapLook(styles, night)) }
     val terrain = s.terrain()
     LaunchedEffect(terrain) { map.setTerrain(terrain) }
+    val online = osmand.bridge.OnlineLayer(osmand.bridge.TileSource.BUILT_IN.firstOrNull { it.id == s.onlineSource }, s.onlineOverlay, s.onlineOpacity, s.onlineOffline)
+    LaunchedEffect(online) { map.setOnline(online) }
     val strings = remember(s.uiLanguage) { Strings.load(s.uiLanguage) }
     val dark = when (s.theme) {
         ThemeMode.LIGHT -> false

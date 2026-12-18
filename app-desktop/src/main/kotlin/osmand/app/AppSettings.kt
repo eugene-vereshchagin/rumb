@@ -183,6 +183,11 @@ data class AppSettings(
     val syncOnStart: Boolean = false,
     /** Цели на карте (до 5): расстояние и направление до них — в плашке сверху. */
     val targets: List<TargetPoint> = emptyList(),
+    /** Онлайн-подложка: id источника (пусто — нет), поверх карты или вместо, прозрачность, только кэш. */
+    val onlineSource: String = "",
+    val onlineOverlay: Boolean = false,
+    val onlineOpacity: Float = 0.6f,
+    val onlineOffline: Boolean = false,
     /** Сетка UTM/MGRS поверх карты. */
     val utmGrid: Boolean = false,
     /** Круги-радиусы вокруг своего места (или центра карты). */
@@ -288,6 +293,10 @@ data class AppSettings(
         p["targets"] = targets.joinToString(";") { "${it.lat},${it.lon},${it.name.replace(';', ' ').replace(',', ' ')}" }
         p["map.rings"] = rings.toString()
         p["map.utmGrid"] = utmGrid.toString()
+        p["map.online"] = onlineSource
+        p["map.onlineOverlay"] = onlineOverlay.toString()
+        p["map.onlineOpacity"] = onlineOpacity.toString()
+        p["online.offline"] = onlineOffline.toString()
         p["tracks.coloring"] = trackColoring.name
         p["points.ownMarks"] = ownMarks.joinToString(",") { it.name }
         p["poi.layerOn"] = poiLayerOn.toString()
@@ -503,6 +512,10 @@ data class AppSettings(
                 },
                 rings = p.getProperty("map.rings")?.toBoolean() ?: false,
                 utmGrid = p.getProperty("map.utmGrid")?.toBoolean() ?: false,
+                onlineSource = p.getProperty("map.online") ?: "",
+                onlineOverlay = p.getProperty("map.onlineOverlay")?.toBoolean() ?: false,
+                onlineOpacity = p.getProperty("map.onlineOpacity")?.toFloatOrNull() ?: 0.6f,
+                onlineOffline = p.getProperty("online.offline")?.toBoolean() ?: false,
                 trackColoring = TrackColoring.entries.firstOrNull { it.name == p.getProperty("tracks.coloring") } ?: TrackColoring.NONE,
                 ownMarks = p.getProperty("points.ownMarks")?.let { v -> v.split(',').mapNotNull { n -> OwnMark.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: OwnMark.DEFAULT,

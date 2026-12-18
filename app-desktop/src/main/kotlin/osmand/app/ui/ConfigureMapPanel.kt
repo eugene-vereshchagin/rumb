@@ -170,6 +170,8 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
         }
 
         SectionDivider()
+        OnlineSection(settings, onChange)
+        SectionDivider()
         TerrainSection(settings, def, ::setValue, onChange)
 
         SectionDivider()
@@ -254,6 +256,32 @@ private fun StringProperty(t: Strings, p: StyleProperty, values: Map<String, Str
     ChoiceRow(t.attrName(p), choices, values[p.attr].orEmpty()) { set(p.attr, it) }
 }
 
+
+/** «Онлайн-подложка»: тайлы из сети (спутник, OpenTopoMap…) с кэшем на диске для офлайна. */
+@Composable
+private fun OnlineSection(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+    val t = LocalStrings.current
+    SectionTitle(t("app_online_title"))
+    Text(t("app_online_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 20.dp))
+    ChoiceRow(t("app_online_source"), listOf(Choice("", t("app_online_none"))) + osmand.bridge.TileSource.BUILT_IN.map { Choice(it.id, it.name) },
+        settings.onlineSource) { v -> onChange { it.copy(onlineSource = v) } }
+    if (settings.onlineSource.isNotEmpty()) {
+        ChoiceRow(t("app_online_mode"), listOf(Choice(false, t("app_online_base")), Choice(true, t("app_online_overlay"))), settings.onlineOverlay) { v ->
+            onChange { it.copy(onlineOverlay = v) }
+        }
+        if (settings.onlineOverlay) ChoiceRow(t("app_online_opacity"), listOf(0.3f, 0.5f, 0.7f, 0.85f, 1f).map { Choice(it, "%.0f %%".format(it * 100)) },
+            settings.onlineOpacity) { v -> onChange { it.copy(onlineOpacity = v) } }
+        SwitchRow(t("app_online_offline"), t("app_online_offline_descr"), checked = settings.onlineOffline) { v -> onChange { it.copy(onlineOffline = v) } }
+        val size = androidx.compose.runtime.produceState(-1L, settings.onlineSource) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                osmand.bridge.OnlineTileProvider.cacheSize(java.io.File(osmand.app.AppPaths.cacheDir, "tiles"), settings.onlineSource)
+            }
+        }
+        if (size.value >= 0) Text(t("app_online_cache", t.formatSize(size.value)), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+    }
+}
 
 /** «Рельеф»: объёмный (при наклоне карты) и цветной слой по файлам высот. */
 @Composable

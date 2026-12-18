@@ -120,6 +120,12 @@ class MapRenderSession(
     private var obfs = ObfsCollection()
     private var providers: Providers
     private val retired = ArrayList<Any>()
+    // онлайн-подложка (см. setOnline); объявлено до init — attachProviders читает
+    private var online = OnlineLayer(null)
+    private var onlineCache: File? = null
+    private var onlineProvider: OnlineTileProvider? = null
+    private var onlineProxy: IMapLayerProvider? = null
+
     private val setupOptions = MapRendererSetupOptions()
     private val frameRequested = java.util.concurrent.atomic.AtomicBoolean(false)
     private val frameRequestCallback = object : MapRendererSetupOptions.IFrameUpdateRequestCallback() {
@@ -221,8 +227,47 @@ class MapRenderSession(
 
     private fun attachProviders() {
         if (symbols) renderer.addSymbolsProvider(providers.symbols)
-        renderer.setMapLayerProvider(0, providers.raster)
+        if (online.source == null || online.overlay) renderer.setMapLayerProvider(0, providers.raster)
         overlays?.reattach()
+        applyOnline()
+    }
+
+    // Онлайн-подложка: вместо векторной картинки (слой 0; подписи и значки карты остаются) или поверх (слой ONLINE_LAYER)
+
+    fun setOnline(l: OnlineLayer, cacheDir: File) {
+        val old = online
+        online = l; onlineCache = cacheDir
+        if (old.source == l.source && old.overlay == l.overlay && onlineProvider != null) {
+            onlineProvider?.offline = l.offline
+            if (l.overlay) renderer.setMapLayerConfiguration(ONLINE_LAYER, MapLayerConfiguration().apply { setOpacityFactor(l.opacity) })
+            return
+        }
+        onlineProxy?.let { retired += it }; onlineProvider?.let { retired += it }
+        onlineProvider = null; onlineProxy = null
+        applyOnline()
+    }
+
+    /** Сколько тайлов скачано / не удалось (для подсказки). */
+    fun onlineStats(): Pair<Long, Long> = onlineProvider?.let { it.downloaded.get() to it.failed.get() } ?: (0L to 0L)
+
+    private fun applyOnline() {
+        val l = online
+        val cache = onlineCache ?: return
+        renderer.resetMapLayerProvider(ONLINE_LAYER)
+        val src = l.source
+        if (src == null) {
+            renderer.setMapLayerProvider(0, providers.raster)
+            return
+        }
+        val prov = onlineProvider ?: OnlineTileProvider(src, cache, l.offline).also { onlineProvider = it }
+        val proxy = onlineProxy ?: prov.instantiateProxy(true).also { onlineProxy = it; prov.swigReleaseOwnership() }
+        if (l.overlay) {
+            renderer.setMapLayerProvider(0, providers.raster)
+            renderer.setMapLayerProvider(ONLINE_LAYER, proxy)
+            renderer.setMapLayerConfiguration(ONLINE_LAYER, MapLayerConfiguration().apply { setOpacityFactor(l.opacity) })
+        } else {
+            renderer.setMapLayerProvider(0, proxy)
+        }
     }
 
     // Рельеф: объёмный (поставщик высот) и цветной слой по файлам высот
@@ -555,6 +600,7 @@ class MapRenderSession(
     companion object {
         /** Слой рельефа — над картой (слой 0). */
         const val TERRAIN_LAYER = 1
+        const val ONLINE_LAYER = 2
         const val SYMBOLS_UPDATE_INTERVAL_MS = 300
         private const val SYMBOLS_SETTLE_NANOS = 1_500_000_000L
         private val DEBUG_FRAMES = System.getProperty("osmand.debugFrames") != null
