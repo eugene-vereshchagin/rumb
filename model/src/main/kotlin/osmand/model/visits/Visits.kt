@@ -43,6 +43,27 @@ data class Suggestion(
 @Serializable
 data class VisitDecisions(val rejected: Set<String> = emptySet())
 
+/**
+ * Настраиваемые правила «был тут» (по умолчанию — как решено в плане 18.12.2026).
+ * Радиусы — для мелких объектов, обычных и протяжённых (лес, посёлок…), метры.
+ */
+@Serializable
+data class VisitConfig(
+    val smallRadius: Double = 100.0,
+    val normalRadius: Double = 150.0,
+    val areaRadius: Double = 400.0,
+    /** Сколько минут рядом — место проверено (⯃). */
+    val stayVerifiedMin: Int = 20,
+    /** Сколько минут рядом — предложение «уверенное» (отмечено заранее). */
+    val stayConfidentMin: Int = 40,
+    /** Проезд «уверенный», если ближе этой доли радиуса. */
+    val closeFraction: Double = 0.5,
+    /** Повышать ли «планировал» до «заметил» при проезде мимо (иначе — только запись в журнал). */
+    val promoteSeen: Boolean = true,
+    /** Записывать в журнал визиты к уже проверенным и «надо доразведать». */
+    val logOthers: Boolean = true,
+)
+
 /** Правила «был тут» (решение 18.12.2026: автоматика только предлагает). */
 object VisitRules {
     /** Задержка рядом, после которой место считается проверенным (⯃). */
@@ -58,12 +79,12 @@ object VisitRules {
         "telescope", "craft_", "building_type_", "tourism_aquarium")
 
     /** Радиус «рядом» для точки по её значку ([icon] — свой или группы), метры. */
-    fun radius(icon: String?): Double {
+    fun radius(icon: String?, c: VisitConfig = VisitConfig()): Double {
         val i = icon.orEmpty()
         return when {
-            SMALL.any { i.startsWith(it) } -> 100.0
-            AREA.any { i.startsWith(it) || i == it.trimEnd('_') } -> 400.0
-            else -> 150.0
+            SMALL.any { i.startsWith(it) } -> c.smallRadius
+            AREA.any { i.startsWith(it) || i == it.trimEnd('_') } -> c.areaRadius
+            else -> c.normalRadius
         }
     }
 
@@ -74,15 +95,16 @@ object VisitRules {
      * Предложение по визиту или null. ● → ■ при проезде; ■ (и ●) → ⯃ при задержке;
      * у проверенных и «надо доразведать» — запись в журнал. Архивные не трогаем.
      */
-    fun suggest(p: Point, trackId: String, v: VisitStats): Suggestion? {
+    fun suggest(p: Point, trackId: String, v: VisitStats, c: VisitConfig = VisitConfig()): Suggestion? {
         if (v.minDistance > v.radius) return null
         val from = statusOf(p)
         if (from == PointStatus.ARCHIVED) return null
-        val stayed = (v.stayMillis ?: 0) >= STAY_VERIFIED_MS
-        val close = v.minDistance <= v.radius * 0.5
-        val longStay = (v.stayMillis ?: 0) >= STAY_CONFIDENT_MS
+        if (!c.logOthers && (from == PointStatus.VERIFIED || from == PointStatus.NEEDS_SCOUTING)) return null
+        val stayed = (v.stayMillis ?: 0) >= c.stayVerifiedMin * 60_000L
+        val close = v.minDistance <= v.radius * c.closeFraction
+        val longStay = (v.stayMillis ?: 0) >= c.stayConfidentMin * 60_000L
         val to = when (from) {
-            PointStatus.PLANNED -> if (stayed) PointStatus.VERIFIED else PointStatus.SEEN
+            PointStatus.PLANNED -> if (stayed) PointStatus.VERIFIED else if (c.promoteSeen) PointStatus.SEEN else null
             PointStatus.SEEN -> if (stayed) PointStatus.VERIFIED else null
             else -> null
         }

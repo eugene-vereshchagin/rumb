@@ -113,6 +113,7 @@ enum class Panel(val titleKey: String, val group: MenuGroup? = null, val perProf
     MAPS("shared_string_maps"),
     CONFIGURE_MAP("app_cfg_map_title", MenuGroup.SETTINGS, perProfile = true),
     CONFIGURE_SCREEN("app_cfg_screen_title", MenuGroup.SETTINGS, perProfile = true),
+    POINTS_SETTINGS("app_cfg_points_title", MenuGroup.SETTINGS),
     SETTINGS("app_cfg_app_title", MenuGroup.SETTINGS),
 }
 
@@ -128,6 +129,8 @@ class ScreenState {
     var importOpen by mutableStateOf(false)
     /** Линейка (измерение расстояния). */
     val measure = MeasureState()
+    /** Панель быстрых кнопок открыта. */
+    var quickOpen by mutableStateOf(false)
     /** Выделение области на карте для скачивания. */
     var areaSelect by mutableStateOf(false)
     /** Раскрытые группы меню; «Мои данные» — главное, раскрыта сразу. */
@@ -241,13 +244,14 @@ fun MainScreen(
                 MenuGroupHeader(screen, MenuGroup.SETTINGS, tr("shared_string_settings"), Icons.Filled.Settings)
                 if (MenuGroup.SETTINGS in screen.openGroups) {
                     for ((panel, icon) in listOf(Panel.CONFIGURE_MAP to Icons.Filled.Layers, Panel.CONFIGURE_SCREEN to Icons.Filled.Dashboard,
-                        Panel.SETTINGS to Icons.Filled.Tune)) {
+                        Panel.POINTS_SETTINGS to Icons.Filled.Place, Panel.SETTINGS to Icons.Filled.Tune)) {
                         NavigationDrawerItem(
                             label = {
                                 Column {
                                     Text(tr(when (panel) {
                                         Panel.CONFIGURE_MAP -> "app_cfg_map"
                                         Panel.CONFIGURE_SCREEN -> "app_cfg_screen"
+                                        Panel.POINTS_SETTINGS -> "app_cfg_points"
                                         else -> "app_cfg_app"
                                     }))
                                     if (panel.perProfile) Text(tr(s.profile.titleKey), style = MaterialTheme.typography.bodySmall,
@@ -366,6 +370,22 @@ fun MainScreen(
                         IconButton(onClick = { screen.panel = Panel.SEARCH }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Filled.Search, tr("shared_string_search"))
                         }
+                    }
+                }
+                // быстрые кнопки (Ctrl+L): что видно на карте, вид
+                if (screen.panel == null && s.shows(osmand.app.ScreenElement.QUICK)) Box {
+                    Surface(shape = CircleShape, shadowElevation = 3.dp,
+                        color = if (screen.quickOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest) {
+                        Hint(tr("app_quick") + " (Ctrl+L)") {
+                            IconButton(onClick = { screen.quickOpen = !screen.quickOpen }, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Filled.Layers, tr("app_quick"))
+                            }
+                        }
+                    }
+                    if (screen.quickOpen) androidx.compose.ui.window.Popup(offset = androidx.compose.ui.unit.IntOffset(0, (56 * density.density).toInt()),
+                        onDismissRequest = { screen.quickOpen = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                        TrackPopup()
+                        QuickPanel(s, onChange = { f -> settings.value = f(settings.value) })
                     }
                 }
                 // линейка (Ctrl+M)
@@ -526,6 +546,7 @@ fun MainScreen(
                             onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true })
                         Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.CONFIGURE_MAP -> ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) })
+                        Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SETTINGS -> SettingsPanel(
                             settings = s,
                             installedCount = installed.size,

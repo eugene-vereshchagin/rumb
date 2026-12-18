@@ -129,6 +129,9 @@ class PlacesController(storeDir: File) {
 
     // ---------- «был тут»
 
+    /** Правила «был тут» из настроек. */
+    @Volatile var visitConfig = osmand.model.visits.VisitConfig()
+
     /** Визиты по трекам (трек → точка → как прошёл); от статуса не зависят. */
     @Volatile private var visitStats: Map<String, Map<String, osmand.model.visits.VisitStats>> = emptyMap()
 
@@ -148,7 +151,7 @@ class PlacesController(storeDir: File) {
                     runCatching {
                         val tl = files.getValue(tr.id).inputStream().buffered().use { osmand.model.gpx.GpxReader.readTimeline(it) }
                         val v = osmand.model.visits.VisitFinder.find(points, tl) {
-                            osmand.model.visits.VisitRules.radius(it.icon ?: it.groupId?.let { g -> groups[g]?.icon })
+                            osmand.model.visits.VisitRules.radius(it.icon ?: it.groupId?.let { g -> groups[g]?.icon }, visitConfig)
                         }
                         if (v.isNotEmpty()) out[tr.id] = v
                     }
@@ -170,7 +173,7 @@ class PlacesController(storeDir: File) {
                 val p = s.point(pid)?.takeIf { !it.deleted } ?: return@mapNotNull null
                 if (osmand.model.visits.Suggestion.key(pid, trackId) in rejected) return@mapNotNull null
                 if (p.log.any { it.trackId == trackId }) return@mapNotNull null
-                osmand.model.visits.VisitRules.suggest(p, trackId, v)
+                osmand.model.visits.VisitRules.suggest(p, trackId, v, visitConfig)
             }
         }
     }
@@ -234,9 +237,10 @@ class PlacesController(storeDir: File) {
         private set
 
     /** Маркеры видимых точек: группа не скрыта, точка не в архиве. */
-    fun markers(d: PlacesData, hiddenGroups: Set<String>, sizePx: Int): List<MapPointMarker> {
+    fun markers(d: PlacesData, hiddenGroups: Set<String>, sizePx: Int,
+                statuses: Set<PointStatus> = PointStatus.entries.toSet() - PointStatus.ARCHIVED): List<MapPointMarker> {
         val list = d.points.filter { p ->
-            p.status != PointStatus.ARCHIVED && (p.groupId == null || p.groupId !in hiddenGroups)
+            osmand.model.visits.VisitRules.statusOf(p) in statuses && (p.groupId == null || p.groupId !in hiddenGroups)
         }
         shownPoints = list
         return list.mapIndexed { i, p ->

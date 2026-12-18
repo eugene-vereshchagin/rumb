@@ -50,7 +50,8 @@ enum class ScreenElement(val titleKey: String, val descrKey: String? = null) {
     SEARCH("shared_string_search", "app_el_search_descr"),
     MY_LOCATION("shared_string_my_location", "app_el_my_location_descr"),
     MODE_3D("map_3d_mode_action", "app_el_3d_descr"),
-    MEASURE("app_measure", "app_el_measure_descr");
+    MEASURE("app_measure", "app_el_measure_descr"),
+    QUICK("app_quick", "app_el_quick_descr");
 
     companion object {
         fun panel(p: WidgetPanel) = when (p) {
@@ -153,6 +154,19 @@ data class AppSettings(
     val centerMark: Boolean = false,
     /** Заливать скачанные регионы на мелких масштабах (OsmAnd: «Границы скачанных карт»). */
     val downloadedRegions: Boolean = true,
+    // Свои точки и треки на карте (свои у профиля: ключи map.points.*)
+    val showPoints: Boolean = true,
+    val showTracks: Boolean = true,
+    /** Какие статусы точек показывать (архив по умолчанию скрыт). */
+    val pointStatuses: Set<osmand.model.PointStatus> = osmand.model.PointStatus.entries.toSet() - osmand.model.PointStatus.ARCHIVED,
+    /** Размер значка точки, dp. */
+    val pointSize: Int = 26,
+    /** С какого масштаба показывать свои точки (0 — всегда). */
+    val pointsMinZoom: Int = 0,
+    /** Статус новой точки. */
+    val newPointStatus: osmand.model.PointStatus = osmand.model.PointStatus.PLANNED,
+    /** Правила «Был тут?». */
+    val visits: osmand.model.visits.VisitConfig = osmand.model.visits.VisitConfig(),
     // Рельеф по файлам высот (свой у профиля: ключи map.terrain.*)
     val terrainRelief: Boolean = true,
     val terrainExaggeration: Float = 1f,
@@ -215,6 +229,20 @@ data class AppSettings(
         p["screen.scaleBar"] = scaleBar.toString()
         p["screen.centerMark"] = centerMark.toString()
         p["map.downloadedRegions"] = downloadedRegions.toString()
+        p["map.points.show"] = showPoints.toString()
+        p["map.points.tracks"] = showTracks.toString()
+        p["map.points.statuses"] = pointStatuses.joinToString(",") { it.name }
+        p["map.points.size"] = pointSize.toString()
+        p["map.points.minZoom"] = pointsMinZoom.toString()
+        p["points.newStatus"] = newPointStatus.name
+        p["visits.smallRadius"] = visits.smallRadius.toString()
+        p["visits.normalRadius"] = visits.normalRadius.toString()
+        p["visits.areaRadius"] = visits.areaRadius.toString()
+        p["visits.stayVerifiedMin"] = visits.stayVerifiedMin.toString()
+        p["visits.stayConfidentMin"] = visits.stayConfidentMin.toString()
+        p["visits.closeFraction"] = visits.closeFraction.toString()
+        p["visits.promoteSeen"] = visits.promoteSeen.toString()
+        p["visits.logOthers"] = visits.logOthers.toString()
         p["screen.hidden"] = hidden.joinToString(",") { it.name }
         p["map.terrain.relief"] = terrainRelief.toString()
         p["map.terrain.exaggeration"] = terrainExaggeration.toString()
@@ -387,6 +415,24 @@ data class AppSettings(
                 scaleBar = b("screen.scaleBar") ?: true,
                 centerMark = b("screen.centerMark") ?: false,
                 downloadedRegions = b("map.downloadedRegions") ?: true,
+                showPoints = b("map.points.show") ?: true,
+                showTracks = b("map.points.tracks") ?: true,
+                pointStatuses = p.getProperty("map.points.statuses")?.let { v ->
+                    v.split(',').mapNotNull { n -> osmand.model.PointStatus.entries.firstOrNull { it.name == n.trim() } }.toSet()
+                } ?: def.pointStatuses,
+                pointSize = (p.getProperty("map.points.size")?.toIntOrNull() ?: 26).coerceIn(16, 48),
+                pointsMinZoom = (p.getProperty("map.points.minZoom")?.toIntOrNull() ?: 0).coerceIn(0, 16),
+                newPointStatus = e("points.newStatus", osmand.model.PointStatus.entries.toTypedArray(), osmand.model.PointStatus.PLANNED),
+                visits = osmand.model.visits.VisitConfig(
+                    smallRadius = d("visits.smallRadius") ?: 100.0,
+                    normalRadius = d("visits.normalRadius") ?: 150.0,
+                    areaRadius = d("visits.areaRadius") ?: 400.0,
+                    stayVerifiedMin = p.getProperty("visits.stayVerifiedMin")?.toIntOrNull() ?: 20,
+                    stayConfidentMin = p.getProperty("visits.stayConfidentMin")?.toIntOrNull() ?: 40,
+                    closeFraction = d("visits.closeFraction") ?: 0.5,
+                    promoteSeen = b("visits.promoteSeen") ?: true,
+                    logOthers = b("visits.logOthers") ?: true,
+                ),
                 hidden = (p.getProperty("screen.hidden") ?: "").split(',')
                     .mapNotNull { n -> ScreenElement.entries.firstOrNull { it.name == n.trim() } }.toSet(),
                 proxy = p.getProperty("proxy") ?: "",

@@ -123,9 +123,13 @@ class PlacesSelection {
     val openGroups = mutableStateListOf<String>()
     val openFolders = mutableStateListOf<String>()
 
+    /** Статус новой точки (из настроек). */
+    var newStatus: osmand.model.PointStatus = osmand.model.PointStatus.PLANNED
+
     fun newPoint(lat: Double, lon: Double, name: String = "") {
         pointId = null; trackId = null
-        draft = Point(id = newId(), lat = lat, lon = lon, name = name, groupId = lastGroupId, time = Instant.now().toString())
+        draft = Point(id = newId(), lat = lat, lon = lon, name = name, groupId = lastGroupId, time = Instant.now().toString(),
+            status = newStatus)
     }
 
     /** Закрыть открытую карточку (true — была открыта). */

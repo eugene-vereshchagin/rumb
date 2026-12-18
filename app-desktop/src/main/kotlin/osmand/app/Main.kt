@@ -204,6 +204,7 @@ private fun runApp(
                 e.key == Key.Escape && screen.measure.active -> { screen.measure.close(); true }
                 screen.measure.active && (e.key == Key.Backspace || e.isCtrlPressed && e.key == Key.Z) -> { screen.measure.undo(); true }
                 e.isCtrlPressed && e.key == Key.M -> { screen.measure.toggle(); true }
+                e.isCtrlPressed && e.key == Key.L -> { screen.quickOpen = !screen.quickOpen; true }
                 // в карточке своей точки или трека — обратно к списку
                 e.key == Key.Escape && screen.panel == Panel.MY_PLACES && screen.places.closeCard() -> true
                 e.key == Key.Escape && screen.panel == Panel.SEARCH && screen.search.selected != null -> { screen.search.selected = null; true }
@@ -301,14 +302,19 @@ private fun autoZoomFor(speed: Double): Float = when {
 private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSettings, screen: ScreenState) {
     val data by places.data.collectAsState()
     val px = LocalDensity.current.density
-    LaunchedEffect(data.revision, s.hiddenGroups, px) {
-        map.setMarkers(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            places.markers(data, s.hiddenGroups, (26 * px).toInt())
+    // с какого масштаба показывать точки: перерисовываем только при переходе порога
+    val camera by map.camera.collectAsState()
+    val zoomOk = camera.zoom >= s.pointsMinZoom
+    LaunchedEffect(data.revision, s.hiddenGroups, px, s.showPoints, s.pointStatuses, s.pointSize, zoomOk) {
+        map.setMarkers(if (!s.showPoints || !zoomOk) emptyList() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            places.markers(data, s.hiddenGroups, (s.pointSize * px).toInt(), s.pointStatuses)
         })
     }
-    LaunchedEffect(data.revision, s.visibleTracks, px) {
-        map.setLines(places.lines(data, s.visibleTracks, 5f * px))
+    LaunchedEffect(data.revision, s.visibleTracks, px, s.showTracks) {
+        map.setLines(if (!s.showTracks) emptyList() else places.lines(data, s.visibleTracks, 5f * px))
     }
+    LaunchedEffect(s.visits) { places.visitConfig = s.visits }
+    LaunchedEffect(s.newPointStatus) { screen.places.newStatus = s.newPointStatus }
     // выбранная точка или новая, ещё не сохранённая; в поиске — найденное место
     val selected = (screen.places.draft ?: screen.places.pointId?.let { id -> data.points.firstOrNull { it.id == id } })
         ?.takeIf { screen.panel == Panel.MY_PLACES }

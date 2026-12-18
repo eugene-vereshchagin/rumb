@@ -106,4 +106,23 @@ class VisitsTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun configurableRules() {
+        val c = osmand.model.visits.VisitConfig(smallRadius = 50.0, areaRadius = 1000.0, stayVerifiedMin = 5, promoteSeen = false, logOthers = false)
+        assertEquals(50.0, VisitRules.radius("shop_food", c))
+        assertEquals(1000.0, VisitRules.radius("park", c))
+        // 10 минут рядом: по умолчанию «заметил», при пороге 5 мин — «проверена»
+        val t = line(30.0, 30.002, 0.0001, 30_000)
+        val p = pt("a", 60.0, 30.001)
+        val v = VisitFinder.find(listOf(p), t) { 150.0 }.getValue("a")
+        assertEquals(PointStatus.SEEN, VisitRules.suggest(p, "tr", v)!!.to)
+        assertEquals(PointStatus.VERIFIED, VisitRules.suggest(p, "tr", v, c)!!.to)
+        // проезд без задержки при promoteSeen=false — только журнал
+        val fast = line(30.0, 30.2, 0.02, 60_000)
+        val vf = VisitFinder.find(listOf(p), fast) { 150.0 }.getValue("a")
+        assertNull(VisitRules.suggest(p, "tr", vf, c)!!.to)
+        // logOthers=false — проверенные не трогаем
+        assertNull(VisitRules.suggest(pt("b", 60.0, 30.001, PointStatus.VERIFIED), "tr", vf, c))
+    }
 }
