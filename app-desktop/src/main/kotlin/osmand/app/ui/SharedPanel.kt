@@ -54,10 +54,19 @@ fun SharedPanel(places: PlacesController, s: AppSettings, onChange: ((AppSetting
     var error by remember { mutableStateOf<String?>(null) }
     var invites by remember { mutableStateOf<List<GitHub.Invitation>?>(null) }
 
-    fun add(name: String, url: String) {
+    /** Добавить в список; такой адрес уже есть — ошибка, имя повторяется — с номером. */
+    fun add(name: String, url: String): Boolean {
+        if (s.sharedRepos.any { it.url.trim().removeSuffix(".git").equals(url.trim().removeSuffix(".git"), true) }) {
+            error = t("app_shared_dup"); return false
+        }
+        val base = name.trim()
+        val n = generateSequence(1) { it + 1 }.map { if (it == 1) base else "$base ($it)" }.first { c -> s.sharedRepos.none { it.name == c } }
         val id = "r" + System.currentTimeMillis().toString(36)
-        onChange { it.copy(sharedRepos = it.sharedRepos + SharedRepo(id, name.trim(), url.trim())) }
+        onChange { it.copy(sharedRepos = it.sharedRepos + SharedRepo(id, n, url.trim())) }
+        return true
     }
+    val github = remember(clientId) { GitHub(clientId) }
+    var removing by remember { mutableStateOf<SharedRepo?>(null) }
 
     fun gitHubCall(block: suspend (GitHub, String) -> Unit) {
         val token = gh?.secret ?: return
@@ -100,7 +109,7 @@ fun SharedPanel(places: PlacesController, s: AppSettings, onChange: ((AppSetting
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilledTonalButton(onClick = { places.syncShared(r.id) }, enabled = r.url.isNotBlank() && st?.running != true) { Text(t("app_sync_now")) }
                         if (st?.running == true) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                        TextButton(onClick = { onChange { it.copy(sharedRepos = it.sharedRepos - r) } }) {
+                        TextButton(onClick = { removing = r }) {
                             Text(t("app_shared_remove"), color = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -108,10 +117,15 @@ fun SharedPanel(places: PlacesController, s: AppSettings, onChange: ((AppSetting
                     if (gh != null && GitHub("").ownerRepo(r.url) != null) {
                         var friend by remember(r.id) { mutableStateOf("") }
                         var sent by remember(r.id) { mutableStateOf<String?>(null) }
+                        val f0 = friend.trim().removePrefix("@")
+                        val loginOk = Regex("^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$").matches(f0)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(friend, { friend = it }, singleLine = true, label = { Text(t("app_shared_friend_login")) }, modifier = Modifier.weight(1f))
-                            OutlinedButton(enabled = friend.isNotBlank() && !busy, onClick = {
-                                val f = friend.trim()
+                            OutlinedTextField(friend, { friend = it }, singleLine = true, label = { Text(t("app_shared_friend_login")) },
+                                isError = friend.isNotBlank() && !loginOk,
+                                supportingText = if (friend.isNotBlank() && !loginOk) { { Text(t("app_shared_bad_login")) } } else null,
+                                modifier = Modifier.weight(1f))
+                            OutlinedButton(enabled = loginOk && !busy, onClick = {
+                                val f = f0
                                 gitHubCall { g, token -> withContext(Dispatchers.IO) { g.invite(token, r.url, f) }; sent = f; friend = "" }
                             }) { Text(t("app_shared_invite")) }
                         }
@@ -138,9 +152,19 @@ fun SharedPanel(places: PlacesController, s: AppSettings, onChange: ((AppSetting
                 }
             }) { Text(t("app_shared_create_github")) }
             else Text(t("app_shared_login_first"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(url, { url = it }, singleLine = true, label = { Text(t("app_shared_url")) },
-                placeholder = { Text("https://github.com/friend/rumb-share-….git") }, modifier = Modifier.fillMaxWidth())
-            OutlinedButton(enabled = name.isNotBlank() && url.isNotBlank(), onClick = { add(name, url); name = ""; url = "" }) { Text(t("app_shared_connect")) }
+            val urlProblem = if (url.isBlank()) null else osmand.model.store.StoreSync.normalizeRemote(url).exceptionOrNull()?.message
+            OutlinedTextField(url, { url = it; error = null }, singleLine = true, label = { Text(t("app_shared_url")) },
+                placeholder = { Text("https://github.com/friend/rumb-share-…") }, isError = urlProblem != null,
+                supportingText = urlProblem?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth())
+            OutlinedButton(enabled = name.isNotBlank() && url.isNotBlank() && urlProblem == null && !busy, onClick = {
+                busy = true; error = null
+                scope.launch {
+                    places.checkRepo(url, github)
+                        .onSuccess { if (add(name, it)) { name = ""; url = "" } }
+                        .onFailure { error = it.message }
+                    busy = false
+                }
+            }) { Text(t("app_shared_connect")) }
         }
 
         // приглашения от друзей (GitHub)
@@ -158,13 +182,20 @@ fun SharedPanel(places: PlacesController, s: AppSettings, onChange: ((AppSetting
                         TextButton(onClick = {
                             gitHubCall { g, token ->
                                 withContext(Dispatchers.IO) { g.accept(token, inv.id) }
-                                add(inv.repo.substringAfter('/').removePrefix("rumb-share-"), inv.url)
+                                if (s.sharedRepos.none { it.url.equals(inv.url, true) }) add(inv.repo.substringAfter('/').removePrefix("rumb-share-"), inv.url)
                                 invites = invites?.minus(inv)
                             }
                         }) { Text(t("app_shared_accept")) }
                     }
                 }
             }
+        }
+        removing?.let { r ->
+            TrackPopup()
+            androidx.compose.material3.AlertDialog(onDismissRequest = { removing = null }, title = { Text(t("app_shared_remove_title", r.name)) },
+                text = { Text(t("app_shared_remove_text")) },
+                confirmButton = { TextButton(onClick = { onChange { it.copy(sharedRepos = it.sharedRepos - r) }; removing = null }) { Text(t("app_shared_remove")) } },
+                dismissButton = { TextButton(onClick = { removing = null }) { Text(t("shared_string_cancel")) } })
         }
         if (busy) CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp)
         error?.let { Text(t("app_error", it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,

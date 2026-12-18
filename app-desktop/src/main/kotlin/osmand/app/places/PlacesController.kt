@@ -258,9 +258,48 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         _sync.value = _sync.value.copy(status = runCatching { sy.status() }.getOrNull())
     }
 
-    fun setRemote(url: String) = scope.launch {
+    /**
+     * Подключить сервер [input]: разобрать адрес, проверить, что репозиторий есть и пускает
+     * (GitHub — ещё и что он приватный и в него можно писать), и только тогда запомнить.
+     * [login] — вход к своему серверу (запоминается, если подошёл). null — подключено, иначе ошибка
+     * (`auth` — серверу нужен вход).
+     */
+    suspend fun connectRemote(input: String, github: osmand.app.sync.GitHub, login: osmand.model.store.GitAuth? = null): osmand.model.store.SyncResult.Failed? =
+        withContext(ioDispatcher) {
+            val sy = syncer() ?: return@withContext osmand.model.store.SyncResult.Failed("хранилище не открыто")
+            val url = checkRepo(input, github, login).getOrElse { return@withContext (it as? osmand.model.store.SyncResult.FailedException)?.failed ?: osmand.model.store.SyncResult.Failed(it.message ?: "?") }
+            sy.setRemote(url)
+            _sync.value = _sync.value.copy(status = runCatching { sy.status() }.getOrNull(), result = null)
+            null
+        }
+
+    /**
+     * Проверить репозиторий [input] перед подключением: адрес разобран, репозиторий есть и
+     * пускает; на GitHub — приватный и в него можно писать. Адрес для git или ошибка
+     * ([osmand.model.store.SyncResult.FailedException], `auth` — нужен вход).
+     */
+    suspend fun checkRepo(input: String, github: osmand.app.sync.GitHub, login: osmand.model.store.GitAuth? = null): Result<String> = withContext(ioDispatcher) {
+        fun fail(m: String, auth: Boolean = false) = Result.failure<String>(osmand.model.store.SyncResult.FailedException(osmand.model.store.SyncResult.Failed(m, auth)))
+        val url0 = osmand.model.store.StoreSync.normalizeRemote(input).getOrElse { return@withContext fail(it.message ?: "адрес") }
+        val host = osmand.app.sync.GitAccounts.hostOf(url0)
+        var url = url0
+        val auth = if (host == "github.com") {
+            val gh = accounts.get("github.com") ?: return@withContext fail("сначала войдите в GitHub (вход — в «Синхронизации»)", auth = true)
+            url = runCatching { github.checkDataRepo(gh.secret, url0) }.getOrElse { return@withContext fail(it.message ?: "GitHub") }
+            gh
+        } else login ?: host?.let { accounts.get(it) }
+        osmand.model.store.StoreSync.checkRemote(url, auth)?.let { return@withContext fail(it.message, it.auth) }
+        if (login != null && host != null) accounts.put(host, login)
+        Result.success(url)
+    }
+
+    /** Забыть результат прошлой синхронизации (после нового входа его ошибка уже не про то). */
+    fun clearSyncResult() { _sync.value = _sync.value.copy(result = null) }
+
+    /** Отключить синхронизацию (данные остаются и здесь, и на сервере). */
+    fun disconnectRemote() = scope.launch {
         val sy = syncer() ?: return@launch
-        runCatching { sy.setRemote(url) }
+        runCatching { sy.setRemote(null) }
         _sync.value = _sync.value.copy(status = runCatching { sy.status() }.getOrNull(), result = null)
     }
 

@@ -49,6 +49,9 @@ class GitAccounts(private val file: File = File(AppPaths.configDir, "git-account
     }
 }
 
+/** GitHub не принял токен (ответ 401): неверный, отозван или истёк. */
+class BadToken : Exception("GitHub не принял токен: он неверный, отозван или истёк")
+
 /** Код для входа через GitHub: ввести [userCode] на [verificationUri]. */
 data class DeviceCode(val deviceCode: String, val userCode: String, val verificationUri: String, val intervalSec: Int, val expiresInSec: Int)
 
@@ -57,7 +60,7 @@ data class DeviceCode(val deviceCode: String, val userCode: String, val verifica
  * github.com/login/device с любого устройства, хоть с телефона для магнитолы) и создание
  * приватного репозитория для данных. Нужен client id OAuth-приложения (не секрет).
  */
-class GitHub(private val clientId: String) {
+class GitHub(private val clientId: String, private val apiBase: String = "https://api.github.com") {
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NORMAL).build()
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -99,26 +102,61 @@ class GitHub(private val clientId: String) {
         error(if (cancelled()) "отменено" else "код устарел — попробуйте снова")
     }
 
-    /** Логин владельца токена. */
+    /**
+     * Проверить токен на GitHub: логин владельца. Ошибка — понятным текстом: токен не подошёл,
+     * нет права `repo` (у классического токена GitHub называет права в заголовке ответа).
+     */
     fun login(token: String): String {
-        val r = http.send(HttpRequest.newBuilder(URI("https://api.github.com/user")).timeout(Duration.ofSeconds(30))
-            .header("Accept", "application/vnd.github+json").header("Authorization", "Bearer $token").GET().build(),
+        tokenProblem(token)?.let { error(it) }
+        val r = http.send(HttpRequest.newBuilder(URI("$apiBase/user")).timeout(Duration.ofSeconds(30))
+            .header("Accept", "application/vnd.github+json").header("Authorization", "Bearer ${token.trim()}").GET().build(),
             HttpResponse.BodyHandlers.ofString())
-        val o = runCatching { json.parseToJsonElement(r.body()).jsonObject }.getOrNull()
-        return o?.s("login") ?: error("GitHub: токен не подошёл (${r.statusCode()})")
+        if (r.statusCode() == 401) throw BadToken()
+        if (r.statusCode() != 200) error("GitHub: ответ ${r.statusCode()}")
+        val scopes = r.headers().firstValue("X-OAuth-Scopes").orElse(null)
+        if (scopes != null && scopes.split(',').map { it.trim() }.none { it == "repo" })
+            error("у токена нет права repo: создайте новый по ссылке «Создать токен»")
+        return runCatching { json.parseToJsonElement(r.body()).jsonObject.s("login") }.getOrNull() ?: error("GitHub: непонятный ответ")
     }
 
-    /** Создать приватный репозиторий [name] у владельца токена; адрес https для git. Уже есть — его адрес. */
+    /** Репозиторий на GitHub: адрес для git, приватный ли, можно ли писать. */
+    data class RepoInfo(val url: String, val private: Boolean, val canPush: Boolean)
+
+    /** Сведения о репозитории [owner]/[name]; null — нет такого (или у токена нет к нему доступа). */
+    fun repo(token: String, owner: String, name: String): RepoInfo? {
+        val (code, body) = api("GET", "/repos/$owner/$name", token)
+        if (code == 404) return null
+        if (code == 401) throw BadToken()
+        if (code != 200) error("GitHub: ответ $code")
+        val o = json.parseToJsonElement(body).jsonObject
+        return RepoInfo(o.s("clone_url") ?: "https://github.com/$owner/$name.git", o.s("private") == "true",
+            o["permissions"]?.jsonObject?.s("push") == "true")
+    }
+
+    /**
+     * Годится ли репозиторий [url] для своих данных: есть, приватный, можно писать. Адрес — как
+     * его отдаёт GitHub. В публичный не пускаем: в точках и треках история перемещений.
+     */
+    fun checkDataRepo(token: String, url: String): String {
+        val (o, n) = ownerRepo(url) ?: error("это не адрес репозитория GitHub: нужен https://github.com/<владелец>/<имя>")
+        val r = repo(token, o, n) ?: error("репозиторий $o/$n не найден: проверьте адрес, или у токена нет к нему доступа")
+        if (!r.private) error("репозиторий $o/$n публичный: точки и треки увидят все. Сделайте его приватным на GitHub")
+        if (!r.canPush) error("в репозиторий $o/$n нельзя писать с этим токеном")
+        return r.url
+    }
+
+    /** Приватный репозиторий [name] владельца токена: есть — проверить, нет — создать. Адрес для git. */
     fun createPrivateRepo(token: String, name: String): String {
-        val (code, o) = post("https://api.github.com/user/repos", """{"name":${Json.encodeToString(kotlinx.serialization.json.JsonPrimitive(name))},"private":true}""",
+        val login = login(token)
+        if (repo(token, login, name) != null) return checkDataRepo(token, "https://github.com/$login/$name.git")
+        val (code, o) = post("$apiBase/user/repos", """{"name":${Json.encodeToString(kotlinx.serialization.json.JsonPrimitive(name))},"private":true}""",
             token, "application/json")
         if (code == 201) return o.s("clone_url")!!
-        if (code == 422) return "https://github.com/${login(token)}/$name.git"
         error(o.s("message") ?: "GitHub: ответ $code")
     }
 
     private fun api(method: String, path: String, token: String, body: String? = null): Pair<Int, String> {
-        val b = HttpRequest.newBuilder(URI("https://api.github.com$path")).timeout(Duration.ofSeconds(30))
+        val b = HttpRequest.newBuilder(URI("$apiBase$path")).timeout(Duration.ofSeconds(30))
             .header("Accept", "application/vnd.github+json").header("Authorization", "Bearer $token")
             .method(method, if (body == null) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofString(body))
         if (body != null) b.header("Content-Type", "application/json")
@@ -128,7 +166,7 @@ class GitHub(private val clientId: String) {
 
     /** Владелец и имя репозитория из адреса https://github.com/<owner>/<name>.git. */
     fun ownerRepo(url: String): Pair<String, String>? {
-        val m = Regex("""github\.com/([^/]+)/([^/]+?)(\.git)?/?$""").find(url.trim()) ?: return null
+        val m = Regex("""^https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(\.git)?/?$""").find(url.trim()) ?: return null
         return m.groupValues[1] to m.groupValues[2]
     }
 
@@ -168,5 +206,20 @@ class GitHub(private val clientId: String) {
         const val CLIENT_ID = ""
         /** Страница создания токена с нужными правами (repo). */
         const val NEW_TOKEN_URL = "https://github.com/settings/tokens/new?scopes=repo&description=Rumb"
+
+        /**
+         * Что не так с вставленным токеном, ещё до обращения к GitHub (не отправлять туда пароль
+         * или что попало): null — похоже на токен.
+         */
+        fun tokenProblem(s: String): String? {
+            val t = s.trim()
+            return when {
+                t.isEmpty() -> "вставьте токен"
+                t.any { it.isWhitespace() } -> "в токене не бывает пробелов: скопируйте его целиком ещё раз"
+                !Regex("^(ghp|gho|ghu)_[A-Za-z0-9]{30,}$|^github_pat_[A-Za-z0-9_]{50,}$").matches(t) ->
+                    "это не токен GitHub: токен начинается с ghp_ или github_pat_ (пароль от GitHub не подойдёт)"
+                else -> null
+            }
+        }
     }
 }

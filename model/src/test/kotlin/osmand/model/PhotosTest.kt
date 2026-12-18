@@ -51,3 +51,17 @@ class PhotosTest {
         assertEquals(1, Photos.exifOrientation(byteArrayOf(1, 2, 3, 4)))
     }
 }
+
+class RemoteCheckTest {
+    @Test
+    fun localRemote() {
+        val dir = kotlin.io.path.createTempDirectory("remote").toFile()
+        try {
+            val bare = File(dir, "srv.git"); osmand.model.store.StoreSync.initBare(bare)
+            val url = osmand.model.store.StoreSync.normalizeRemote(bare.path).getOrThrow()
+            assertNull(osmand.model.store.StoreSync.checkRemote(url, null))
+            val empty = File(dir, "empty").also { it.mkdirs() }
+            assertTrue(osmand.model.store.StoreSync.normalizeRemote(empty.path).isFailure)
+        } finally { dir.deleteRecursively() }
+    }
+}

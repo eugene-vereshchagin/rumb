@@ -32,7 +32,10 @@ sealed class SyncResult {
     data class Ok(val received: Int, val sent: Int) : SyncResult()
     /** Одни и те же файлы поменяли и здесь, и на сервере: ничего не тронуто, нужен выбор. */
     data class Conflict(val files: List<String>) : SyncResult()
-    data class Failed(val message: String) : SyncResult()
+    /** [auth] — сервер не пустил: нужен (другой) вход. */
+    data class Failed(val message: String, val auth: Boolean = false) : SyncResult()
+    /** [Failed] как исключение (для Result). */
+    class FailedException(val failed: Failed) : Exception(failed.message)
 }
 
 /** Чья версия побеждает при конфликте. */
@@ -95,17 +98,6 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
         return PersonIdent(c.getString("user", null, "name") ?: "Rumb", c.getString("user", null, "email") ?: "rumb@localhost")
     }
 
-    private fun message(e: Throwable): String {
-        val all = generateSequence(e) { it.cause }.mapNotNull { it.message }.joinToString(" — ")
-        return when {
-            "not authorized" in all.lowercase() || "authentication" in all.lowercase() || "401" in all -> "сервер не пустил: проверьте вход (токен)"
-            "403" in all -> "нет прав на этот репозиторий"
-            "not found" in all.lowercase() || "404" in all -> "репозиторий не найден: проверьте адрес и права токена"
-            "ssh" in all.lowercase() -> "адрес SSH не поддерживается: нужен https://"
-            else -> all.ifBlank { e.toString() }
-        }
-    }
-
     /**
      * Получить, слить и (если [send]) отправить. [prefer] — как решать конфликт; null —
      * не решать, а вернуть [SyncResult.Conflict]. Служебные файлы (README, .gitignore) при
@@ -118,7 +110,7 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
         try {
             g.fetch().setRemote("origin").setRefSpecs(RefSpec("+refs/heads/*:refs/remotes/origin/*"))
                 .setCredentialsProvider(auth?.provider()).setTimeout(60).call()
-        } catch (e: Exception) { return@git SyncResult.Failed("не удалось получить: " + message(e)) }
+        } catch (e: Exception) { return@git SyncResult.Failed("не удалось получить: " + message(e), isAuth(e)) }
         var received = 0
         val rem = g.repository.resolve(remoteRef)
         if (rem != null) {
@@ -157,13 +149,71 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
                     if (bad != null) return@git SyncResult.Failed("не удалось отправить: ${bad.status} ${bad.message.orEmpty()}".trim())
                     // отметка «что на сервере» — как после fetch
                     g.repository.updateRef(remoteRef).apply { setNewObjectId(head); forceUpdate() }
-                } catch (e: Exception) { return@git SyncResult.Failed("не удалось отправить: " + message(e)) }
+                } catch (e: Exception) { return@git SyncResult.Failed("не удалось отправить: " + message(e), isAuth(e)) }
             }
         }
         SyncResult.Ok(received, sent)
     }
 
     companion object {
+        private fun all(e: Throwable) = generateSequence(e) { it.cause }.mapNotNull { it.message }.joinToString(" — ")
+
+        /** Сервер не пустил (нет входа или он неверный). */
+        fun isAuth(e: Throwable): Boolean = all(e).lowercase().let { "not authorized" in it || "authentication" in it || "401" in it }
+
+        /** Ошибка git понятным текстом. */
+        fun message(e: Throwable): String {
+            val a = all(e)
+            return when {
+                isAuth(e) -> "сервер не пустил: проверьте вход (токен)"
+                "403" in a -> "нет прав на этот репозиторий"
+                "not found" in a.lowercase() || "404" in a -> "репозиторий не найден: проверьте адрес и права токена"
+                "unknownhost" in a.lowercase() || "unknown host" in a.lowercase() || "connect" in a.lowercase() -> "сервер недоступен: проверьте адрес и сеть"
+                "ssh" in a.lowercase() -> "адрес SSH не поддерживается: нужен https://"
+                else -> a.ifBlank { e.toString() }
+            }
+        }
+
+        /**
+         * Адрес сервера из того, что ввели, или ошибка понятным текстом. Принимает
+         * https://…, «github.com/владелец/имя», «владелец/имя» (GitHub) и папку с git-репозиторием.
+         * Не принимает SSH (нет ключей) и http:// (токен ушёл бы открытым текстом).
+         */
+        fun normalizeRemote(input: String): Result<String> = runCatching {
+            val t = input.trim().removeSuffix("/")
+            require(t.isNotEmpty()) { "введите адрес репозитория" }
+            require(!t.startsWith("git@") && !t.startsWith("ssh://")) { "адрес SSH не поддерживается: нужен https://" }
+            require(!t.startsWith("http://")) { "нужен https://: по http:// токен ушёл бы открытым текстом" }
+            when {
+                t.startsWith("/") || t.startsWith("file://") || t.startsWith("~/") -> {
+                    val f = File(t.removePrefix("file://").let { if (it.startsWith("~/")) System.getProperty("user.home") + it.substring(1) else it })
+                    require(f.isDirectory) { "нет такой папки: $f" }
+                    require(File(f, "HEAD").isFile || File(f, ".git").isDirectory) { "в папке $f нет git-репозитория" }
+                    f.absolutePath
+                }
+                t.startsWith("https://") -> {
+                    val u = runCatching { java.net.URI(t) }.getOrNull()
+                    require(u?.host != null && !u.path.isNullOrEmpty() && u.path != "/") { "неполный адрес: нужен https://сервер/путь/к/репозиторию" }
+                    if (u!!.host.equals("github.com", true)) github(u.path.trim('/')) else t
+                }
+                t.startsWith("github.com/") -> github(t.removePrefix("github.com/"))
+                Regex("^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$").matches(t) -> github(t)
+                else -> throw IllegalArgumentException("непонятный адрес: нужен https://… или папка с репозиторием")
+            }
+        }
+
+        private fun github(path: String): String {
+            val parts = path.removeSuffix(".git").split('/')
+            require(parts.size == 2 && parts.all { it.isNotEmpty() }) { "на GitHub адрес вида https://github.com/<владелец>/<имя>" }
+            return "https://github.com/${parts[0]}/${parts[1]}.git"
+        }
+
+        /** Достучаться до репозитория [url] (без изменений): null — можно, иначе ошибка; auth — нужен вход. */
+        fun checkRemote(url: String, auth: GitAuth?): SyncResult.Failed? = try {
+            Git.lsRemoteRepository().setRemote(url).setCredentialsProvider(auth?.provider()).setTimeout(30).call()
+            null
+        } catch (e: Exception) { SyncResult.Failed(message(e), isAuth(e)) }
+
         /** Пустой голый репозиторий (для проверок и «сервера в папке»). */
         fun initBare(dir: File) { Git.init().setBare(true).setDirectory(dir).setInitialBranch("main").call().close() }
     }

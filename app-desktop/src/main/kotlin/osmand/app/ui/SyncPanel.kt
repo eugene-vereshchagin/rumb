@@ -60,47 +60,49 @@ fun SyncPanel(places: PlacesController, s: AppSettings, onChange: ((AppSettings)
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { places.refreshSync() }
     val remote = st.status?.remote
-    var url by remember(remote) { mutableStateOf(remote.orEmpty()) }
-    val host = GitAccounts.hostOf(url.ifBlank { "https://github.com" }) ?: "github.com"
-    var accRev by remember { mutableStateOf(0) }
-    val auth = remember(host, accRev) { places.accounts.get(host) }
     val clientId = s.githubClientId.ifBlank { GitHub.CLIENT_ID }
+    val github = remember(clientId) { GitHub(clientId) }
+    var accRev by remember { mutableStateOf(0) }
+    val gh = remember(accRev) { places.accounts.get("github.com") }
+    // сохранённый токен мог истечь или быть отозван: проверить при открытии (без сети — молчать)
+    var ghBad by remember(gh) { mutableStateOf(false) }
+    LaunchedEffect(gh) {
+        if (gh != null) ghBad = withContext(Dispatchers.IO) { runCatching { github.login(gh.secret) }.exceptionOrNull() } is osmand.app.sync.BadToken
+    }
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var loginError by remember { mutableStateOf<String?>(null) }
     var code by remember { mutableStateOf<DeviceCode?>(null) }
     var cancel by remember { mutableStateOf(false) }
 
-    fun saveAuth(a: GitAuth?) { places.accounts.put(host, a); accRev++; places.refreshSync() }
+    fun saveGitHub(a: GitAuth?) { places.accounts.put("github.com", a); accRev++; loginError = null; places.clearSyncResult(); places.refreshSync() }
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Text(t("app_sync_hint2"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 
-        // 1. Вход (для адреса-папки не нужен)
-        val needLogin = url.isBlank() || url.trim().startsWith("http")
-        if (needLogin) SectionTitle(t("app_sync_login_title", host))
-        if (needLogin) Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (auth != null) {
+        // 1. Вход в GitHub: только токен, и только проверенный
+        SectionTitle(t("app_sync_login_title", "github.com"))
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (gh != null && !ghBad) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("app_sync_logged", auth.user.ifBlank { "—" }), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { saveAuth(null) }) { Text(t("app_sync_logout")) }
+                    Text(t("app_sync_logged", "@" + gh.user), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { saveGitHub(null) }) { Text(t("app_sync_logout")) }
                 }
             } else {
+                if (ghBad) Text(t("app_sync_token_expired"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 val dc = code
-                if (host == "github.com" && clientId.isNotBlank()) {
+                if (clientId.isNotBlank()) {
                     if (dc == null) FilledTonalButton(enabled = !busy, onClick = {
-                        busy = true; error = null; cancel = false
+                        busy = true; loginError = null; cancel = false
                         scope.launch {
                             runCatching {
-                                val gh = GitHub(clientId)
-                                val c = withContext(Dispatchers.IO) { gh.requestCode() }
+                                val c = withContext(Dispatchers.IO) { github.requestCode() }
                                 code = c
                                 copyToClipboard(c.userCode)
                                 openInBrowser(c.verificationUri)
-                                val token = withContext(Dispatchers.IO) { gh.awaitToken(c) { cancel } }
-                                val login = withContext(Dispatchers.IO) { gh.login(token) }
-                                saveAuth(GitAuth(login, token))
-                            }.onFailure { error = it.message }
+                                val token = withContext(Dispatchers.IO) { github.awaitToken(c) { cancel } }
+                                saveGitHub(GitAuth(withContext(Dispatchers.IO) { github.login(token) }, token))
+                            }.onFailure { loginError = it.message }
                             code = null; busy = false
                         }
                     }) { Text(t("app_sync_github_login")) }
@@ -113,55 +115,85 @@ fun SyncPanel(places: PlacesController, s: AppSettings, onChange: ((AppSettings)
                         }
                     }
                 }
-                // токен (или логин и пароль к своему серверу)
-                var user by remember { mutableStateOf("") }
-                var secret by remember { mutableStateOf("") }
-                Text(when {
-                    host != "github.com" -> t("app_sync_password_hint")
-                    clientId.isNotBlank() -> t("app_sync_token_hint")
-                    else -> t("app_sync_token_only_hint")
-                },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (host == "github.com") TextButton(onClick = { openInBrowser(GitHub.NEW_TOKEN_URL) }) { Text(t("app_sync_new_token")) }
-                OutlinedTextField(user, { user = it }, singleLine = true, label = { Text(t("app_sync_user")) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(secret, { secret = it }, singleLine = true, label = { Text(t("app_sync_secret")) },
+                var token by remember { mutableStateOf("") }
+                val problem = if (token.isBlank()) null else GitHub.tokenProblem(token)
+                Text(t("app_sync_token_hint3"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { openInBrowser(GitHub.NEW_TOKEN_URL) }) { Text(t("app_sync_new_token")) }
+                OutlinedTextField(token, { token = it; loginError = null }, singleLine = true, label = { Text(t("app_sync_token")) },
+                    isError = problem != null, supportingText = problem?.let { { Text(it) } },
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                Button(enabled = secret.isNotBlank() && !busy, onClick = {
-                    val sec = secret.trim(); val u = user.trim()
-                    if (host != "github.com" || u.isNotEmpty()) { saveAuth(GitAuth(u, sec)); secret = "" }
-                    else {
-                        busy = true; error = null
-                        scope.launch {
-                            runCatching { withContext(Dispatchers.IO) { GitHub(clientId).login(sec) } }
-                                .onSuccess { saveAuth(GitAuth(it, sec)); secret = "" }
-                                .onFailure { error = it.message }
-                            busy = false
-                        }
+                Button(enabled = token.isNotBlank() && problem == null && !busy, onClick = {
+                    val sec = token.trim()
+                    busy = true; loginError = null
+                    scope.launch {
+                        runCatching { withContext(Dispatchers.IO) { github.login(sec) } }
+                            .onSuccess { saveGitHub(GitAuth(it, sec)); token = "" }
+                            .onFailure { loginError = it.message }
+                        busy = false
                     }
                 }) { Text(t("app_sync_login")) }
             }
+            loginError?.let { Text(t("app_error", it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
-        error?.let { Text(t("app_error", it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(horizontal = 16.dp)) }
 
-        // 2. Где хранить
+        // 2. Репозиторий: подключается только проверенный
         SectionDivider()
         SectionTitle(t("app_sync_where"))
+        var editing by remember(remote) { mutableStateOf(remote == null) }
+        var repoError by remember { mutableStateOf<String?>(null) }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(url, { url = it }, singleLine = true, label = { Text(t("app_sync_remote")) },
-                    placeholder = { Text("https://github.com/…/rumb-data.git") }, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = { places.setRemote(url) }, enabled = url.trim() != remote.orEmpty()) { Text(t("shared_string_save")) }
-            }
-            if (remote == null && auth != null && host == "github.com") OutlinedButton(enabled = !busy, onClick = {
-                busy = true; error = null
-                scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { GitHub(clientId).createPrivateRepo(auth.secret, "rumb-data") } }
-                        .onSuccess { url = it; places.setRemote(it) }
-                        .onFailure { error = it.message }
-                    busy = false
+            if (remote != null && !editing) {
+                SelectionContainer { Text(remote, style = MaterialTheme.typography.bodyMedium) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { editing = true; repoError = null }) { Text(t("app_sync_change")) }
+                    TextButton(onClick = { places.disconnectRemote() }) { Text(t("app_sync_disconnect")) }
                 }
-            }) { Text(t("app_sync_create_repo")) }
+            } else {
+                var url by remember { mutableStateOf(remote.orEmpty()) }
+                var needLogin by remember { mutableStateOf(false) }
+                var user by remember { mutableStateOf("") }
+                var secret by remember { mutableStateOf("") }
+                val parsed = osmand.model.store.StoreSync.normalizeRemote(url)
+                val urlProblem = if (url.isBlank()) null else parsed.exceptionOrNull()?.message
+                fun connect(input: String) {
+                    busy = true; repoError = null
+                    scope.launch {
+                        val login = if (needLogin && secret.isNotBlank()) GitAuth(user.trim(), secret.trim()) else null
+                        val err = places.connectRemote(input, github, login)
+                        if (err == null) { editing = false; needLogin = false; secret = "" }
+                        else {
+                            repoError = err.message
+                            needLogin = err.auth && GitAccounts.hostOf(parsed.getOrNull().orEmpty()) != "github.com"
+                        }
+                        busy = false
+                    }
+                }
+                if (gh != null && !ghBad && remote == null) {
+                    FilledTonalButton(enabled = !busy, onClick = {
+                        busy = true; repoError = null
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { github.createPrivateRepo(gh.secret, "rumb-data") } }
+                                .onSuccess { url = it; connect(it) }
+                                .onFailure { repoError = it.message; busy = false }
+                        }
+                    }) { Text(t("app_sync_use_data_repo")) }
+                    Text(t("app_sync_or_address"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedTextField(url, { url = it; repoError = null }, singleLine = true, label = { Text(t("app_sync_remote")) },
+                    placeholder = { Text("https://github.com/…/rumb-data") }, isError = urlProblem != null,
+                    supportingText = urlProblem?.let { { Text(it) } }, modifier = Modifier.fillMaxWidth())
+                if (needLogin) {
+                    Text(t("app_sync_password_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(user, { user = it }, singleLine = true, label = { Text(t("app_sync_user")) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(secret, { secret = it }, singleLine = true, label = { Text(t("app_sync_secret")) },
+                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = parsed.isSuccess && !busy && (!needLogin || secret.isNotBlank()), onClick = { connect(url) }) { Text(t("app_sync_connect")) }
+                    if (remote != null) TextButton(onClick = { editing = false; repoError = null }) { Text(t("shared_string_cancel")) }
+                }
+            }
+            repoError?.let { Text(t("app_error", it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             Text(t("app_sync_store", places.storePath), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
@@ -178,7 +210,10 @@ fun SyncPanel(places: PlacesController, s: AppSettings, onChange: ((AppSettings)
             st.time?.let { Text(t("app_sync_last", it.toString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             when (val r = st.result) {
                 is SyncResult.Ok -> Text(t("app_sync_ok", r.received, r.sent), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                is SyncResult.Failed -> Text(t("app_error", r.message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                is SyncResult.Failed -> {
+                    Text(t("app_error", r.message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    if (r.auth) Text(t("app_sync_relogin"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 is SyncResult.Conflict -> {
                     Text(t("app_sync_conflict", r.files.size), color = MaterialTheme.colorScheme.error)
                     r.files.take(6).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
