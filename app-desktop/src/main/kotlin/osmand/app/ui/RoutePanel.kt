@@ -96,7 +96,8 @@ fun Strings.paramDescr(p: RouteParam) = or("routing_attr_${p.id}_description", p
 @Composable
 fun RouteComputer(plan: RoutePlanState, service: RouteService, s: AppSettings, mapsRevision: Any?) {
     val params = s.routeParamsFor(s.routeProfile)
-    LaunchedEffect(plan.points, s.routeProfile, params, mapsRevision) {
+    val avoid = s.avoidRoads.map { it.id }.toSet()
+    LaunchedEffect(plan.points, s.routeProfile, params, avoid, mapsRevision) {
         val pts = plan.points
         if (pts.size < 2) { plan.legs = emptyList(); return@LaunchedEffect }
         val out = MutableList<RouteLeg?>(pts.size - 1) { null }
@@ -105,7 +106,7 @@ fun RouteComputer(plan: RoutePlanState, service: RouteService, s: AppSettings, m
         plan.legs = out.toList()
         for (i in 0 until pts.size - 1) {
             out[i] = if (s.routeProfile == STRAIGHT) RouteLeg.straight(net.osmand.data.LatLon(pts[i].first, pts[i].second), net.osmand.data.LatLon(pts[i + 1].first, pts[i + 1].second))
-            else service.leg(pts[i], pts[i + 1], s.routeProfile, params)
+            else service.leg(pts[i], pts[i + 1], s.routeProfile, params, avoid)
                 ?: RouteLeg.straight(net.osmand.data.LatLon(pts[i].first, pts[i].second), net.osmand.data.LatLon(pts[i + 1].first, pts[i + 1].second)).let {
                     RouteLeg(it.lats, it.lons, it.distance, 0.0, null, emptyMap(), emptyMap(), straight = true)
                 }
@@ -141,6 +142,21 @@ fun RoutePanel(plan: RoutePlanState, service: RouteService, s: AppSettings, elev
             }
             if (rest.isNotEmpty()) TextButton(onClick = { more = !more }, modifier = Modifier.padding(start = 8.dp)) {
                 Text(t(if (more) "app_route_less" else "app_route_more"))
+            }
+        }
+        // объезды («Объехать эту дорогу» в меню карты)
+        if (s.avoidRoads.isNotEmpty()) {
+            SectionDivider()
+            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t("app_avoid_title") + " · ${s.avoidRoads.size}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { onChange { it.copy(avoidRoads = emptyList()) } }) { Text(t("shared_string_clear")) }
+            }
+            for (r in s.avoidRoads) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onShowPoint(r.lat to r.lon) }, modifier = Modifier.weight(1f)) {
+                    Text(r.name.ifBlank { t("app_avoid_unnamed") }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth())
+                }
+                IconButton(onClick = { onChange { it.copy(avoidRoads = it.avoidRoads - r) } }) { Icon(Icons.Filled.Close, t("shared_string_delete"), Modifier.size(18.dp)) }
             }
         }
         SectionDivider()

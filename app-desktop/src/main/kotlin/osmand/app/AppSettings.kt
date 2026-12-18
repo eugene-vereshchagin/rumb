@@ -183,6 +183,8 @@ data class AppSettings(
     val syncOnStart: Boolean = false,
     /** Цели на карте (до 5): расстояние и направление до них — в плашке сверху. */
     val targets: List<TargetPoint> = emptyList(),
+    /** Дороги, которые маршрут объезжает. */
+    val avoidRoads: List<AvoidRoad> = emptyList(),
     /** Онлайн-подложка: id источника (пусто — нет), поверх карты или вместо, прозрачность, только кэш. */
     val onlineSource: String = "",
     val onlineOverlay: Boolean = false,
@@ -293,6 +295,7 @@ data class AppSettings(
         p["sync.onStart"] = syncOnStart.toString()
         p["sync.githubClientId"] = githubClientId
         p["targets"] = targets.joinToString(";") { "${it.lat},${it.lon},${it.name.replace(';', ' ').replace(',', ' ')}" }
+        p["route.avoid"] = avoidRoads.joinToString(";") { "${it.id},${it.lat},${it.lon},${it.name.replace(';', ' ').replace(',', ' ')}" }
         p["map.rings"] = rings.toString()
         p["map.utmGrid"] = utmGrid.toString()
         p["map.wiki"] = wikiLayer.toString()
@@ -513,6 +516,11 @@ data class AppSettings(
                     val v = e.split(',', limit = 3); if (v.size < 2) null else
                         TargetPoint(v[0].toDoubleOrNull() ?: return@mapNotNull null, v[1].toDoubleOrNull() ?: return@mapNotNull null, v.getOrElse(2) { "" })
                 },
+                avoidRoads = p.getProperty("route.avoid").orEmpty().split(';').mapNotNull { e ->
+                    val v = e.split(',', limit = 4); if (v.size < 3) null else
+                        AvoidRoad(v[0].toLongOrNull() ?: return@mapNotNull null, v[1].toDoubleOrNull() ?: return@mapNotNull null,
+                            v[2].toDoubleOrNull() ?: return@mapNotNull null, v.getOrElse(3) { "" })
+                },
                 rings = p.getProperty("map.rings")?.toBoolean() ?: false,
                 utmGrid = p.getProperty("map.utmGrid")?.toBoolean() ?: false,
                 wikiLayer = p.getProperty("map.wiki")?.toBoolean() ?: false,
@@ -673,3 +681,6 @@ enum class TrackColoring(val key: String) { NONE("app_color_none"), ELEVATION("a
 
 /** Цель на карте. */
 data class TargetPoint(val lat: Double, val lon: Double, val name: String)
+
+/** Дорога, которую объезжаем: id в картах, точка, где её выбрали, название. */
+data class AvoidRoad(val id: Long, val lat: Double, val lon: Double, val name: String)

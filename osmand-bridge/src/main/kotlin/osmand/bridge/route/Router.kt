@@ -12,6 +12,9 @@ import osmand.bridge.maps.Regions
 import java.io.File
 import java.io.RandomAccessFile
 
+/** Дорога, которую объезжаем: id в картах, название, точка щелчка и её линия (для подсветки). */
+data class RoadRef(val id: Long, val name: String, val lat: Double, val lon: Double, val lats: DoubleArray = DoubleArray(0), val lons: DoubleArray = DoubleArray(0))
+
 /** Параметр профиля маршрута из routing.xml (только да/нет). */
 data class RouteParam(val id: String, val name: String, val description: String, val group: String?, val default: Boolean)
 
@@ -82,19 +85,22 @@ class Router(private val regions: Regions?) {
      * Маршрут [from] → [to] по профилю [profile] с параметрами [params] (id → "true").
      * null — дорог не нашлось (нет карт или нет пути).
      */
-    fun route(from: LatLon, to: LatLon, profile: String, params: Map<String, String>, hh: Boolean = true): RouteLeg? {
+    fun route(from: LatLon, to: LatLon, profile: String, params: Map<String, String>, hh: Boolean = true, avoid: Set<Long> = emptySet()): RouteLeg? {
         if (readers.isEmpty()) return null
+        // с объездами — без HH: её сеть посчитана заранее и запреты учитывает не везде
+        if (hh && avoid.isNotEmpty()) return route(from, to, profile, params, hh = false, avoid = avoid)
         // на десктопе памяти больше, чем на телефоне: до половины кучи JVM (не меньше 256 МБ)
         val mb = (Runtime.getRuntime().maxMemory() / 1024 / 1024 / 2).toInt().coerceIn(256, 2048)
         val limits = RoutingConfiguration.RoutingMemoryLimits(mb, RoutingConfiguration.DEFAULT_NATIVE_MEMORY_LIMIT)
         val config = builder.build(profile, limits, LinkedHashMap(params))
+        if (avoid.isNotEmpty()) config.router.setImpassableRoads(HashSet(avoid))
         val fe = RoutePlannerFrontEnd()
         if (hh) fe.setDefaultHHRoutingConfig() else fe.disableHHRoutingConfig()
         val ctx: RoutingContext = fe.buildRoutingContext(config, null, readers.values.toTypedArray(), RoutePlannerFrontEnd.RouteCalculationMode.NORMAL)
         ctx.leftSideNavigation = false
         val res = runCatching { fe.searchRoute(ctx, from, to, null) }.onFailure { lastError = it.toString() }.getOrNull()
         if (res != null && !res.isCorrect) lastError = res.error
-        if (res == null || !res.isCorrect) return if (hh) route(from, to, profile, params, hh = false) else null
+        if (res == null || !res.isCorrect) return if (hh) route(from, to, profile, params, hh = false, avoid = avoid) else null
         val segs = res.list
         val lat = ArrayList<Double>(); val lon = ArrayList<Double>(); val h = ArrayList<Double>()
         var hasH = true
@@ -123,6 +129,23 @@ class Router(private val regions: Regions?) {
         if (lat.size < 2) return null
         return RouteLeg(lat.toDoubleArray(), lon.toDoubleArray(), dist, time,
             if (hasH && h.size == lat.size) h.toDoubleArray() else null, surfaces, highways)
+    }
+
+    /** Ближайшая к точке дорога, по которой ездит профиль [profile]; null — рядом нет. */
+    fun roadAt(lat: Double, lon: Double, profile: String): RoadRef? {
+        if (readers.isEmpty()) return null
+        val config = builder.build(profile, RoutingConfiguration.RoutingMemoryLimits(256, RoutingConfiguration.DEFAULT_NATIVE_MEMORY_LIMIT), LinkedHashMap())
+        val fe = RoutePlannerFrontEnd()
+        val ctx = fe.buildRoutingContext(config, null, readers.values.toTypedArray(), RoutePlannerFrontEnd.RouteCalculationMode.NORMAL)
+        val seg = runCatching { fe.findRouteSegment(lat, lon, ctx, null) }.getOrNull() ?: return null
+        val o = seg.road
+        // не дальше ~150 м от щелчка
+        val near = MapUtils.getDistance(lat, lon, MapUtils.get31LatitudeY(seg.preciseY), MapUtils.get31LongitudeX(seg.preciseX))
+        if (near > 150) return null
+        val n = o.pointsLength
+        val name = o.name?.takeIf { it.isNotBlank() } ?: o.getRef("", false, true)?.takeIf { it.isNotBlank() } ?: (o.highway ?: "")
+        return RoadRef(o.id, name, lat, lon, DoubleArray(n) { MapUtils.get31LatitudeY(o.getPoint31YTile(it)) },
+            DoubleArray(n) { MapUtils.get31LongitudeX(o.getPoint31XTile(it)) })
     }
 
     companion object {

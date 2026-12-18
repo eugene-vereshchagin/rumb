@@ -20,7 +20,7 @@ class RouteService(private var mapsDir: File, private val regions: () -> Regions
     private var router: Router? = null
     private var mapsDirty = true
 
-    private data class Key(val a: Pair<Double, Double>, val b: Pair<Double, Double>, val profile: String, val params: Set<String>)
+    private data class Key(val a: Pair<Double, Double>, val b: Pair<Double, Double>, val profile: String, val params: Set<String>, val avoid: Set<Long>)
     private val cache = object : LinkedHashMap<Key, RouteLeg?>(64, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<Key, RouteLeg?>) = size > 300
     }
@@ -39,15 +39,19 @@ class RouteService(private var mapsDir: File, private val regions: () -> Regions
 
     suspend fun params(profile: String): List<RouteParam> = withContext(thread) { router().params(profile) }
 
+    /** Дорога у точки (для «Объехать эту дорогу»). */
+    suspend fun roadAt(lat: Double, lon: Double, profile: String): osmand.bridge.route.RoadRef? =
+        withContext(thread) { runCatching { router().roadAt(lat, lon, profile) }.getOrNull() }
+
     /** Участок по дорогам; null — не построился (нет карт или пути). */
-    suspend fun leg(a: Pair<Double, Double>, b: Pair<Double, Double>, profile: String, params: Set<String>): RouteLeg? {
-        val key = Key(a, b, profile, params)
+    suspend fun leg(a: Pair<Double, Double>, b: Pair<Double, Double>, profile: String, params: Set<String>, avoid: Set<Long> = emptySet()): RouteLeg? {
+        val key = Key(a, b, profile, params, avoid)
         synchronized(cache) { if (cache.containsKey(key)) return cache[key] }
         return withContext(thread) {
             val r = router()
             synchronized(cache) { if (cache.containsKey(key)) return@withContext cache[key] }
             val leg = runCatching {
-                r.route(LatLon(a.first, a.second), LatLon(b.first, b.second), profile, params.associateWith { "true" })
+                r.route(LatLon(a.first, a.second), LatLon(b.first, b.second), profile, params.associateWith { "true" }, avoid = avoid)
             }.getOrNull()
             synchronized(cache) { cache[key] = leg }
             leg

@@ -146,6 +146,8 @@ class ScreenState {
     var areaSelect by mutableStateOf(false)
     /** Раскрытые группы меню; «Мои данные» — главное, раскрыта сразу. */
     var openGroups by mutableStateOf(setOf(MenuGroup.DATA))
+    /** Короткое уведомление внизу экрана (само исчезает). */
+    var notice by mutableStateOf<String?>(null)
 }
 
 @Composable
@@ -183,6 +185,9 @@ fun MainScreen(
     map.leftInsetPx = if (screen.panel != null) with(density) { panelWidth.toPx() } else 0f
     val drawer = screen.drawer
     val scope = rememberCoroutineScope()
+    val noRoadText = LocalStrings.current("app_avoid_none")
+    // линии объезжаемых дорог (известны для выбранных в этом запуске; прочие — только значок)
+    val avoidLines = remember { androidx.compose.runtime.mutableStateMapOf<Long, osmand.bridge.route.RoadRef>() }
     var about by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<MapPick?>(null) }
     var wikiShown by remember { mutableStateOf<osmand.bridge.search.WikiHit?>(null) }
@@ -431,6 +436,16 @@ fun MainScreen(
                         val name = pk2.title ?: placesData.points.firstOrNull { kotlin.math.abs(it.lat - pk2.lat) < 1e-5 && kotlin.math.abs(it.lon - pk2.lon) < 1e-5 }?.name ?: ""
                         settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(pk2.lat, pk2.lon, name)).takeLast(5))
                     },
+                    onAvoid = if (s.routeProfile == STRAIGHT) null else { pk3 ->
+                        scope.launch {
+                            val road = routes.roadAt(pk3.lat, pk3.lon, s.routeProfile)
+                            if (road == null) { screen.notice = noRoadText }
+                            else if (settings.value.avoidRoads.none { it.id == road.id }) {
+                                settings.value = settings.value.copy(avoidRoads = settings.value.avoidRoads + osmand.app.AvoidRoad(road.id, road.lat, road.lon, road.name))
+                                avoidLines[road.id] = road
+                            }
+                        }
+                    },
                     onOpenMaps = { screen.panel = Panel.MAPS },
                     onMeasure = { screen.measure.start(it.lat to it.lon) }, onAddPoint = {
                     screen.places.newPoint(it.lat, it.lon, it.title.orEmpty())
@@ -558,6 +573,25 @@ fun MainScreen(
                     onVisits = { screen.panel = Panel.VISITS; record.dismissSaved() },
                     onClose = { record.dismissSaved() },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 110.dp))
+            }
+
+            // объезжаемые дороги: красная пунктирная линия и знак «проезд закрыт»
+            LaunchedEffect(s.avoidRoads, avoidLines.toMap()) {
+                val dens = 24
+                map.setLayer("avoid-roads", s.avoidRoads.mapNotNull { r -> avoidLines[r.id] }.mapIndexed { i, r ->
+                    osmand.bridge.MapTrackLine(985000 + i, IntArray(r.lats.size) { osmand.bridge.MercatorMath.x31(r.lons[it]) },
+                        IntArray(r.lats.size) { osmand.bridge.MercatorMath.y31(r.lats[it]) }, 0xF0D32F2F.toInt(), 6f, dashPx = doubleArrayOf(14.0, 8.0))
+                }, s.avoidRoads.mapIndexed { i, r ->
+                    osmand.bridge.MapPointMarker(986000 + i, r.lat, r.lon,
+                        osmand.app.places.MarkerIcons.marker("barrier_block", 0xFFD32F2F.toInt(), "circle", (dens * 1.5).toInt(), osmand.app.places.MarkerIcons.Look.INVERTED))
+                }, osmand.bridge.LayerOrder.TARGETS)
+            }
+            screen.notice?.let { msg ->
+                LaunchedEffect(msg) { kotlinx.coroutines.delay(3500); if (screen.notice == msg) screen.notice = null }
+                Surface(Modifier.align(Alignment.BottomCenter).padding(bottom = 120.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = 4.dp) {
+                    Text(msg, color = MaterialTheme.colorScheme.inverseOnSurface, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+                }
             }
 
             // слой «Википедия»: самые важные статьи в видимой области; щелчок — карточка статьи
