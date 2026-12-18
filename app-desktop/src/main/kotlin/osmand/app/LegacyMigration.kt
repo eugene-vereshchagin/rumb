@@ -9,13 +9,14 @@ import java.util.Properties
  * Переезд из папок прежнего имени (`osmand-desktop`) в папки Rumb — один раз, при первом
  * запуске, пока новых настроек ещё нет. Переносятся: файл настроек, хранилище точек и
  * треков и карты — если они лежали в папках по умолчанию (папку, выбранную в настройках
- * самим пользователем, не трогаем). [devMapsDir] — папка карт по умолчанию у запуска для
- * разработки (`./gradlew :app-desktop:run`), она тоже считается папкой по умолчанию.
+ * самим пользователем, не трогаем). [devMapsDir] — ещё одна папка, считающаяся папкой по
+ * умолчанию (так 18.12.2026 переехала `tmp/obf` запуска для разработки; больше не задаётся:
+ * тестовые запуски со старыми настройками иначе уносили карты автора к себе).
  * Старые папки остаются (пустыми); старый файл настроек — как был, для отката.
  */
 object LegacyMigration {
     fun run(
-        devMapsDir: File? = System.getProperty("rumb.devMapsDir")?.let(::File),
+        devMapsDir: File? = null,
         newFile: File = AppSettings.defaultFile,
         oldFile: File = File(AppPaths.legacyConfigDir, "settings.properties"),
         legacyDataDir: File = AppPaths.legacyDataDir,
