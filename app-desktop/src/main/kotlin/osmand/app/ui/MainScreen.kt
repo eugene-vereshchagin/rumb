@@ -171,7 +171,7 @@ fun MainScreen(
         drawerContent = {
             ModalDrawerSheet(Modifier.width(300.dp)) {
                 Text(
-                    "OsmAnd Desktop",
+                    tr("app_name"),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(start = 28.dp, top = 24.dp, bottom = 4.dp),
                 )
@@ -330,6 +330,8 @@ fun MainScreen(
                     osmand.app.CompassMode.ROTATED -> rotated
                     osmand.app.CompassMode.HIDDEN -> false
                 }
+                // режим 3D: наклон карты (и правой кнопкой мыши, тянуть вверх-вниз)
+                if (s.shows(osmand.app.ScreenElement.MODE_3D)) Mode3dButton(tilted = camera.elevation < 89.5f, onClick = map::toggle3d)
                 if (compass) CompassButton(camera, onClick = map::resetNorth)
                 if (s.zoomButtons) ZoomButtons(onZoomIn = { map.zoomBy(1f) }, onZoomOut = { map.zoomBy(-1f) })
                 // «Моя позиция»: вернуть карту к своему месту и вести за ним
@@ -451,7 +453,7 @@ fun MainScreen(
         TrackPopup()
         AlertDialog(
             onDismissRequest = { about = false },
-            title = { Text("OsmAnd Desktop") },
+            title = { Text(tr("app_name")) },
             text = {
                 Text(tr("app_about_text"))
             },
@@ -598,4 +600,17 @@ private fun MenuGroupHeader(screen: ScreenState, g: MenuGroup, title: String, ic
         badge = { Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) },
         modifier = Modifier.padding(horizontal = 12.dp),
     )
+}
+
+@Composable
+private fun Mode3dButton(tilted: Boolean, onClick: () -> Unit) {
+    Surface(shape = CircleShape, shadowElevation = 3.dp,
+        color = if (tilted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Hint(tr("map_3d_mode_action") + " · " + tr("app_3d_hint")) {
+            IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+                Text(if (tilted) "2D" else "3D", style = MaterialTheme.typography.titleSmall,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
 }

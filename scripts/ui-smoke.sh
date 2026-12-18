@@ -18,7 +18,7 @@ export XDG_CONFIG_HOME="$OUT/xdg/config" XDG_DATA_HOME="$OUT/xdg/data"
 ./gradlew -q :app-desktop:run ${GRADLE_ARGS:-} > "$OUT/run.log" 2>&1 &
 GRADLE_PID=$!
 for i in $(seq 1 120); do
-  WID=$(xdotool search --name "OsmAnd Desktop" 2>/dev/null | head -1)
+  WID=$(xdotool search --name "Rumb|Румб" 2>/dev/null | head -1)
   [ -n "$WID" ] && break
   sleep 1
 done

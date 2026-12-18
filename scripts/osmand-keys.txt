@@ -179,3 +179,5 @@ altitude
 map_widget_altitude_desc
 profile_settings
 keep_screen_on
+map_3d_mode_action
+map_3d_mode_action_descr

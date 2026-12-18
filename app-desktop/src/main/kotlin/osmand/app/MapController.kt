@@ -113,6 +113,8 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     fun zoomBy(delta: Float) = thread.post { setZoomLevel(zoom + delta) }
     fun rotateBy(deg: Float) = thread.post { setAzimuth(azimuth + deg) }
     fun tiltBy(deg: Float) = thread.post { setElevationAngle(elevation + deg) }
+    /** Режим 3D (кнопка, как в OsmAnd): плоская карта ↔ наклон 45°. */
+    fun toggle3d() = thread.post { setElevationAngle(if (elevation > 80f) 45f else 90f) }
     fun resetNorth() = thread.post { setAzimuth(0f); setElevationAngle(90f) }
     fun setLook(look: MapLook) = thread.post { setLook(look) }
     fun setMapsDir(dir: File) = thread.post { setMapsDir(dir) }

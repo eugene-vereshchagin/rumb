@@ -88,7 +88,7 @@ fun ConfigureScreenPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings
         ) { v -> onChange { it.copy(compass = v) } }
         SwitchRow(t("show_zoom_buttons_navigation"), checked = s.zoomButtons) { v -> onChange { it.copy(zoomButtons = v) } }
         SwitchRow(t("app_scale_bar"), checked = s.scaleBar) { v -> onChange { it.copy(scaleBar = v) } }
-        for (e in listOf(ScreenElement.MENU, ScreenElement.PROFILE, ScreenElement.SEARCH, ScreenElement.MY_LOCATION)) {
+        for (e in listOf(ScreenElement.MENU, ScreenElement.PROFILE, ScreenElement.SEARCH, ScreenElement.MODE_3D, ScreenElement.MY_LOCATION)) {
             SwitchRow(t(e.titleKey), e.descrKey?.let { t(it) }, checked = s.shows(e)) { v -> toggle(e, v) }
         }
         Spacer(Modifier.height(24.dp))

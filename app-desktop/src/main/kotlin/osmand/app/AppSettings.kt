@@ -8,11 +8,16 @@ import osmand.bridge.style.styleSettingsFor
 import java.io.File
 import java.util.Properties
 
-/** Папки приложения по XDG (Linux). Для Windows/macOS — потом. */
+/** Папки приложения по XDG (Linux): `~/.config/rumb`, `~/.local/share/rumb`, `~/.cache/rumb`. Для Windows/macOS — потом. */
 object AppPaths {
+    /** Имя приложения в путях (проект называется Rumb / Румб). */
+    const val NAME = "rumb"
+    /** Прежнее имя (до 18.12.2026): из этих папок данные переносятся при первом запуске. */
+    const val LEGACY_NAME = "osmand-desktop"
+
     private val home = File(System.getProperty("user.home"))
-    private fun xdg(env: String, fallback: String) =
-        File(System.getenv(env)?.takeIf { it.isNotBlank() } ?: File(home, fallback).path, "osmand-desktop")
+    private fun xdg(env: String, fallback: String, name: String = NAME) =
+        File(System.getenv(env)?.takeIf { it.isNotBlank() } ?: File(home, fallback).path, name)
 
     val configDir: File get() = xdg("XDG_CONFIG_HOME", ".config")
     val dataDir: File get() = xdg("XDG_DATA_HOME", ".local/share")
@@ -20,6 +25,9 @@ object AppPaths {
     val defaultMapsDir: File get() = File(dataDir, "maps")
     /** Хранилище точек и треков (git-репозиторий). */
     val defaultStoreDir: File get() = File(dataDir, "store")
+
+    val legacyConfigDir: File get() = xdg("XDG_CONFIG_HOME", ".config", LEGACY_NAME)
+    val legacyDataDir: File get() = xdg("XDG_DATA_HOME", ".local/share", LEGACY_NAME)
 }
 
 /** Дневной/ночной режим карты (как в OsmAnd; «авто» — по восходу и закату в центре карты). */
@@ -40,7 +48,8 @@ enum class ScreenElement(val titleKey: String, val descrKey: String? = null) {
     MENU("app_menu", "app_el_menu_descr"),
     PROFILE("switch_profile", "app_el_profile_descr"),
     SEARCH("shared_string_search", "app_el_search_descr"),
-    MY_LOCATION("shared_string_my_location", "app_el_my_location_descr");
+    MY_LOCATION("shared_string_my_location", "app_el_my_location_descr"),
+    MODE_3D("map_3d_mode_action", "app_el_3d_descr");
 
     companion object {
         fun panel(p: WidgetPanel) = when (p) {
@@ -101,7 +110,7 @@ enum class MapOrientation(val titleKey: String) { NORTH("rotate_map_north_opt"),
 /** Тема интерфейса: светлая, тёмная или как карта (ночью — тёмная). */
 enum class ThemeMode { LIGHT, DARK, MAP }
 
-/** Настройки приложения; хранятся в ~/.config/osmand-desktop/settings.properties. */
+/** Настройки приложения; хранятся в ~/.config/rumb/settings.properties. */
 data class AppSettings(
     val mapsDir: File,
     val camera: Camera = Camera(lat = 41.6941, lon = 44.8015, zoom = 12f),
@@ -233,7 +242,7 @@ data class AppSettings(
         for ((pr, m) in profileStash) if (pr != profile) m.forEach { (k, v) -> p["profile.${pr.name}.$k"] = v }
         file.parentFile.mkdirs()
         val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.outputStream().use { p.store(it, "OsmAnd Desktop") }
+        tmp.outputStream().use { p.store(it, "Rumb") }
         if (!tmp.renameTo(file)) {
             tmp.copyTo(file, overwrite = true)
             tmp.delete()

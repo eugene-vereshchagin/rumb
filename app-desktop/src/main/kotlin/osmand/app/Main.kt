@@ -67,6 +67,8 @@ fun main() {
     // ломает отрисовку ядра — карта выходит пустой. Карта и так приходит готовой картинкой.
     // Поэкспериментировать: -Dskiko.renderApi=OPENGL (или ./gradlew :app-desktop:run -PskikoApi=OPENGL).
     if (System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "SOFTWARE")
+    // первый запуск под именем Rumb: данные из папок osmand-desktop переезжают
+    runCatching { LegacyMigration.run() }.onFailure { System.err.println("[rumb] переезд не удался: $it") }
     val settings = MutableStateFlow(AppSettings.load())
     AppProxy.apply(settings.value.proxy)
     val stylesDir = OsmAndCoreRuntime.defaultStylesDir()
@@ -172,7 +174,7 @@ private fun runApp(
     }
     Window(
         onCloseRequest = ::quit,
-        title = "OsmAnd Desktop",
+        title = strings("app_name"),
         // значок — роза ветров (scripts/make-icon.py); PNG: SVG в значке окна X11 не берётся
         icon = appIcon,
         state = windowState,
@@ -268,7 +270,7 @@ private fun LocationOnMap(location: osmand.app.location.LocationService, map: Ma
     val keepOn = s.keepScreenOn && screen.following && st.status != osmand.app.location.LocationStatus.OFF
     androidx.compose.runtime.DisposableEffect(keepOn) {
         val proc = if (keepOn) runCatching {
-            ProcessBuilder("systemd-inhibit", "--what=idle:sleep", "--who=OsmAnd Desktop", "--why=Карта ведётся за местом",
+            ProcessBuilder("systemd-inhibit", "--what=idle:sleep", "--who=Rumb", "--why=Карта ведётся за местом",
                 "--mode=block", "sleep", "infinity").redirectErrorStream(true).start()
         }.getOrNull() else null
         onDispose { proc?.destroy() }
