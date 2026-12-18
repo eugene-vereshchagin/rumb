@@ -69,7 +69,7 @@ private const val BASEMAP = "World_basemap_2.obf.zip"
 fun continentName(key: String) = LocalStrings.current.or("app_continent_$key", key)
 
 @Composable
-fun MapsPanel(manager: MapsManager, onSelectArea: () -> Unit = {}) {
+fun MapsPanel(manager: MapsManager, onSelectArea: () -> Unit = {}, onSelectMine: () -> Unit = {}) {
     val installed by manager.installed.collectAsState()
     val catalog by manager.catalogState.collectAsState()
     val downloads by manager.downloads.collectAsState()
@@ -98,7 +98,7 @@ fun MapsPanel(manager: MapsManager, onSelectArea: () -> Unit = {}) {
         }
         when (tab) {
             0 -> InstalledList(installed, catalog, downloads, manager, onDelete = { toDelete = it })
-            else -> RegionCatalog(catalog, installed, downloads, manager, onSelectArea)
+            else -> RegionCatalog(catalog, installed, downloads, manager, onSelectArea, onSelectMine)
         }
     }
 

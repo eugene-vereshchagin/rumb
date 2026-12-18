@@ -664,7 +664,13 @@ fun MainScreen(
                             screen.panel = Panel.MY_PLACES
                         })
                         Panel.VISITS -> VisitsPanel(places, map, s, screen.visits)
-                        Panel.MAPS -> MapsPanel(maps, onSelectArea = { screen.areaSelect = true; screen.panel = null })
+                        Panel.MAPS -> MapsPanel(maps, onSelectArea = { screen.areaSelect = true; screen.panel = null }, onSelectMine = {
+                            uiScope.launch {
+                                val cat = (maps.catalogState.value as? osmand.app.CatalogState.Loaded)?.maps ?: return@launch
+                                val locs = places.coverage()
+                                withContext(Dispatchers.Default) { maps.selectPlaces(locs, cat) }
+                            }
+                        })
                         Panel.ROUTE -> RoutePanel(screen.route, routes, s, elevation,
                             onChange = { f -> settings.value = f(settings.value) },
                             onSave = { name ->

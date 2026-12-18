@@ -367,6 +367,22 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false)
         out
     }
 
+    /**
+     * Где есть мои данные: точки и вершины треков (всех, не только показанных), по одной на
+     * клетку ≈5 км — для «скачать карты вокруг моих точек и треков».
+     */
+    suspend fun coverage(): List<Pair<Double, Double>> = withContext(ioDispatcher) {
+        val s = store ?: return@withContext emptyList()
+        val cells = HashMap<Long, Pair<Double, Double>>()
+        fun add(x: Int, y: Int) { cells.putIfAbsent((x.toLong() shr 18 shl 20) or (y.toLong() shr 18), MercatorMath.lat(y) to MercatorMath.lon(x)) }
+        s.allPoints.filter { !it.deleted }.forEach { add(MercatorMath.x31(it.lon), MercatorMath.y31(it.lat)) }
+        s.allTracks.filter { !it.deleted }.forEach { t ->
+            val shape = runCatching { geometry.load(s.trackFile(t.id), t.sha256) }.getOrNull() ?: return@forEach
+            for ((xs, ys) in shape.segments) for (i in xs.indices) add(xs[i], ys[i])
+        }
+        cells.values.toList()
+    }
+
     /** Показанные линии треков и чьи они: для щелчка по треку. */
     @Volatile private var shownLines: List<Pair<String, MapTrackLine>> = emptyList()
 

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -42,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -93,6 +95,7 @@ fun RegionCatalog(
     downloads: Map<String, DownloadState>,
     manager: MapsManager,
     onSelectArea: () -> Unit,
+    onSelectMine: () -> Unit = {},
 ) {
     val t = LocalStrings.current
     val regions by manager.regions.collectAsState()
@@ -109,6 +112,9 @@ fun RegionCatalog(
                 placeholder = { Text(tr("app_search_regions")) }, modifier = Modifier.weight(1f))
             Hint(tr("app_select_area_hint")) {
                 IconButton(onClick = onSelectArea) { Icon(Icons.Filled.CropFree, tr("app_select_area")) }
+            }
+            Hint(tr("app_select_mine_hint")) {
+                IconButton(onClick = onSelectMine) { Icon(Icons.Filled.Place, tr("app_select_mine_hint")) }
             }
             Hint(tr("app_refresh_catalog")) {
                 IconButton(onClick = { manager.loadCatalog(refresh = true) }) { Icon(Icons.Filled.Refresh, tr("app_refresh_catalog")) }
@@ -158,7 +164,10 @@ fun RegionCatalog(
         // есть ли у региона что-то в каталоге (своё или у частей)
         fun hasFiles(r: Region): Boolean = r.downloadName?.let { files[it] } != null || r.children.any(::hasFiles)
 
-        LazyColumn(Modifier.fillMaxSize()) {
+        // выбор вставляется над списком — показать его, а не оставить за краем
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(selection) { if (selection != null) listState.scrollToItem(0) }
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             selection?.let { sel ->
                 item(key = "selection") {
                     val all = sel.flatMap { manager.bundle(it, files, kinds) }.distinct()

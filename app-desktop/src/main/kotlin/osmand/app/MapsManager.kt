@@ -132,6 +132,19 @@ class MapsManager(mapsDir: File, private val onMapsChanged: (Set<MapKind>) -> Un
     }
 
     /**
+     * Регионы, где лежат места [locs] (мои точки и треки): самый мелкий регион с картой у
+     * каждого места. Уже скачанные тоже попадают в выбор — у них просто нечего качать.
+     */
+    fun selectPlaces(locs: List<Pair<Double, Double>>, maps: List<CatalogMap>): Int {
+        val reg = _regions.value ?: return 0
+        val files = filesByRegion(maps)
+        val hit = LinkedHashSet<Region>()
+        for ((la, lo) in locs) reg.at(la, lo).firstOrNull { r -> r.downloadName?.let { files[it]?.get(MapKind.MAP) } != null }?.let(hit::add)
+        selection.value = hit.filter { r -> r.descendants().none { it in hit } }.sortedBy { it.name }
+        return hit.size
+    }
+
+    /**
      * Регионы со скачанной картой для заливки: зелёные — свежие, оранжевые — вышло обновление
      * (цвета как в OsmAnd: map_region_downloaded_fill / map_region_outdated_fill).
      */
