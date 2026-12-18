@@ -354,7 +354,8 @@ fun MainScreen(
                         ?: ll?.let { places.pick(it.first, it.second, upp, radius) }
                     // трек — если щёлкнули прямо по линии (ближе, чем значок карты)
                     val track = if (own == null && s.showTracks) ll?.let { places.pickTrack(it.first, it.second, upp, 9.0 * density.density) } else null
-                    val poi = if (own == null && track == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
+                    val layerPoi = if (own == null && track == null && s.poiLayerOn) ll?.let { search.poi.at(it.first, it.second, upp, radius) } else null
+                    val poi = if (own == null && track == null && layerPoi == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
                     uiScope.launch {
                         when {
                             own != null -> {
@@ -368,6 +369,9 @@ fun MainScreen(
                                 screen.places.trackId = track
                                 screen.panel = Panel.MY_PLACES
                             }
+                            layerPoi != null -> pick = MapPick(pos, layerPoi.lat, layerPoi.lon,
+                                layerPoi.name.ifBlank { osmand.app.search.SearchService.poiName(uiLangNow, layerPoi.key) },
+                                poiInfo(layerPoi.tags + listOfNotNull(layerPoi.category?.let { it to layerPoi.subtype }), uiLangNow))
                             poi != null -> pick = MapPick(pos, poi.lat, poi.lon, poi.name, poiInfo(poi.tags, uiLangNow))
                         }
                     }

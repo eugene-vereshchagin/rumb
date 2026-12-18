@@ -20,6 +20,8 @@ class SearchService {
     private var search: MapSearch? = null
     private var key: Triple<String, Boolean, String>? = null
     private var mapsKey: List<Pair<String, Long>>? = null
+    /** Слой мест выбранных типов на любом масштабе. */
+    val poi = PoiService()
     private val _results = MutableStateFlow(SearchResults())
     val results: StateFlow<SearchResults> = _results
 

@@ -46,6 +46,11 @@ object MarkerIcons {
         }?.sorted() ?: emptyList()
     }
 
+    private val iconSet: Set<String> by lazy { allIcons.toHashSet() }
+
+    /** Значок места OsmAnd: первый из вариантов, для которого есть `mx_<имя>.svg`. */
+    fun poiIcon(vararg candidates: String?): String? = candidates.firstOrNull { it != null && it in iconSet }
+
     /** Палитра избранного OsmAnd (ColorDialogs), без прозрачности. */
     val PALETTE = listOf(
         "#eecc22", "#d00d0d", "#ff5020", "#eeee10", "#88e030", "#00842b",

@@ -1,5 +1,7 @@
 package osmand.app.ui
 
+import androidx.compose.foundation.background
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Timeline
@@ -54,6 +57,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
     MY_POINTS("app_quick_my_points", androidx.compose.material.icons.Icons.Filled.Place),
     MY_TRACKS("app_quick_my_tracks", androidx.compose.material.icons.Icons.Filled.Timeline),
     MAP_POI("app_quick_map_poi", androidx.compose.material.icons.Icons.Filled.Storefront),
+    ANY_ZOOM_POI("app_quick_any_zoom_poi", androidx.compose.material.icons.Icons.Filled.TravelExplore),
     POI_LABELS("app_quick_poi_labels", androidx.compose.material.icons.Icons.AutoMirrored.Filled.Label),
     CONTOURS("app_quick_contours", androidx.compose.material.icons.Icons.Filled.Terrain),
     RELIEF("app_quick_relief", androidx.compose.material.icons.Icons.Filled.Landscape),
@@ -74,6 +78,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             MY_POINTS -> s.showPoints
             MY_TRACKS -> s.showTracks
             MAP_POI -> !style("hideIcons")
+            ANY_ZOOM_POI -> s.poiLayerOn
             POI_LABELS -> !style("hidePOILabels")
             CONTOURS -> (s.styleValues["contourLines"].takeUnless { it.isNullOrEmpty() } ?: CONTOURS_DEFAULT) != "disabled"
             RELIEF -> s.terrainRelief
@@ -96,6 +101,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             MY_POINTS -> s.copy(showPoints = v)
             MY_TRACKS -> s.copy(showTracks = v)
             MAP_POI -> style("hideIcons", !v)
+            ANY_ZOOM_POI -> s.copy(poiLayerOn = v)
             POI_LABELS -> style("hidePOILabels", !v)
             CONTOURS -> s.copy(styleValues = s.styleValues + ("contourLines" to if (v) CONTOURS_DEFAULT else "disabled"))
             RELIEF -> s.copy(terrainRelief = v)
@@ -113,7 +119,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
     }
 
     companion object {
-        val DEFAULT_PINNED = listOf(MAP_POI, MY_POINTS, MY_TRACKS, HIKING, CONTOURS)
+        val DEFAULT_PINNED = listOf(MAP_POI, ANY_ZOOM_POI, MY_POINTS, MY_TRACKS, HIKING, CONTOURS)
     }
 }
 
@@ -129,6 +135,21 @@ fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit,
             Text(t("app_quick_show"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (q in QuickToggle.entries.filter { !it.trail }) Chip(t(q.key), q.isOn(s)) { v -> onChange { q.set(it, v) } }
+            }
+            // места выбранных типов на любом масштабе (свой слой, не стиль карты)
+            Text(t("app_poi_layer_title"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (p in osmand.app.search.PoiPreset.entries) {
+                    val on = s.poiLayerOn && p in s.poiLayer
+                    FilterChip(selected = on, onClick = {
+                        onChange { st ->
+                            val set = if (on) st.poiLayer - p else (if (st.poiLayerOn) st.poiLayer else emptySet()) + p
+                            st.copy(poiLayer = set, poiLayerOn = set.isNotEmpty())
+                        }
+                    }, label = { Text(t(p.titleKey)) }, leadingIcon = {
+                        androidx.compose.foundation.layout.Box(Modifier.size(10.dp).background(androidx.compose.ui.graphics.Color(p.color), androidx.compose.foundation.shape.CircleShape))
+                    })
+                }
             }
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Text(t("app_quick_trails"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
