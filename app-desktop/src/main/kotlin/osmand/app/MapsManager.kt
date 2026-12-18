@@ -11,11 +11,16 @@ import kotlinx.coroutines.launch
 import osmand.bridge.maps.CatalogMap
 import osmand.bridge.maps.MapCatalog
 import osmand.bridge.maps.MapDownloader
+import osmand.bridge.maps.MapKind
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Установленная карта (.obf в папке карт). */
-data class InstalledMap(val file: File, val title: String, val continent: String, val sizeBytes: Long, val modified: Long)
+/** Установленная карта (.obf в папке карт) или файл высот (.tif в папке geotiff). */
+data class InstalledMap(val file: File, val title: String, val continent: String, val sizeBytes: Long, val modified: Long,
+                        val kind: MapKind = MapKind.MAP) {
+    /** Путь в папке карт, как [CatalogMap.targetPath]. */
+    val path: String get() = if (kind == MapKind.HEIGHTMAP) "${CatalogMap.GEOTIFF_DIR}/${file.name}" else file.name
+}
 
 sealed interface CatalogState {
     data object Idle : CatalogState
@@ -55,6 +60,9 @@ class MapsManager(mapsDir: File, private val onMapsChanged: () -> Unit) {
         refreshInstalled()
     }
 
+    /** Папка файлов высот (как `geotiff/` у OsmAnd). */
+    val heightmapDir: File get() = File(_mapsDir.value, CatalogMap.GEOTIFF_DIR)
+
     fun setMapsDir(dir: File) {
         _mapsDir.value = dir
         refreshInstalled()
@@ -63,10 +71,14 @@ class MapsManager(mapsDir: File, private val onMapsChanged: () -> Unit) {
     fun refreshInstalled() {
         val files = _mapsDir.value.listFiles { f -> f.isFile && f.name.endsWith(".obf") && !f.name.startsWith(".") }
             ?: emptyArray()
-        _installed.value = files.map { f ->
+        val heights = heightmapDir.listFiles { f -> f.isFile && f.name.endsWith(".tif") && !f.name.startsWith(".") } ?: emptyArray()
+        _installed.value = (files.map { f ->
             val (title, continent) = MapCatalog.describe(f.name + ".zip")
             InstalledMap(f, title, continent, f.length(), f.lastModified())
-        }.sortedBy { it.title }
+        } + heights.map { f ->
+            val (title, continent) = MapCatalog.describe(f.name)
+            InstalledMap(f, title, continent, f.length(), f.lastModified(), MapKind.HEIGHTMAP)
+        }).sortedWith(compareBy({ it.title }, { it.kind }))
     }
 
     fun loadCatalog(refresh: Boolean = false) {

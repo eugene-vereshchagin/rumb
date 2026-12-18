@@ -34,6 +34,24 @@ enum class CompassMode { ALWAYS, ROTATED, HIDDEN }
 /** Панели виджетов, как в OsmAnd. */
 enum class WidgetPanel(val titleKey: String) { LEFT("map_widget_left"), RIGHT("map_widget_right"), TOP("top_widgets_panel"), BOTTOM("bottom_widgets_panel") }
 
+/** Отключаемые элементы экрана карты (у каждого профиля свои). */
+enum class ScreenElement(val titleKey: String, val descrKey: String? = null) {
+    PANEL_TOP("top_widgets_panel"), PANEL_LEFT("map_widget_left"), PANEL_RIGHT("map_widget_right"), PANEL_BOTTOM("bottom_widgets_panel"),
+    MENU("app_menu", "app_el_menu_descr"),
+    PROFILE("switch_profile", "app_el_profile_descr"),
+    SEARCH("shared_string_search", "app_el_search_descr"),
+    MY_LOCATION("shared_string_my_location", "app_el_my_location_descr");
+
+    companion object {
+        fun panel(p: WidgetPanel) = when (p) {
+            WidgetPanel.TOP -> PANEL_TOP
+            WidgetPanel.LEFT -> PANEL_LEFT
+            WidgetPanel.RIGHT -> PANEL_RIGHT
+            WidgetPanel.BOTTOM -> PANEL_BOTTOM
+        }
+    }
+}
+
 /** Виджет на карте; [panels] — куда его можно поставить (первая — по умолчанию). */
 enum class WidgetKind(val titleKey: String, val descrKey: String?, val panels: List<WidgetPanel>, val developer: Boolean = false) {
     COORDS_CURSOR("app_widget_coords_cursor", "app_widget_coords_cursor_descr", listOf(WidgetPanel.TOP, WidgetPanel.BOTTOM)),
@@ -66,7 +84,16 @@ val DEFAULT_WIDGETS = listOf(
  * Профиль, как в OsmAnd: свой набор настроек карты, экрана и единиц. Общие настройки
  * (язык, папки, прокси, источник местоположения) — одни на всё приложение.
  */
-enum class AppProfile(val titleKey: String) { BROWSE("app_mode_default"), CAR("app_mode_car") }
+enum class AppProfile(val titleKey: String) {
+    BROWSE("app_mode_default"),
+    /** В движении: ведение за местом (на ноутбуке — один профиль на машину, велосипед и пешком). */
+    MOVING("app_profile_moving");
+
+    companion object {
+        /** По имени из файла; «CAR» — прежнее имя профиля «В движении». */
+        fun of(name: String?): AppProfile? = if (name == "CAR") MOVING else entries.firstOrNull { it.name == name }
+    }
+}
 
 /** Ориентация карты при ведении за местом (OsmAnd «Ориентация карты»). */
 enum class MapOrientation(val titleKey: String) { NORTH("rotate_map_north_opt"), BEARING("rotate_map_bearing_opt") }
@@ -109,6 +136,8 @@ data class AppSettings(
     val compass: CompassMode = CompassMode.ROTATED,
     val zoomButtons: Boolean = true,
     val scaleBar: Boolean = true,
+    /** Скрытые элементы экрана: панели виджетов и кнопки. */
+    val hidden: Set<ScreenElement> = emptySet(),
     /** Прокси для загрузок: «хост:порт» или пусто. */
     val proxy: String = "",
     // Профили
@@ -127,6 +156,8 @@ data class AppSettings(
 ) {
     /** Действующий масштаб: заданный или системный. */
     val effectiveScale: Float get() = if (uiScale > 0f) uiScale else UiScale.system
+    fun shows(e: ScreenElement) = e !in hidden
+
     /** Все настройки плоско, как ключи файла (текущий профиль — без префикса). */
     fun flat(): Properties {
         val p = Properties()
@@ -158,6 +189,7 @@ data class AppSettings(
         p["screen.compass"] = compass.name
         p["screen.zoomButtons"] = zoomButtons.toString()
         p["screen.scaleBar"] = scaleBar.toString()
+        p["screen.hidden"] = hidden.joinToString(",") { it.name }
         p["proxy"] = proxy
         styleValues.forEach { (k, v) -> p["style.$k"] = v }
         p["nav.orientation"] = mapOrientation.name
@@ -225,7 +257,7 @@ data class AppSettings(
         /** Умолчания профиля поверх настроек, от которых он создаётся. */
         fun profileDefaults(pr: AppProfile): Map<String, String> = when (pr) {
             AppProfile.BROWSE -> emptyMap()
-            AppProfile.CAR -> mapOf(
+            AppProfile.MOVING -> mapOf(
                 "map.style" to MapStyles.ROAD,
                 "map.dayNight" to DayNight.AUTO.name,
                 "map.textScale" to "1.2",
@@ -244,8 +276,12 @@ data class AppSettings(
                 storeDir = System.getProperty("osmand.storeDir")?.let(::File) ?: AppPaths.defaultStoreDir)
             if (!file.isFile) return def
             val raw = Properties()
-            file.inputStream().use { raw.load(it) }
-            val active = AppProfile.entries.firstOrNull { it.name == raw.getProperty("profile") } ?: AppProfile.BROWSE
+            file.inputStream().use { input ->
+                val read = Properties().apply { load(input) }
+                // «CAR» → «MOVING» (профиль переименован 18.12.2026)
+                for (k in read.stringPropertyNames()) raw[k.replace("profile.CAR.", "profile.MOVING.")] = read.getProperty(k)
+            }
+            val active = AppProfile.of(raw.getProperty("profile")) ?: AppProfile.BROWSE
             val stash = HashMap<AppProfile, Map<String, String>>()
             for (pr in AppProfile.entries) {
                 val pre = "profile.${pr.name}."
@@ -313,8 +349,10 @@ data class AppSettings(
                 compass = e("screen.compass", CompassMode.entries.toTypedArray(), def.compass),
                 zoomButtons = b("screen.zoomButtons") ?: true,
                 scaleBar = b("screen.scaleBar") ?: true,
+                hidden = (p.getProperty("screen.hidden") ?: "").split(',')
+                    .mapNotNull { n -> ScreenElement.entries.firstOrNull { it.name == n.trim() } }.toSet(),
                 proxy = p.getProperty("proxy") ?: "",
-                profile = AppProfile.entries.firstOrNull { it.name == p.getProperty("profile") } ?: AppProfile.BROWSE,
+                profile = AppProfile.of(p.getProperty("profile")) ?: AppProfile.BROWSE,
                 profileStash = def.profileStash,
                 mapOrientation = e("nav.orientation", MapOrientation.entries.toTypedArray(), MapOrientation.NORTH),
                 markerLow = b("nav.markerLow") ?: false,

@@ -60,6 +60,7 @@ import osmand.app.DownloadState
 import osmand.app.InstalledMap
 import osmand.app.MapsManager
 import osmand.bridge.maps.CatalogMap
+import osmand.bridge.maps.MapKind
 
 private const val BASEMAP = "World_basemap_2.obf.zip"
 
@@ -85,7 +86,7 @@ fun MapsPanel(manager: MapsManager) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(tr("app_tab_installed", installed.size)) })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(tr("shared_string_download")) })
         }
-        val hasBasemap = installed.any { it.file.name + ".zip" == BASEMAP }
+        val hasBasemap = installed.any { it.kind == MapKind.MAP && it.file.name + ".zip" == BASEMAP }
         val basemap = (catalog as? CatalogState.Loaded)?.maps?.firstOrNull { it.fileName == BASEMAP }
         if (!hasBasemap) {
             BasemapBanner(basemap, downloads[BASEMAP], onDownload = { basemap?.let(manager::download) })
@@ -155,15 +156,15 @@ private fun InstalledList(
         }
         return
     }
-    val byName = (catalog as? CatalogState.Loaded)?.maps?.associateBy { it.obfName } ?: emptyMap()
+    val byName = (catalog as? CatalogState.Loaded)?.maps?.associateBy { it.targetPath } ?: emptyMap()
     LazyColumn(Modifier.fillMaxSize()) {
-        items(installed, key = { it.file.name }) { m ->
-            val remote = byName[m.file.name]
+        items(installed, key = { it.path }) { m ->
+            val remote = byName[m.path]
             // Карты выходят раз в недели; запас в сутки — на часовые пояса и время из zip-архива
             val updatable = remote != null && remote.timestamp - m.modified > 24 * 3600_000L
             val dl = remote?.let { downloads[it.fileName] }
             ListItem(
-                headlineContent = { Text(m.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                headlineContent = { KindTitle(m.title, m.kind) },
                 supportingContent = {
                     Column {
                         Text(tr("app_map_line", continentName(m.continent), LocalStrings.current.formatSize(m.sizeBytes), LocalStrings.current.formatDate(m.modified)))
@@ -199,7 +200,17 @@ private fun CatalogList(
     manager: MapsManager,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
+    // что показывать: карты или файлы высот (OsmAnd: «Карты рельефа 3D»)
+    var kind by rememberSaveable { mutableStateOf(MapKind.MAP) }
     Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(start = 12.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (k in MapKind.entries) {
+                androidx.compose.material3.FilterChip(selected = kind == k, onClick = { kind = k },
+                    label = { Text(tr(if (k == MapKind.MAP) "app_kind_maps" else "app_kind_heightmaps")) })
+            }
+        }
+        if (kind == MapKind.HEIGHTMAP) Text(tr("app_heightmaps_descr"), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = query,
@@ -223,9 +234,9 @@ private fun CatalogList(
                 Button(onClick = { manager.loadCatalog(refresh = true) }) { Text(tr("retry")) }
             }
             is CatalogState.Loaded -> {
-                val installedNames = installed.map { it.file.name }.toSet()
+                val installedNames = installed.map { it.path }.toSet()
                 val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-                val filtered = catalog.maps.filter { m ->
+                val filtered = catalog.maps.filter { it.kind == kind }.filter { m ->
                     val hay = (m.title + " " + m.fileName).lowercase()
                     words.all { it in hay }
                 }
@@ -243,7 +254,7 @@ private fun CatalogList(
                             }
                         }
                         items(maps, key = { it.fileName }) { m ->
-                            CatalogRow(m, m.obfName in installedNames, downloads[m.fileName], manager)
+                            CatalogRow(m, m.targetPath in installedNames, downloads[m.fileName], manager)
                         }
                     }
                     if (filtered.isEmpty()) {
@@ -295,5 +306,17 @@ private fun DownloadProgress(dl: DownloadState?, onCancel: () -> Unit, onDismiss
         LinearProgressIndicator({ dl.progress }, Modifier.weight(1f))
         Text("%d%%".format((dl.progress * 100).toInt()), style = MaterialTheme.typography.labelSmall)
         IconButton(onClick = onCancel, modifier = Modifier.size(28.dp)) { Icon(Icons.Filled.Close, tr("shared_string_cancel"), Modifier.width(18.dp)) }
+    }
+}
+
+/** Название карты; у файла высот — с пометкой «высоты». */
+@Composable
+private fun KindTitle(title: String, kind: MapKind) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (kind == MapKind.HEIGHTMAP) Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.padding(start = 8.dp)) {
+            Text(tr("app_kind_heightmap_tag"), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
+        }
     }
 }

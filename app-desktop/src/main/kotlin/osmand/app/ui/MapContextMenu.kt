@@ -5,6 +5,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.StarOutline
+import androidx.compose.material.icons.filled.Terrain
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import osmand.app.i18n.LocalStrings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -21,21 +26,44 @@ import kotlin.math.roundToInt
 /** Место на карте, по которому щёлкнули правой кнопкой. */
 data class MapPick(val pos: Offset, val lat: Double, val lon: Double)
 
-/** Меню точки карты: координаты (копировать) и новая точка в «Моих местах». */
+/** Меню точки карты: координаты и высота (копировать), новая точка в «Моих местах». */
 @Composable
-fun MapContextMenu(pick: MapPick, format: osmand.app.CoordFormat, onDismiss: () -> Unit, onAddPoint: (MapPick) -> Unit) {
+fun MapContextMenu(
+    pick: MapPick, format: osmand.app.CoordFormat, units: osmand.app.LengthUnits, elevation: osmand.app.ElevationService,
+    onDismiss: () -> Unit, onOpenMaps: () -> Unit, onAddPoint: (MapPick) -> Unit,
+) {
     val coords = format.format(pick.lat, pick.lon)
+    // высота: null — ещё считается, NaN — нет файла высот для этого места
+    val height by produceState<Float?>(null, pick) { value = elevation.height(pick.lat, pick.lon) ?: Float.NaN }
+    val feet = units == osmand.app.LengthUnits.MI_FT
+    val t = LocalStrings.current
+    val heightText = height?.takeIf { !it.isNaN() }?.let {
+        "%.0f %s".format(t.locale, if (feet) it / 0.3048f else it, t(if (feet) "foot" else "m"))
+    }
+    fun copy(text: String) = runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
     Box(Modifier.offset { IntOffset(pick.pos.x.roundToInt(), pick.pos.y.roundToInt()) }) {
         DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
             TrackPopup()
             DropdownMenuItem(
                 text = { Text(coords) },
                 leadingIcon = { Icon(Icons.Filled.ContentCopy, tr("shared_string_copy")) },
-                onClick = {
-                    runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(coords), null) }
-                    onDismiss()
-                },
+                onClick = { copy(coords); onDismiss() },
             )
+            when {
+                heightText != null -> DropdownMenuItem(
+                    text = { Text(tr("app_elevation_value", heightText)) },
+                    leadingIcon = { Icon(Icons.Filled.Terrain, tr("altitude")) },
+                    onClick = { copy(heightText.substringBefore(' ')); onDismiss() },
+                )
+                height == null -> DropdownMenuItem(text = { Text(tr("altitude") + ": …") }, leadingIcon = { Icon(Icons.Filled.Terrain, null) },
+                    onClick = {}, enabled = false)
+                // нет файла высот — подсказка, где взять
+                else -> DropdownMenuItem(
+                    text = { Text(tr("app_elevation_none"), style = MaterialTheme.typography.bodySmall) },
+                    leadingIcon = { Icon(Icons.Filled.Terrain, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    onClick = { onDismiss(); onOpenMaps() },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(tr("favourites_context_menu_add")) },
                 leadingIcon = { Icon(Icons.Filled.StarOutline, null) },

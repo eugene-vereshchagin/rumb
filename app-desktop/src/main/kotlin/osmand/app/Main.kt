@@ -1,5 +1,8 @@
 package osmand.app
 
+import java.io.File
+import androidx.compose.ui.graphics.toComposeImageBitmap
+
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -71,12 +74,17 @@ fun main() {
     // Ядро запускаем и ждём ДО создания окна: иначе OpenGL-контекст интерфейса мешает его запуску
     val map = MapController(settings.value, settings.value.mapLook(styles, isNight(settings.value, settings.value.camera)), stylesDir)
     val startError = map.awaitReady()?.let { it.message ?: it.toString() }
-    val maps = MapsManager(settings.value.mapsDir, onMapsChanged = map::rescanMaps)
+    lateinit var elevation: ElevationService
+    val maps = MapsManager(settings.value.mapsDir, onMapsChanged = {
+        map.rescanMaps()
+        kotlinx.coroutines.runBlocking { elevation.setDir(File(settings.value.mapsDir, osmand.bridge.maps.CatalogMap.GEOTIFF_DIR)) }
+    })
+    elevation = ElevationService(maps.heightmapDir)
     val places = PlacesController(settings.value.storeDir)
     val search = osmand.app.search.SearchService()
     val location = osmand.app.location.LocationService(places::trackFile)
 
-    runApp(settings, map, maps, startError, styles, places, search, location)
+    runApp(settings, map, maps, startError, styles, places, search, location, elevation)
 
     // Освобождение нативных ресурсов ядра при выходе роняет драйвер — выходим без деструкторов,
     // сохранив настройки и положение карты
@@ -94,6 +102,7 @@ private fun runApp(
     places: PlacesController,
     search: osmand.app.search.SearchService,
     location: osmand.app.location.LocationService,
+    elevation: ElevationService,
 ) = application(exitProcessOnExit = false) {
     val screen = remember { ScreenState() }
     // Выход — только так: Compose после закрытия окна вызвал бы System.exit, а он запускает
@@ -132,6 +141,11 @@ private fun runApp(
     }
 
     val uiScope = rememberCoroutineScope()
+    val appIcon = remember {
+        Thread.currentThread().contextClassLoader.getResourceAsStream("icon/app.png")?.use {
+            androidx.compose.ui.graphics.painter.BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(it.readBytes()).toComposeImageBitmap())
+        }
+    }
     val windowState = rememberWindowState(
         placement = if (s.window?.maximized == true) WindowPlacement.Maximized else WindowPlacement.Floating,
         position = s.window?.let { WindowPosition(it.x.dp, it.y.dp) } ?: WindowPosition.PlatformDefault,
@@ -159,6 +173,8 @@ private fun runApp(
     Window(
         onCloseRequest = ::quit,
         title = "OsmAnd Desktop",
+        // значок — роза ветров (scripts/make-icon.py); PNG: SVG в значке окна X11 не берётся
+        icon = appIcon,
         state = windowState,
         onKeyEvent = { e ->
             if (e.type != KeyEventType.KeyDown) return@Window false
@@ -170,6 +186,8 @@ private fun runApp(
                 e.isCtrlPressed && (e.key == Key.Zero || e.key == Key.NumPad0) -> {
                     settings.value = settings.value.copy(uiScale = 0f); true
                 }
+                // F10 — меню (и когда его кнопка скрыта)
+                e.key == Key.F10 -> { uiScope.launch { if (screen.drawer.isOpen) screen.drawer.close() else screen.drawer.open() }; true }
                 e.key == Key.F3 -> { settings.value = settings.value.copy(showDebug = !settings.value.showDebug); true }
                 // Открыто меню или диалог — Escape закрывает только его
                 e.key == Key.Escape && OpenPopups.count > 0 -> false
@@ -184,7 +202,7 @@ private fun runApp(
                     val list = osmand.app.AppProfile.entries
                     val next = list[(list.indexOf(settings.value.profile) + 1) % list.size]
                     settings.value = settings.value.switchProfile(next)
-                    screen.following = next == osmand.app.AppProfile.CAR && settings.value.location.kind != osmand.app.location.LocationKind.OFF
+                    screen.following = next == osmand.app.AppProfile.MOVING && settings.value.location.kind != osmand.app.location.LocationKind.OFF
                     true
                 }
                 e.isCtrlPressed && e.key == Key.Comma -> {
@@ -207,7 +225,7 @@ private fun runApp(
         val density = remember(base, s.effectiveScale) { Density(base.density * s.effectiveScale, base.fontScale) }
         CompositionLocalProvider(LocalStrings provides strings, LocalDensity provides density) {
             AppTheme(dark) {
-                MainScreen(map, maps, settings, screen, startError, styles, night, places, search, location)
+                MainScreen(map, maps, settings, screen, startError, styles, night, places, search, location, elevation)
                 PlacesOnMap(places, map, s, screen)
                 LocationOnMap(location, map, s, screen)
             }
@@ -224,7 +242,7 @@ private fun LocationOnMap(location: osmand.app.location.LocationService, map: Ma
     LaunchedEffect(s.location) { location.configure(s.location) }
     // запуск в «Автомобиле» — сразу ведём за местом
     LaunchedEffect(Unit) {
-        if (s.profile == osmand.app.AppProfile.CAR && s.location.kind != osmand.app.location.LocationKind.OFF) screen.following = true
+        if (s.profile == osmand.app.AppProfile.MOVING && s.location.kind != osmand.app.location.LocationKind.OFF) screen.following = true
     }
     val st by location.state.collectAsState()
     val px = LocalDensity.current.density

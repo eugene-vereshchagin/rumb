@@ -76,7 +76,7 @@ class WidgetData(val camera: Camera, val cursor: Pair<Double, Double>?, val loca
 @Composable
 fun WidgetPanelColumn(s: AppSettings, panel: WidgetPanel, data: WidgetData, modifier: Modifier = Modifier) {
     val kinds = s.widgets.filter { it.panel == panel }.map { it.kind }
-    if (kinds.isEmpty()) return
+    if (kinds.isEmpty() || !s.shows(osmand.app.ScreenElement.panel(panel))) return
     val now by rememberMinuteClock()
     // боковые панели — одной ширины, по самому широкому виджету (как в OsmAnd)
     val side = panel == WidgetPanel.LEFT || panel == WidgetPanel.RIGHT

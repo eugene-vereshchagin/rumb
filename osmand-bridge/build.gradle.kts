@@ -53,3 +53,13 @@ tasks.test {
         maxHeapSize = "1g"
     }
 }
+
+// Высоты по настоящему файлу — только по запросу: -PgeotiffDir=<папка с Heightmap_*.tif>
+tasks.test {
+    (findProperty("geotiffDir") as String?)?.let {
+        systemProperty("osmand.geotiffDir", it)
+        systemProperty("osmand.coreDir", rootProject.file("third_party/osmand-core/linux-x64").absolutePath)
+        outputs.upToDateWhen { false }
+        testLogging { showStandardStreams = true }
+    }
+}

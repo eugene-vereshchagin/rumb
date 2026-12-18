@@ -11,7 +11,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipInputStream
 
 /**
- * Скачивание карты: архив .obf.zip → временный файл → распаковка .obf в папку карт.
+ * Скачивание карты: архив .obf.zip → временный файл → распаковка .obf в папку карт
+ * (файл высот .tif не упакован — переименовывается в `geotiff/`).
  * Готовый файл появляется в папке только целиком (переименованием), поэтому ядро
  * никогда не видит недокачанную карту.
  */
@@ -31,10 +32,11 @@ class MapDownloader {
      * Блокирующий вызов; отмена — через [cancel]. Возвращает готовый файл .obf.
      */
     fun download(map: CatalogMap, mapsDir: File, cancel: AtomicBoolean, progress: (Float) -> Unit): File {
-        mapsDir.mkdirs()
-        val zipTmp = File(mapsDir, ".${map.fileName}.part")
-        val obfTmp = File(mapsDir, ".${map.obfName}.part")
-        val target = File(mapsDir, map.obfName)
+        val target = File(mapsDir, map.targetPath)
+        val dir = target.parentFile
+        dir.mkdirs()
+        val zipTmp = File(dir, ".${map.fileName}.part")
+        val obfTmp = File(dir, ".${map.obfName}.part")
         try {
             val req = HttpRequest.newBuilder(URI(map.downloadUrl)).GET().build()
             val resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream())
@@ -57,7 +59,8 @@ class MapDownloader {
                     }
                 }
             }
-            ZipInputStream(zipTmp.inputStream().buffered()).use { zip ->
+            if (!map.zipped) check(zipTmp.renameTo(obfTmp)) { "не удалось переименовать ${zipTmp.name}" }
+            else ZipInputStream(zipTmp.inputStream().buffered()).use { zip ->
                 while (true) {
                     val e = zip.nextEntry ?: throw IOException("в архиве нет .obf")
                     if (!e.isDirectory && e.name.endsWith(".obf")) {

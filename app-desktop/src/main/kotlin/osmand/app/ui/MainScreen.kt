@@ -26,11 +26,14 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.LocationDisabled
 import androidx.compose.material.icons.filled.LocationSearching
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -71,10 +74,16 @@ import osmand.app.i18n.tr
 import osmand.bridge.style.MapStyles
 import kotlin.math.abs
 
-/** Боковые панели; [titleKey] — строка OsmAnd. */
-enum class Panel(val titleKey: String) {
-    SEARCH("shared_string_search"), MY_PLACES("shared_string_my_places"), VISITS("app_visits"), MAPS("shared_string_maps"), CONFIGURE_MAP("configure_map"),
-    CONFIGURE_SCREEN("layer_map_appearance"), SETTINGS("shared_string_settings"),
+/**
+ * Боковые панели; [titleKey] — заголовок. [group] — панели группы «Настройки» (в меню — одним
+ * раскрывающимся пунктом: карта, экран, приложение, потом синхронизация); [perProfile] —
+ * настройки свои у профиля (в заголовке — имя профиля).
+ */
+enum class Panel(val titleKey: String, val group: Boolean = false, val perProfile: Boolean = false) {
+    SEARCH("shared_string_search"), MY_PLACES("shared_string_my_places"), VISITS("app_visits"), MAPS("shared_string_maps"),
+    CONFIGURE_MAP("app_cfg_map_title", group = true, perProfile = true),
+    CONFIGURE_SCREEN("app_cfg_screen_title", group = true, perProfile = true),
+    SETTINGS("app_cfg_app_title", group = true),
 }
 
 /** Состояние экрана, которое нужно и окну (горячие клавиши). */
@@ -87,6 +96,8 @@ class ScreenState {
     /** Карта ведётся за своим местом (до первого сдвига мышью). */
     var following by mutableStateOf(false)
     var importOpen by mutableStateOf(false)
+    /** Группа «Настройки» в меню раскрыта. */
+    var settingsOpen by mutableStateOf(false)
 }
 
 @Composable
@@ -101,6 +112,7 @@ fun MainScreen(
     places: PlacesController,
     search: osmand.app.search.SearchService,
     location: osmand.app.location.LocationService,
+    elevation: osmand.app.ElevationService,
 ) {
     val s by settings.collectAsState()
     val loc by location.state.collectAsState()
@@ -125,13 +137,14 @@ fun MainScreen(
 
     fun open(p: Panel) {
         screen.panel = p
+        if (p.group) screen.settingsOpen = true
         scope.launch { drawer.close() }
     }
 
     // Профиль: свои настройки карты и экрана; «Автомобиль» сразу ведёт карту за местом
     fun switchProfile(p: osmand.app.AppProfile) {
         settings.value = settings.value.switchProfile(p)
-        screen.following = p == osmand.app.AppProfile.CAR && settings.value.location.kind != osmand.app.location.LocationKind.OFF
+        screen.following = p == osmand.app.AppProfile.MOVING && settings.value.location.kind != osmand.app.location.LocationKind.OFF
     }
 
     ModalNavigationDrawer(
@@ -175,20 +188,6 @@ fun MainScreen(
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
                 NavigationDrawerItem(
-                    label = { Text(tr("configure_map")) },
-                    icon = { Icon(Icons.Filled.Layers, null) },
-                    selected = screen.panel == Panel.CONFIGURE_MAP,
-                    onClick = { open(Panel.CONFIGURE_MAP) },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-                NavigationDrawerItem(
-                    label = { Text(tr("layer_map_appearance")) },
-                    icon = { Icon(Icons.Filled.Dashboard, null) },
-                    selected = screen.panel == Panel.CONFIGURE_SCREEN,
-                    onClick = { open(Panel.CONFIGURE_SCREEN) },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-                NavigationDrawerItem(
                     label = { Text(tr("shared_string_maps")) },
                     icon = { Icon(Icons.Filled.Map, null) },
                     badge = { Text("${installed.size}") },
@@ -196,13 +195,38 @@ fun MainScreen(
                     onClick = { open(Panel.MAPS) },
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
+                // Настройки — одна группа: карта и экран (свои у профиля), приложение; потом синхронизация
+                val inGroup = screen.panel?.group == true
                 NavigationDrawerItem(
                     label = { Text(tr("shared_string_settings")) },
                     icon = { Icon(Icons.Filled.Settings, null) },
-                    selected = screen.panel == Panel.SETTINGS,
-                    onClick = { open(Panel.SETTINGS) },
+                    selected = inGroup && !screen.settingsOpen,
+                    onClick = { screen.settingsOpen = !screen.settingsOpen },
+                    badge = { Icon(if (screen.settingsOpen) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) },
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
+                if (screen.settingsOpen) {
+                    for ((panel, icon) in listOf(Panel.CONFIGURE_MAP to Icons.Filled.Layers, Panel.CONFIGURE_SCREEN to Icons.Filled.Dashboard,
+                        Panel.SETTINGS to Icons.Filled.Tune)) {
+                        NavigationDrawerItem(
+                            label = {
+                                Column {
+                                    Text(tr(when (panel) {
+                                        Panel.CONFIGURE_MAP -> "app_cfg_map"
+                                        Panel.CONFIGURE_SCREEN -> "app_cfg_screen"
+                                        else -> "app_cfg_app"
+                                    }))
+                                    if (panel.perProfile) Text(tr(s.profile.titleKey), style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            },
+                            icon = { Icon(icon, null) },
+                            selected = screen.panel == panel,
+                            onClick = { open(panel) },
+                            modifier = Modifier.padding(start = 28.dp, end = 12.dp),
+                        )
+                    }
+                }
                 NavigationDrawerItem(
                     label = { Text(tr("shared_string_about")) },
                     icon = { Icon(Icons.Filled.Info, null) },
@@ -250,7 +274,8 @@ fun MainScreen(
             })
 
             pick?.let { pk ->
-                MapContextMenu(pk, s.coordFormat, onDismiss = { pick = null }, onAddPoint = {
+                MapContextMenu(pk, s.coordFormat, s.units, elevation, onDismiss = { pick = null },
+                    onOpenMaps = { screen.panel = Panel.MAPS }, onAddPoint = {
                     screen.places.newPoint(it.lat, it.lon)
                     screen.panel = Panel.MY_PLACES
                 })
@@ -258,17 +283,17 @@ fun MainScreen(
 
             // Левый верхний угол: меню
             Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                    Hint(tr("app_menu")) {
+                if (s.shows(osmand.app.ScreenElement.MENU) || screen.panel != null) Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                    Hint(tr("app_menu") + " (F10)") {
                         IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Filled.Menu, tr("app_menu"))
                         }
                     }
                 }
                 // профиль — кнопка с его значком; выбор из списка
-                if (screen.panel == null) ProfileButton(s.profile, ::switchProfile)
+                if (screen.panel == null && s.shows(osmand.app.ScreenElement.PROFILE)) ProfileButton(s.profile, ::switchProfile)
                 // поиск, как в OsmAnd, — отдельной кнопкой на карте (и Ctrl+F)
-                if (screen.panel == null) Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                if (screen.panel == null && s.shows(osmand.app.ScreenElement.SEARCH)) Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                     Hint(tr("shared_string_search") + " (Ctrl+F)") {
                         IconButton(onClick = { screen.panel = Panel.SEARCH }, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Filled.Search, tr("shared_string_search"))
@@ -292,7 +317,7 @@ fun MainScreen(
                 if (compass) CompassButton(camera, onClick = map::resetNorth)
                 if (s.zoomButtons) ZoomButtons(onZoomIn = { map.zoomBy(1f) }, onZoomOut = { map.zoomBy(-1f) })
                 // «Моя позиция»: вернуть карту к своему месту и вести за ним
-                if (s.location.kind != osmand.app.location.LocationKind.OFF) MyLocationButton(loc, screen.following) {
+                if (s.location.kind != osmand.app.location.LocationKind.OFF && s.shows(osmand.app.ScreenElement.MY_LOCATION)) MyLocationButton(loc, screen.following) {
                     loc.fix?.let { f -> screen.following = true; map.showPoint(f.lat, f.lon, 15f) }
                 }
             }
@@ -366,7 +391,7 @@ fun MainScreen(
                 // в карточке своей точки или трека — один заголовок, карточки
                 val card = p == Panel.MY_PLACES && screen.places.let { it.draft != null || it.pointId != null || it.trackId != null }
                 // «назад» в панели — обратно в меню, как в OsmAnd
-                SidePanel(tr(p.titleKey), onClose = { screen.panel = null; if (p != Panel.SEARCH) scope.launch { drawer.open() } }, showHeader = !card) {
+                SidePanel(tr(p.titleKey) + if (p.perProfile) " · " + tr(s.profile.titleKey) else "", onClose = { screen.panel = null; if (p != Panel.SEARCH) scope.launch { drawer.open() } }, showHeader = !card) {
                     when (p) {
                         Panel.SEARCH -> SearchPanel(search, screen.search, map, s, installed.map { it.file }, onAddPoint = { f ->
                             screen.places.newPoint(f.lat, f.lon, f.name)
@@ -465,7 +490,7 @@ private fun ProfileButton(current: osmand.app.AppProfile, onSelect: (osmand.app.
     var open by remember { mutableStateOf(false) }
     fun iconOf(p: osmand.app.AppProfile) = when (p) {
         osmand.app.AppProfile.BROWSE -> Icons.Filled.Map
-        osmand.app.AppProfile.CAR -> Icons.Filled.DirectionsCar
+        osmand.app.AppProfile.MOVING -> Icons.Filled.Navigation
     }
     Box {
         Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {

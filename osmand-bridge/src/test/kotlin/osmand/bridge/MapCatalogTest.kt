@@ -14,14 +14,22 @@ class MapCatalogTest {
     }
 
     @Test
-    fun parsesOnlyMaps() {
+    fun parsesMapsAndHeightmaps() {
         val xml = """<?xml version="1.0" encoding="UTF-8"?>
             <osmand_regions>
               <region type="map" date="01.12.2026" containerSize="159076620" contentSize="299964575" name="Georgia_asia_2.obf.zip" timestamp="1796083200000"/>
               <region type="road_map" name="Georgia_asia_2.road.obf.zip"/>
               <wiki type="wikimap" name="Georgia_asia_2.wiki.obf.zip"/>
+              <heightmap type="geotiff" date="05.11.2024" containerSize="140184968" name="Heightmap_Georgia_asia.tif" timestamp="1730813300000"/>
+              <hillshade type="hillshade" name="Hillshade_Georgia_asia.sqlitedb"/>
             </osmand_regions>"""
-        val maps = MapCatalog.parse(xml.byteInputStream())
+        val all = MapCatalog.parse(xml.byteInputStream())
+        assertEquals(2, all.size)
+        val h = all.single { it.kind == osmand.bridge.maps.MapKind.HEIGHTMAP }
+        assertEquals("Georgia" to "asia", h.title to h.continent)
+        assertEquals("geotiff/Heightmap_Georgia_asia.tif", h.targetPath)
+        assertEquals("https://download.osmand.net/download?heightmap=yes&file=Heightmap_Georgia_asia.tif", h.downloadUrl)
+        val maps = all.filter { it.kind == osmand.bridge.maps.MapKind.MAP }
         assertEquals(1, maps.size)
         assertEquals("Georgia_asia_2.obf", maps[0].obfName)
         assertEquals(159076620L, maps[0].sizeBytes)

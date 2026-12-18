@@ -36,6 +36,7 @@ compose.desktop {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Dmg)
             packageName = "osmand-desktop"
             packageVersion = "0.1.0"
+            linux { iconFile.set(project.file("src/main/resources/icon/app.png")) }
         }
     }
 }

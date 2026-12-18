@@ -28,6 +28,9 @@ import osmand.app.AppSettings
 import osmand.app.CompassMode
 import osmand.app.WidgetKind
 import osmand.app.WidgetPanel
+import osmand.app.ScreenElement
+import androidx.compose.material3.Switch
+import androidx.compose.ui.draw.scale
 import osmand.app.WidgetSlot
 import osmand.app.i18n.LocalStrings
 
@@ -38,12 +41,18 @@ fun ConfigureScreenPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings
     fun setWidgets(f: (List<WidgetSlot>) -> List<WidgetSlot>) = onChange { it.copy(widgets = f(it.widgets)) }
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        fun toggle(e: ScreenElement, on: Boolean) = onChange { it.copy(hidden = if (on) it.hidden - e else it.hidden + e) }
         SectionTitle(t("shared_string_widgets"))
         for (panel in listOf(WidgetPanel.TOP, WidgetPanel.LEFT, WidgetPanel.RIGHT, WidgetPanel.BOTTOM)) {
             val inPanel = s.widgets.filter { it.panel == panel }
-            if (inPanel.isEmpty()) continue
-            Text(t(panel.titleKey), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 2.dp))
+            val el = ScreenElement.panel(panel)
+            // панель отключается целиком, её виджеты остаются на месте до включения
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t(panel.titleKey) + if (inPanel.isEmpty()) "" else " · ${inPanel.size}", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Switch(checked = s.shows(el), onCheckedChange = { toggle(el, it) }, modifier = Modifier.scale(0.8f))
+            }
+            if (!s.shows(el)) continue
             inPanel.forEachIndexed { i, slot ->
                 EnabledWidgetRow(
                     slot, first = i == 0, last = i == inPanel.lastIndex,
@@ -79,6 +88,9 @@ fun ConfigureScreenPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings
         ) { v -> onChange { it.copy(compass = v) } }
         SwitchRow(t("show_zoom_buttons_navigation"), checked = s.zoomButtons) { v -> onChange { it.copy(zoomButtons = v) } }
         SwitchRow(t("app_scale_bar"), checked = s.scaleBar) { v -> onChange { it.copy(scaleBar = v) } }
+        for (e in listOf(ScreenElement.MENU, ScreenElement.PROFILE, ScreenElement.SEARCH, ScreenElement.MY_LOCATION)) {
+            SwitchRow(t(e.titleKey), e.descrKey?.let { t(it) }, checked = s.shows(e)) { v -> toggle(e, v) }
+        }
         Spacer(Modifier.height(24.dp))
     }
 }

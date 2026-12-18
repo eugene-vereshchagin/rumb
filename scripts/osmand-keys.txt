@@ -161,7 +161,6 @@ nm_h
 mile_per_hour
 m_s
 app_mode_default
-app_mode_car
 map_widget_gps_info
 coordinates_widget_current_location
 coordinates_widget_current_location_desc
