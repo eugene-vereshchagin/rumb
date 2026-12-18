@@ -181,3 +181,12 @@ profile_settings
 keep_screen_on
 map_3d_mode_action
 map_3d_mode_action_descr
+shared_string_terrain
+relief_3d
+vertical_exaggeration
+shared_string_hillshade
+shared_string_slope
+shared_string_transparency
+cast_shadows
+map_widget_altitude_map_center
+map_widget_altitude_map_center_desc

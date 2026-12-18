@@ -1,5 +1,13 @@
 package osmand.bridge
 
+import net.osmand.core.jni.ElevationConfiguration
+import net.osmand.core.jni.GeoTiffCollection
+import net.osmand.core.jni.HeightRasterMapLayerProvider
+import net.osmand.core.jni.HillshadeRasterMapLayerProvider
+import net.osmand.core.jni.IMapLayerProvider
+import net.osmand.core.jni.MapLayerConfiguration
+import net.osmand.core.jni.SlopeRasterMapLayerProvider
+import net.osmand.core.jni.SqliteHeightmapTileProvider
 import net.osmand.core.jni.AreaI
 import net.osmand.core.jni.AtlasMapRendererConfiguration
 import net.osmand.core.jni.IMapRenderer
@@ -217,6 +225,65 @@ class MapRenderSession(
         overlays?.reattach()
     }
 
+    // Рельеф: объёмный (поставщик высот) и цветной слой по файлам высот
+    private var terrain = Terrain()
+    private var terrainCache: File? = null
+    private var geoTiffs: GeoTiffCollection? = null
+    private var geoTiffsDir: File? = null
+
+    /** Файлы высот папки карт (`geotiff`); при смене папки — новый набор (старый не отпускаем). */
+    private fun geoTiffs(): GeoTiffCollection {
+        val dir = File(mapsDir, "geotiff")
+        geoTiffs?.let { if (dir == geoTiffsDir) return it; retired += it }
+        return GeoTiffCollection().also { c ->
+            terrainCache?.let { it.mkdirs(); c.setLocalCache(it.absolutePath) }
+            if (dir.isDirectory) c.addDirectory(dir.absolutePath)
+            geoTiffs = c
+            geoTiffsDir = dir
+        }
+    }
+
+    /** Включить или поменять рельеф; [cacheDir] — кэш тайлов высот ядра. */
+    fun setTerrain(t: Terrain, cacheDir: File) {
+        if (t == terrain && cacheDir == terrainCache && geoTiffs != null) return
+        terrain = t
+        terrainCache = cacheDir
+        applyTerrain()
+    }
+
+    private fun applyTerrain() {
+        val t = terrain
+        if (terrainCache == null) return
+        val needData = t.relief || t.overlay != TerrainOverlay.NONE
+        val geo = if (needData) geoTiffs() else null
+        // объёмный рельеф (как MapRendererContext.recreateHeightmapProvider в OsmAnd)
+        if (t.relief && geo != null) {
+            val provider = SqliteHeightmapTileProvider(geo, renderer.elevationDataTileSize.toLong())
+            retired += provider
+            renderer.setElevationDataProvider(provider)
+            val cfg = ElevationConfiguration()
+            if (t.shadows) cfg.setVisualizationAlpha(0.6f) else cfg.setVisualizationStyle(ElevationConfiguration.VisualizationStyle.None)
+            cfg.setZScaleFactor(t.exaggeration)
+            renderer.setElevationConfiguration(cfg)
+        } else {
+            renderer.resetElevationDataProvider()
+        }
+        // цветной слой (как TerrainLayer.createGeoTiffLayerProvider)
+        renderer.resetMapLayerProvider(TERRAIN_LAYER)
+        val pal = t.paletteDir
+        if (t.overlay != TerrainOverlay.NONE && geo != null && pal != null) {
+            fun f(name: String) = File(pal, name).absolutePath
+            val layer: IMapLayerProvider = when (t.overlay) {
+                TerrainOverlay.HILLSHADE -> HillshadeRasterMapLayerProvider(geo, f("hillshade_main_default.txt"), f("hillshade_color_default.txt"))
+                TerrainOverlay.SLOPE -> SlopeRasterMapLayerProvider(geo, f("slope_default.txt"))
+                else -> HeightRasterMapLayerProvider(geo, f("height_altitude_default.txt"))
+            }
+            retired += layer
+            renderer.setMapLayerProvider(TERRAIN_LAYER, layer)
+            renderer.setMapLayerConfiguration(TERRAIN_LAYER, MapLayerConfiguration().apply { setOpacityFactor(t.opacity) })
+        }
+    }
+
     // Свои слои: точки и треки (см. MapOverlays)
     private var overlays: MapOverlays? = null
     private fun overlays() = overlays ?: MapOverlays(renderer).also { overlays = it }
@@ -294,6 +361,10 @@ class MapRenderSession(
         obfs = ObfsCollection()
         obfs.addDirectory(dir.absolutePath, false)
         replaceProviders()
+        // файлы высот: новая папка или в ней что-то скачали
+        geoTiffs?.let { retired += it }
+        geoTiffs = null
+        applyTerrain()
     }
 
     fun resize(w: Int, h: Int) {
@@ -440,6 +511,8 @@ class MapRenderSession(
     override fun close() {}
 
     companion object {
+        /** Слой рельефа — над картой (слой 0). */
+        const val TERRAIN_LAYER = 1
         const val SYMBOLS_UPDATE_INTERVAL_MS = 300
         private const val SYMBOLS_SETTLE_NANOS = 1_500_000_000L
         private val DEBUG_FRAMES = System.getProperty("osmand.debugFrames") != null

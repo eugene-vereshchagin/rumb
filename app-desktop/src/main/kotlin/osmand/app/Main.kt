@@ -135,6 +135,8 @@ private fun runApp(
     }
     // Вид карты следует за настройками
     LaunchedEffect(s, night) { map.setLook(s.mapLook(styles, night)) }
+    val terrain = s.terrain()
+    LaunchedEffect(terrain) { map.setTerrain(terrain) }
     val strings = remember(s.uiLanguage) { Strings.load(s.uiLanguage) }
     val dark = when (s.theme) {
         ThemeMode.LIGHT -> false

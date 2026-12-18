@@ -70,7 +70,12 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /** Что показывают виджеты: центр карты, координаты под курсором и т. п. */
-class WidgetData(val camera: Camera, val cursor: Pair<Double, Double>?, val location: osmand.app.location.LocationState = osmand.app.location.LocationState())
+class WidgetData(
+    val camera: Camera, val cursor: Pair<Double, Double>?,
+    val location: osmand.app.location.LocationState = osmand.app.location.LocationState(),
+    /** Высота центра карты по файлам высот (null — нет данных). */
+    val centerHeight: Float? = null,
+)
 
 /** Виджеты одной панели (OsmAnd: левая, правая, верхняя, нижняя). */
 @Composable
@@ -136,6 +141,11 @@ private fun Widget(k: WidgetKind, s: AppSettings, data: WidgetData, now: Instant
             val feet = s.units == osmand.app.LengthUnits.MI_FT
             SmallWidget(t(k.titleKey), Icons.Filled.Terrain,
                 alt?.let { "%.0f".format(t.locale, if (feet) it / 0.3048 else it) } ?: "—", t(if (feet) "foot" else "m"), s)
+        }
+        WidgetKind.ALTITUDE_CENTER -> {
+            val feet = s.units == osmand.app.LengthUnits.MI_FT
+            SmallWidget(t("altitude"), Icons.Filled.Terrain,
+                data.centerHeight?.let { "%.0f".format(t.locale, if (feet) it / 0.3048 else it.toDouble()) } ?: "—", t(if (feet) "foot" else "m"), s)
         }
         WidgetKind.GPS_INFO -> {
             val st = data.location

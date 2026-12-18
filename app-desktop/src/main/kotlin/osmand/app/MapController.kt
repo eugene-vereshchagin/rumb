@@ -118,6 +118,8 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     fun resetNorth() = thread.post { setAzimuth(0f); setElevationAngle(90f) }
     fun setLook(look: MapLook) = thread.post { setLook(look) }
     fun setMapsDir(dir: File) = thread.post { setMapsDir(dir) }
+    /** Рельеф (объёмный и цветной слой) по файлам высот папки карт. */
+    fun setTerrain(t: osmand.bridge.Terrain) = thread.post { setTerrain(t, File(AppPaths.cacheDir, "geotiff-render")) }
     /** Перечитать папку карт (после скачивания или удаления). */
     fun rescanMaps() = thread.post { setMapsDir(mapsDir, force = true) }
     fun goTo(camera: Camera) = thread.post { setCamera(camera) }

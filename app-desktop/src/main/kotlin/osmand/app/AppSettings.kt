@@ -73,6 +73,7 @@ enum class WidgetKind(val titleKey: String, val descrKey: String?, val panels: L
     // по местоположению (нужен источник: «Настройки» → «Источник местоположения»)
     SPEED("shared_string_speed", "app_widget_speed_descr", listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT)),
     ALTITUDE("altitude", "map_widget_altitude_desc", listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT)),
+    ALTITUDE_CENTER("map_widget_altitude_map_center", "map_widget_altitude_map_center_desc", listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT)),
     GPS_INFO("map_widget_gps_info", "app_widget_gps_descr", listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT)),
     COORDS_MY("coordinates_widget_current_location", "coordinates_widget_current_location_desc", listOf(WidgetPanel.TOP, WidgetPanel.BOTTOM)),
     ZOOM("map_widget_zoom_level", "map_widget_zoom_level_desc", listOf(WidgetPanel.RIGHT, WidgetPanel.LEFT), developer = true),
@@ -147,6 +148,12 @@ data class AppSettings(
     val compass: CompassMode = CompassMode.ROTATED,
     val zoomButtons: Boolean = true,
     val scaleBar: Boolean = true,
+    // Рельеф по файлам высот (свой у профиля: ключи map.terrain.*)
+    val terrainRelief: Boolean = true,
+    val terrainExaggeration: Float = 1f,
+    val terrainShadows: Boolean = true,
+    val terrainOverlay: osmand.bridge.TerrainOverlay = osmand.bridge.TerrainOverlay.NONE,
+    val terrainOpacity: Float = 0.5f,
     /** Скрытые элементы экрана: панели виджетов и кнопки. */
     val hidden: Set<ScreenElement> = emptySet(),
     /** Прокси для загрузок: «хост:порт» или пусто. */
@@ -202,6 +209,11 @@ data class AppSettings(
         p["screen.zoomButtons"] = zoomButtons.toString()
         p["screen.scaleBar"] = scaleBar.toString()
         p["screen.hidden"] = hidden.joinToString(",") { it.name }
+        p["map.terrain.relief"] = terrainRelief.toString()
+        p["map.terrain.exaggeration"] = terrainExaggeration.toString()
+        p["map.terrain.shadows"] = terrainShadows.toString()
+        p["map.terrain.overlay"] = terrainOverlay.name
+        p["map.terrain.opacity"] = terrainOpacity.toString()
         p["proxy"] = proxy
         styleValues.forEach { (k, v) -> p["style.$k"] = v }
         p["nav.orientation"] = mapOrientation.name
@@ -369,6 +381,11 @@ data class AppSettings(
                 hidden = (p.getProperty("screen.hidden") ?: "").split(',')
                     .mapNotNull { n -> ScreenElement.entries.firstOrNull { it.name == n.trim() } }.toSet(),
                 proxy = p.getProperty("proxy") ?: "",
+                terrainRelief = b("map.terrain.relief") ?: true,
+                terrainExaggeration = (f("map.terrain.exaggeration") ?: 1f).coerceIn(0.5f, 3f),
+                terrainShadows = b("map.terrain.shadows") ?: true,
+                terrainOverlay = e("map.terrain.overlay", osmand.bridge.TerrainOverlay.entries.toTypedArray(), osmand.bridge.TerrainOverlay.NONE),
+                terrainOpacity = (f("map.terrain.opacity") ?: 0.5f).coerceIn(0.1f, 1f),
                 profile = AppProfile.of(p.getProperty("profile")) ?: AppProfile.BROWSE,
                 profileStash = def.profileStash,
                 mapOrientation = e("nav.orientation", MapOrientation.entries.toTypedArray(), MapOrientation.NORTH),
@@ -378,6 +395,28 @@ data class AppSettings(
                 location = osmand.app.location.LocationConfig.decode(p.getProperty("location")),
             )
         }
+    }
+}
+
+/** Рельеф для ядра по настройкам профиля; палитры — из ресурсов ([Palettes]). */
+fun AppSettings.terrain() = osmand.bridge.Terrain(
+    relief = terrainRelief, exaggeration = terrainExaggeration, shadows = terrainShadows,
+    overlay = terrainOverlay, opacity = terrainOpacity, paletteDir = Palettes.dir,
+)
+
+/** Палитры рельефа OsmAnd (resources/palettes) — файлами в кэше: ядру нужны пути. */
+object Palettes {
+    private val NAMES = listOf("hillshade_main_default", "hillshade_color_default", "slope_default", "height_altitude_default")
+    val dir: File? by lazy {
+        runCatching {
+            val d = File(AppPaths.cacheDir, "palettes").apply { mkdirs() }
+            for (n in NAMES) {
+                val bytes = Palettes::class.java.getResourceAsStream("/palettes/$n.txt")!!.use { it.readBytes() }
+                val f = File(d, "$n.txt")
+                if (!f.isFile || !f.readBytes().contentEquals(bytes)) f.writeBytes(bytes)
+            }
+            d
+        }.onFailure { System.err.println("[rumb] палитры рельефа: $it") }.getOrNull()
     }
 }
 

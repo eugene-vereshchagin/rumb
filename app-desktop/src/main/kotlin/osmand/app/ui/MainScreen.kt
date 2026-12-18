@@ -342,7 +342,15 @@ fun MainScreen(
 
             // Виджеты: панели OsmAnd; верх и низ — по центру видимой части карты (правее боковой панели)
             val inset = if (screen.panel != null) panelWidth else 0.dp
-            val wd = WidgetData(camera, cursor, loc)
+            // высота центра карты — только если такой виджет включён; не чаще, чем раз в 150 мс
+            var centerHeight by remember { mutableStateOf<Float?>(null) }
+            val wantHeight = s.widgets.any { it.kind == osmand.app.WidgetKind.ALTITUDE_CENTER }
+            LaunchedEffect(wantHeight, camera.lat, camera.lon) {
+                if (!wantHeight) return@LaunchedEffect
+                delay(150)
+                centerHeight = elevation.height(camera.lat, camera.lon)
+            }
+            val wd = WidgetData(camera, cursor, loc, centerHeight)
             WidgetPanelColumn(s, osmand.app.WidgetPanel.TOP, wd,
                 Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 12.dp))
             WidgetPanelColumn(s, osmand.app.WidgetPanel.BOTTOM, wd,

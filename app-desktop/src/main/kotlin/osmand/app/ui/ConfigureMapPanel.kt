@@ -120,6 +120,9 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
         def?.property("roadStyle")?.let { p -> StringProperty(t, p, settings.styleValues, ::setValue) }
 
         SectionDivider()
+        TerrainSection(settings, onChange)
+
+        SectionDivider()
         SectionTitle(t("map_locale"))
         val labels = settings.labels
         ChoiceRow(
@@ -199,3 +202,37 @@ private fun StringProperty(t: Strings, p: StyleProperty, values: Map<String, Str
     val choices = listOf(Choice("", emptyLabel)) + p.possibleValues.map { Choice(it, t.valueName(it)) }
     ChoiceRow(t.attrName(p), choices, values[p.attr].orEmpty()) { set(p.attr, it) }
 }
+
+
+/** «Рельеф»: объёмный (при наклоне карты) и цветной слой по файлам высот. */
+@Composable
+private fun TerrainSection(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+    val t = LocalStrings.current
+    SectionTitle(t("shared_string_terrain"))
+    Text(t("app_terrain_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 20.dp))
+    SwitchRow(t("relief_3d"), t("app_relief_descr"), checked = settings.terrainRelief) { v -> onChange { it.copy(terrainRelief = v) } }
+    if (settings.terrainRelief) {
+        ChoiceRow(t("vertical_exaggeration"), EXAGGERATION.map { Choice(it, "×" + (if (it % 1f == 0f) "%.0f" else "%.1f").format(t.locale, it)) },
+            selected = EXAGGERATION.minBy { kotlin.math.abs(it - settings.terrainExaggeration) }) { v -> onChange { it.copy(terrainExaggeration = v) } }
+        SwitchRow(t("cast_shadows"), t("app_relief_shadows_descr"), checked = settings.terrainShadows) { v -> onChange { it.copy(terrainShadows = v) } }
+    }
+    ChoiceRow(
+        t("app_terrain_layer"),
+        listOf(
+            Choice(osmand.bridge.TerrainOverlay.NONE, t("shared_string_off")),
+            Choice(osmand.bridge.TerrainOverlay.HILLSHADE, t("shared_string_hillshade")),
+            Choice(osmand.bridge.TerrainOverlay.SLOPE, t("shared_string_slope")),
+            Choice(osmand.bridge.TerrainOverlay.HEIGHT, t("altitude")),
+        ),
+        settings.terrainOverlay,
+    ) { v -> onChange { it.copy(terrainOverlay = v) } }
+    if (settings.terrainOverlay != osmand.bridge.TerrainOverlay.NONE) {
+        ChoiceRow(t("shared_string_transparency"), OPACITY.map { Choice(it, "${100 - (it * 100).toInt()} %") },
+            selected = OPACITY.minBy { kotlin.math.abs(it - settings.terrainOpacity) }) { v -> onChange { it.copy(terrainOpacity = v) } }
+    }
+}
+
+private val EXAGGERATION = listOf(0.5f, 1f, 1.5f, 2f, 3f)
+/** Непрозрачность слоя; в списке — как прозрачность (100 % − это). */
+private val OPACITY = listOf(0.2f, 0.35f, 0.5f, 0.65f, 0.8f, 1f)
