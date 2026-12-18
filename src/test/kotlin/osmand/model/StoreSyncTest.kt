@@ -11,15 +11,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** Два «устройства» и «сервер» — голый репозиторий в build/. */
+/** Два «устройства» и «сервер» — голый репозиторий в build/; всё через JGit, без системного git. */
 class StoreSyncTest {
-    private fun git(dir: File, vararg a: String) = ProcessBuilder(listOf("git") + a).directory(dir).redirectErrorStream(true).start().let { it.waitFor(); it.exitValue() }
-
     @Test
     fun twoDevicesThroughServer() {
         val root = Files.createTempDirectory(File("build").toPath(), "sync").toFile()
+        // «сервер» — голый репозиторий через JGit: системный git не нужен
         val server = File(root, "server.git").apply { mkdirs() }
-        assertEquals(0, git(server, "init", "--bare", "-b", "main"))
+        StoreSync.initBare(server)
         val a = File(root, "a"); val b = File(root, "b")
         // устройство А: точка, первая отправка в пустой репозиторий
         DataStore.open(a).use { s -> s.change("точка A") { put(Point("p1", 42.0, 44.0, "Казбек")) } }
@@ -48,6 +47,9 @@ class StoreSyncTest {
         assertIs<SyncResult.Ok>(sa.sync())
         DataStore.open(a).use { s -> assertEquals("Тбилиси (B)", s.point("p2")!!.name) }
         assertEquals(0, sa.status().ahead); assertEquals(0, sa.status().behind)
+        // адрес SSH — понятная ошибка, а не зависание
+        sa.setRemote("git@github.com:x/y.git")
+        assertIs<SyncResult.Failed>(sa.sync())
         root.deleteRecursively()
     }
 }
