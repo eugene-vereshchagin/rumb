@@ -275,6 +275,28 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         }
     }
 
+    /** Файлы высот — для профиля треков без высот. */
+    var elevation: osmand.app.ElevationService? = null
+    private val profiles = object : LinkedHashMap<String, osmand.model.gpx.TrackProfile>(16, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, osmand.model.gpx.TrackProfile>?) = size > 8
+    }
+
+    /** Профиль трека (высоты, уклон, скорость); нет своих высот — из файлов высот. С кэшем. */
+    suspend fun profile(id: String): osmand.model.gpx.TrackProfile? {
+        val t = _data.value.tracks.firstOrNull { it.id == id }
+        val key = "$id|${t?.sha256}"
+        synchronized(profiles) { profiles[key] }?.let { return it }
+        val f = fileOf(id)?.takeIf { it.isFile } ?: return null
+        var p = withContext(Dispatchers.IO) { runCatching { f.inputStream().buffered().use { osmand.model.gpx.TrackProfile.read(it) } }.getOrNull() } ?: return null
+        if (p.size == 0) return null
+        if (p.ele.any { it.isNaN() }) elevation?.let { el ->
+            val h = el.heights((0 until p.size).map { p.lat[it] to p.lon[it] })
+            p = p.withEle(DoubleArray(p.size) { h[it]?.toDouble() ?: Double.NaN })
+        }
+        synchronized(profiles) { profiles[key] = p }
+        return p
+    }
+
     /** Файл содержимого трека (своего или из общего репозитория). */
     fun trackFile(id: String): File? = fileOf(id)?.takeIf { it.isFile }
 

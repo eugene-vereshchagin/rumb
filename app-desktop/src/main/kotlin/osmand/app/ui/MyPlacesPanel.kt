@@ -561,7 +561,7 @@ private fun CardHeader(title: String, onBack: () -> Unit, actions: @Composable (
 }
 
 @Composable
-private fun InfoLine(label: String, value: String) {
+internal fun InfoLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 3.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(110.dp))
         Text(value, style = MaterialTheme.typography.bodySmall)
@@ -724,6 +724,7 @@ private fun TrackCard(
             InfoLine(t("app_file_size"), t.formatSize(tr.sizeBytes))
             if (st.damaged) Text(t("app_track_damaged"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            TrackAnalysis(tr.id, places, map, settings, onSettings)
             if (tr.kind == TrackKind.RECORDED) Text(t("app_track_recorded_note"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }

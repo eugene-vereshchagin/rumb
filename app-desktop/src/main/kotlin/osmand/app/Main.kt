@@ -91,6 +91,7 @@ fun main() {
     elevation = ElevationService(maps.heightmapDir)
     routes = osmand.app.route.RouteService(settings.value.mapsDir) { maps.regions.value }
     val places = PlacesController(settings.value.storeDir, settings.value.syncOnStart)
+    places.elevation = elevation
     val search = osmand.app.search.SearchService()
     val location = osmand.app.location.LocationService(places::trackFile)
     val record = osmand.app.record.RecordService(location, places)
@@ -391,6 +392,33 @@ private fun PoiLayerOnMap(poi: osmand.app.search.PoiService, places: PlacesContr
     }
 }
 
+/** Трек, раскрашенный по высоте, уклону или скорости (не больше ~6000 точек на сегмент); нет данных — null. */
+private suspend fun coloredTrack(places: PlacesController, id: String, how: osmand.app.TrackColoring, widthPx: Float): List<osmand.bridge.MapTrackLine>? {
+    val p = places.profile(id) ?: return null
+    val v = when (how) {
+        osmand.app.TrackColoring.ELEVATION -> p.smoothEle()
+        osmand.app.TrackColoring.SLOPE -> p.slope()
+        osmand.app.TrackColoring.SPEED -> p.speed()
+        else -> return null
+    }
+    val finite = v.filter { !it.isNaN() }.sorted()
+    if (finite.isEmpty()) return null
+    // уклон — симметрично (−20…+20 %), прочее — 5-й…95-й процентиль, чтобы выбросы не съедали шкалу
+    val (lo, hi) = if (how == osmand.app.TrackColoring.SLOPE) -20.0 to 20.0
+        else finite[(finite.size * 0.05).toInt()] to finite[((finite.size - 1) * 0.95).toInt()]
+    val ends = p.segStart.toList() + p.size
+    return (0 until ends.size - 1).mapNotNull { k ->
+        val a = ends[k]; val b = ends[k + 1]
+        if (b - a < 2) return@mapNotNull null
+        val step = maxOf(1, (b - a) / 6000)
+        val idx = (a until b step step).toMutableList().also { if (it.last() != b - 1) it += b - 1 }
+        osmand.bridge.MapTrackLine(700000 + k,
+            IntArray(idx.size) { osmand.bridge.MercatorMath.x31(p.lon[idx[it]]) }, IntArray(idx.size) { osmand.bridge.MercatorMath.y31(p.lat[idx[it]]) },
+            0xFF000000.toInt(), widthPx, colors = IntArray(idx.size) { osmand.model.gpx.TrackProfile.gradient(v[idx[it]], lo, hi) },
+            outlineArgb = 0xE0202020.toInt())
+    }
+}
+
 /** Клетка ~30 м для поиска своих точек рядом. */
 private fun cell(lat: Double, lon: Double): Pair<Int, Int> = (lat / 0.0003).toInt() to (lon / 0.0004).toInt()
 
@@ -415,8 +443,9 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     }
     // выбранный трек — поверх остальных, толще и с тёмной обводкой
     val selTrack = screen.places.trackId?.takeIf { screen.panel == Panel.MY_PLACES }
-    LaunchedEffect(selTrack, linesRev, px) {
-        val lines = selTrack?.let { places.shownTrackLines(it) }.orEmpty().map {
+    LaunchedEffect(selTrack, linesRev, px, s.trackColoring) {
+        val colored = if (selTrack != null && s.trackColoring != osmand.app.TrackColoring.NONE) coloredTrack(places, selTrack, s.trackColoring, 8f * px) else null
+        val lines = colored ?: selTrack?.let { places.shownTrackLines(it) }.orEmpty().map {
             osmand.bridge.MapTrackLine(it.id, it.x31, it.y31, it.argb, 8f * px, outlineArgb = 0xE0202020.toInt())
         }
         map.setLayer("selected-track", lines, emptyList(), osmand.bridge.LayerOrder.SELECTED_TRACK)

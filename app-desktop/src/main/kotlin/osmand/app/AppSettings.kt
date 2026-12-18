@@ -181,6 +181,8 @@ data class AppSettings(
     val routeParams: Set<String> = emptySet(),
     /** Синхронизировать хранилище с сервером при запуске. */
     val syncOnStart: Boolean = false,
+    /** Раскраска выбранного трека: одним цветом, по высоте, уклону, скорости. */
+    val trackColoring: TrackColoring = TrackColoring.NONE,
     /** Как выделять свои точки среди мест карты (можно сочетать). */
     val ownMarks: Set<OwnMark> = OwnMark.DEFAULT,
     /** Слой «места на любом масштабе»: включён ли и какие наборы. */
@@ -277,6 +279,7 @@ data class AppSettings(
         p["route.params"] = routeParams.joinToString(",")
         p["sync.onStart"] = syncOnStart.toString()
         p["sync.githubClientId"] = githubClientId
+        p["tracks.coloring"] = trackColoring.name
         p["points.ownMarks"] = ownMarks.joinToString(",") { it.name }
         p["poi.layerOn"] = poiLayerOn.toString()
         p["poi.layer"] = poiLayer.joinToString(",") { it.name }
@@ -485,6 +488,7 @@ data class AppSettings(
                 routeParams = ids(p.getProperty("route.params")),
                 syncOnStart = b("sync.onStart") ?: false,
                 githubClientId = p.getProperty("sync.githubClientId") ?: "",
+                trackColoring = TrackColoring.entries.firstOrNull { it.name == p.getProperty("tracks.coloring") } ?: TrackColoring.NONE,
                 ownMarks = p.getProperty("points.ownMarks")?.let { v -> v.split(',').mapNotNull { n -> OwnMark.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: OwnMark.DEFAULT,
                 poiLayerOn = p.getProperty("poi.layerOn")?.toBoolean() ?: false,
@@ -631,3 +635,6 @@ enum class OwnMark(val titleKey: String, val descrKey: String) {
         val DEFAULT = setOf(INVERT_POI, BOLD_OWN, HIDE_DUPES)
     }
 }
+
+/** Раскраска трека на карте. */
+enum class TrackColoring(val key: String) { NONE("app_color_none"), ELEVATION("app_color_ele"), SLOPE("app_color_slope"), SPEED("app_color_speed") }
