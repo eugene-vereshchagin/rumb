@@ -301,11 +301,22 @@ class MapRenderSession(
      * Вести карту за местом: центр на нём, сдвинутый вниз на [offsetPx] (дорога впереди
      * видна), поворот по курсу [azimuth], если задан, и масштаб [zoom], если задан.
      */
-    fun follow(lat: Double, lon: Double, azimuth: Float?, zoom: Float?, offsetPx: Float) {
+    /**
+     * Своё место — в точку экрана: середина видимой части ([leftInsetPx] — панель слева),
+     * ниже на [offsetPx]. Через setMapTarget ядра: оно учитывает высоту рельефа — простой
+     * setTarget ставит центр на уровень моря, и в наклоне место уезжает от центра.
+     */
+    fun follow(lat: Double, lon: Double, azimuth: Float?, zoom: Float?, offsetPx: Float, leftInsetPx: Float = 0f) {
         azimuth?.let { setAzimuth(it) }
         zoom?.let { setZoomLevel(it) }
-        setLatLon(lat, lon)
-        if (offsetPx != 0f) panBy(0f, offsetPx)
+        val loc = PointI(MercatorMath.x31(lon), MercatorMath.y31(lat))
+        val px = PointI(((width + leftInsetPx) / 2f).toInt(), (height / 2f + offsetPx).toInt())
+        if (width > 0 && height > 0 && renderer.setMapTarget(px, loc)) {
+            target31 = renderer.state.target31.let { PointI(it.x, it.y) }
+        } else {
+            setTarget(loc.x, loc.y)
+            if (offsetPx != 0f) panBy(0f, offsetPx)
+        }
     }
 
     /**
@@ -317,6 +328,10 @@ class MapRenderSession(
 
     /** Ядро просило кадр с прошлой проверки (сбрасывает запрос). */
     fun takeFrameRequest(): Boolean = frameRequested.getAndSet(false)
+
+    /** Значки под точкой экрана (в радиусе [radius] пикселей): свои и объекты карты. */
+    fun pickAt(px: Float, py: Float, radius: Int): List<PickedSymbol> =
+        runCatching { MapPicking.pick(renderer, px.toInt(), py.toInt(), radius) }.getOrElse { emptyList() }
 
     /** Координаты (широта, долгота) точки экрана или null, если она вне карты (над горизонтом). */
     fun locate(px: Float, py: Float): Pair<Double, Double>? {

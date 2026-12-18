@@ -2,6 +2,9 @@ package osmand.app.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.StarOutline
@@ -24,8 +27,9 @@ import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import kotlin.math.roundToInt
 
-/** Место на карте, по которому щёлкнули правой кнопкой. */
-data class MapPick(val pos: Offset, val lat: Double, val lon: Double)
+/** Место на карте, по которому щёлкнули; у объекта карты — название и подробности (тег → значение). */
+data class MapPick(val pos: Offset, val lat: Double, val lon: Double, val title: String? = null,
+                   val info: List<Pair<String, String>> = emptyList())
 
 /** Меню точки карты: координаты и высота (копировать), новая точка в «Моих местах». */
 @Composable
@@ -45,6 +49,27 @@ fun MapContextMenu(
     Box(Modifier.offset { IntOffset(pick.pos.x.roundToInt(), pick.pos.y.roundToInt()) }) {
         DropdownMenu(expanded = true, onDismissRequest = onDismiss) {
             TrackPopup()
+            // объект карты: название, тип, подробности
+            if (pick.title != null || pick.info.isNotEmpty()) {
+                androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).widthIn(max = 360.dp)) {
+                    pick.title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+                    for ((k, v) in pick.info) {
+                        val label = when (k) {
+                            "type" -> null
+                            "ele" -> tr("altitude")
+                            "opening_hours" -> tr("opening_hours")
+                            "phone", "contact:phone" -> tr("phone")
+                            "website", "contact:website" -> tr("website")
+                            "description" -> tr("shared_string_description")
+                            else -> k.substringAfter(':').replace('_', ' ')
+                        }
+                        Text(if (label == null) v else "$label: $v", style = if (label == null) MaterialTheme.typography.bodyMedium
+                            else MaterialTheme.typography.bodySmall, color = if (label == null) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                androidx.compose.material3.HorizontalDivider()
+            }
             DropdownMenuItem(
                 text = { Text(coords) },
                 leadingIcon = { Icon(Icons.Filled.ContentCopy, tr("shared_string_copy")) },

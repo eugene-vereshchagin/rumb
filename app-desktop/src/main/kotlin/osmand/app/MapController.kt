@@ -163,9 +163,12 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     }
     /** Вести карту за местом; [low] — место в нижней части экрана (на 1/4 высоты ниже центра). */
     fun follow(lat: Double, lon: Double, azimuth: Float?, zoom: Float?, low: Boolean) = thread.post {
-        follow(lat, lon, azimuth, zoom, if (low) height * 0.25f else 0f)
-        if (leftInsetPx > 0) panBy(leftInsetPx / 2, 0f)
+        follow(lat, lon, azimuth, zoom, if (low) height * 0.25f else 0f, leftInsetPx)
     }
+
+    /** Что под точкой экрана: координаты, значки (свои и объекты карты) и масштаб — в потоке отрисовки. */
+    fun pick(px: Float, py: Float, radius: Int, result: (Pair<Double, Double>?, List<osmand.bridge.PickedSymbol>, Double) -> Unit) =
+        thread.query { result(locate(px, py), pickAt(px, py, radius), unitsPerPixel()) }
 
     /** Координаты точки экрана (асинхронно, ответ — в потоке отрисовки). */
     fun locate(px: Float, py: Float, result: (Pair<Double, Double>?, Double) -> Unit) =

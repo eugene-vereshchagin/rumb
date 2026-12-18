@@ -258,6 +258,10 @@ class PlacesController(storeDir: File) {
     }
 
     /** Ближайшая показанная точка к месту щелчка в пределах [radiusPx]; [upp] — единиц сетки на пиксель. */
+    /** Своя точка ровно на этом месте (позиция значка, который вернуло ядро). */
+    fun pointAt(lat: Double, lon: Double): Point? =
+        shownPoints.firstOrNull { kotlin.math.abs(it.lat - lat) < 1e-6 && kotlin.math.abs(it.lon - lon) < 1e-6 }
+
     fun pick(lat: Double, lon: Double, upp: Double, radiusPx: Double): Point? {
         val x = MercatorMath.x31(lon).toDouble()
         val y = MercatorMath.y31(lat).toDouble()

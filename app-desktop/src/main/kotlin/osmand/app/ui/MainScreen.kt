@@ -272,6 +272,7 @@ fun MainScreen(
         },
     ) {
         Box(Modifier.fillMaxSize()) {
+            val uiLangNow = LocalStrings.current.locale.language
             MapView(map, onUserMove = { screen.following = false }, onHover = { pos ->
                 if (s.widgets.none { it.kind == osmand.app.WidgetKind.COORDS_CURSOR }) return@MapView
                 if (pos == null) { cursor = null; hoverPos = null; return@MapView }
@@ -302,14 +303,22 @@ fun MainScreen(
                     map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.measure.add(ll.first, ll.second) } }
                     return@MapView
                 }
-                // Щелчок по своей точке — её карточка в «Моих местах»
+                // Щелчок: своя точка — её карточка; значок карты (POI, вершина…) — его меню.
+                // Что под мышью, спрашиваем у ядра по значкам на экране — верно и при наклоне.
                 val radius = 18.0 * density.density
-                map.locate(pos.x, pos.y) { ll, upp ->
-                    val p = ll?.let { places.pick(it.first, it.second, upp, radius) } ?: return@locate
+                map.pick(pos.x, pos.y, radius.toInt()) { ll, syms, upp ->
+                    val own = syms.asSequence().filter { !it.mapObject }.firstNotNullOfOrNull { places.pointAt(it.lat, it.lon) }
+                        ?: ll?.let { places.pick(it.first, it.second, upp, radius) }
+                    val poi = if (own == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
                     uiScope.launch {
-                        screen.places.trackId = null
-                        screen.places.pointId = p.id
-                        screen.panel = Panel.MY_PLACES
+                        when {
+                            own != null -> {
+                                screen.places.trackId = null
+                                screen.places.pointId = own.id
+                                screen.panel = Panel.MY_PLACES
+                            }
+                            poi != null -> pick = MapPick(pos, poi.lat, poi.lon, poi.name, poiInfo(poi.tags, uiLangNow))
+                        }
                     }
                 }
             })
@@ -318,7 +327,7 @@ fun MainScreen(
                 MapContextMenu(pk, s.coordFormat, s.units, elevation, onDismiss = { pick = null },
                     onOpenMaps = { screen.panel = Panel.MAPS },
                     onMeasure = { screen.measure.start(it.lat to it.lon) }, onAddPoint = {
-                    screen.places.newPoint(it.lat, it.lon)
+                    screen.places.newPoint(it.lat, it.lon, it.title.orEmpty())
                     screen.panel = Panel.MY_PLACES
                 })
             }
@@ -330,8 +339,7 @@ fun MainScreen(
                 map.setRegions(if (s.downloadedRegions) withContext(Dispatchers.Default) { maps.downloadedRegionPolygons() } else emptyList())
             }
             // каталог и регионы нужны и без панели «Карты»
-            val uiLang = LocalStrings.current.locale.language
-            LaunchedEffect(uiLang) { maps.loadRegions(uiLang) }
+            LaunchedEffect(uiLangNow) { maps.loadRegions(uiLangNow) }
             LaunchedEffect(Unit) { maps.loadCatalog() }
 
             // линейка на карте
@@ -762,4 +770,19 @@ private fun AreaSelectOverlay(onCancel: () -> Unit, onArea: (Offset, Offset) -> 
             }
         }
     }
+}
+
+/** Теги объекта карты, которые стоит показать: тип и подробности (часы, телефон, сайт…). */
+fun poiInfo(tags: Map<String, String>, lang: String): List<Pair<String, String>> {
+    val out = ArrayList<Pair<String, String>>()
+    val typeKeys = listOf("amenity", "tourism", "shop", "natural", "historic", "leisure", "man_made", "place", "railway",
+        "aeroway", "office", "craft", "sport", "emergency", "healthcare", "waterway", "mountain_pass", "highway", "building")
+    tags.entries.firstOrNull { it.key in typeKeys }?.let { (k, v) ->
+        val phrases = osmand.app.search.SearchService.phrases(lang)
+        val name = phrases["poi_$v"] ?: phrases["poi_${k}_$v"] ?: osmand.app.search.SearchService.poiName(lang, v)
+        out += "type" to name.substringBefore(';')
+    }
+    for (k in listOf("ele", "opening_hours", "phone", "contact:phone", "website", "contact:website", "cuisine", "operator",
+        "description", "wikipedia", "addr:street", "addr:housenumber")) tags[k]?.let { out += k to it }
+    return out
 }

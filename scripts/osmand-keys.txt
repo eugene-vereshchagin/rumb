@@ -199,3 +199,6 @@ shared_string_clear
 shared_string_close
 shared_string_undo
 show_borders_of_downloaded_maps
+opening_hours
+phone
+website
