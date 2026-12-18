@@ -183,6 +183,8 @@ data class AppSettings(
     val syncOnStart: Boolean = false,
     /** Цели на карте (до 5): расстояние и направление до них — в плашке сверху. */
     val targets: List<TargetPoint> = emptyList(),
+    /** Сетка UTM/MGRS поверх карты. */
+    val utmGrid: Boolean = false,
     /** Круги-радиусы вокруг своего места (или центра карты). */
     val rings: Boolean = false,
     /** Раскраска выбранного трека: одним цветом, по высоте, уклону, скорости. */
@@ -285,6 +287,7 @@ data class AppSettings(
         p["sync.githubClientId"] = githubClientId
         p["targets"] = targets.joinToString(";") { "${it.lat},${it.lon},${it.name.replace(';', ' ').replace(',', ' ')}" }
         p["map.rings"] = rings.toString()
+        p["map.utmGrid"] = utmGrid.toString()
         p["tracks.coloring"] = trackColoring.name
         p["points.ownMarks"] = ownMarks.joinToString(",") { it.name }
         p["poi.layerOn"] = poiLayerOn.toString()
@@ -499,6 +502,7 @@ data class AppSettings(
                         TargetPoint(v[0].toDoubleOrNull() ?: return@mapNotNull null, v[1].toDoubleOrNull() ?: return@mapNotNull null, v.getOrElse(2) { "" })
                 },
                 rings = p.getProperty("map.rings")?.toBoolean() ?: false,
+                utmGrid = p.getProperty("map.utmGrid")?.toBoolean() ?: false,
                 trackColoring = TrackColoring.entries.firstOrNull { it.name == p.getProperty("tracks.coloring") } ?: TrackColoring.NONE,
                 ownMarks = p.getProperty("points.ownMarks")?.let { v -> v.split(',').mapNotNull { n -> OwnMark.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: OwnMark.DEFAULT,

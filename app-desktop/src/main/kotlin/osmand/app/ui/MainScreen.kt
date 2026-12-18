@@ -1,5 +1,7 @@
 package osmand.app.ui
 
+import kotlinx.coroutines.flow.debounce
+
 import kotlinx.coroutines.Dispatchers
 
 import kotlinx.coroutines.withContext
@@ -669,6 +671,30 @@ fun MainScreen(
             if (s.rings) Surface(Modifier.align(Alignment.BottomStart).padding(start = inset).padding(start = 16.dp, bottom = 56.dp),
                 shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f)) {
                 Text(LocalStrings.current("app_rings_step", formatLength(LocalStrings.current, ringStep, s.units)),
+                    style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+
+            // сетка UTM/MGRS: шаг — чтобы клетка была не меньше ~90 пикселей
+            val gridStep = listOf(100.0, 1000.0, 10_000.0, 100_000.0).firstOrNull { it >= metersPerPixel * 90 } ?: 100_000.0
+            LaunchedEffect(s.utmGrid, gridStep) {
+                if (!s.utmGrid) { map.setLayer("utm-grid", emptyList(), emptyList(), osmand.bridge.LayerOrder.CIRCLES + 10000); return@LaunchedEffect }
+                map.camera.debounce(250).collect {
+                    map.visibleArea { b ->
+                        if (b == null) return@visibleArea
+                        val dLat = (b.maxLat - b.minLat) * 0.2; val dLon = (b.maxLon - b.minLon) * 0.2
+                        val lines = osmand.bridge.UtmGrid.lines(b.minLat - dLat, b.minLon - dLon, b.maxLat + dLat, b.maxLon + dLon, gridStep)
+                        map.setLayer("utm-grid", lines.mapIndexed { i, (la, lo) ->
+                            osmand.bridge.MapTrackLine(983000 + i, IntArray(lo.size) { osmand.bridge.MercatorMath.x31(lo[it]) },
+                                IntArray(la.size) { osmand.bridge.MercatorMath.y31(la[it]) }, 0xA0000000.toInt(), 1.5f * tgDensity, outlineArgb = 0)
+                        }, emptyList(), osmand.bridge.LayerOrder.CIRCLES + 10000)
+                    }
+                }
+            }
+            if (s.utmGrid) Surface(Modifier.align(Alignment.BottomStart).padding(start = inset).padding(start = 16.dp, bottom = if (s.rings) 84.dp else 56.dp),
+                shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f)) {
+                Text(LocalStrings.current("app_utm_grid_step", formatLength(LocalStrings.current, gridStep, s.units),
+                    s.coordFormat.format(camera.lat, camera.lon).takeIf { s.coordFormat == osmand.app.CoordFormat.MGRS || s.coordFormat == osmand.app.CoordFormat.UTM }
+                        ?: osmand.app.CoordFormat.MGRS.format(camera.lat, camera.lon)),
                     style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
             }
 

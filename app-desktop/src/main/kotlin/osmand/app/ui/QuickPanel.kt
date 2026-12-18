@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.TrackChanges
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Timeline
@@ -66,6 +67,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
     REGIONS("app_quick_regions", androidx.compose.material.icons.Icons.Filled.Map),
     CENTER("app_center_mark", androidx.compose.material.icons.Icons.Filled.CenterFocusStrong),
     RINGS("app_quick_rings", androidx.compose.material.icons.Icons.Filled.TrackChanges),
+    UTM_GRID("app_quick_utm_grid", androidx.compose.material.icons.Icons.Filled.GridOn),
     BUILDINGS("app_quick_buildings", androidx.compose.material.icons.Icons.Filled.Apartment),
     HORSE("app_quick_horse", androidx.compose.material.icons.Icons.Filled.Pets, trail = true),
     HIKING("app_quick_hiking", androidx.compose.material.icons.Icons.Filled.Hiking, trail = true),
@@ -88,6 +90,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             REGIONS -> s.downloadedRegions
             CENTER -> s.centerMark
             RINGS -> s.rings
+            UTM_GRID -> s.utmGrid
             BUILDINGS -> !style("hideBuildings")
             HORSE -> style("horseRoutes")
             HIKING -> !s.styleValues["hikingRoutesOSMC"].isNullOrEmpty() && s.styleValues["hikingRoutesOSMC"] != "disabled"
@@ -112,6 +115,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             REGIONS -> s.copy(downloadedRegions = v)
             CENTER -> s.copy(centerMark = v)
             RINGS -> s.copy(rings = v)
+            UTM_GRID -> s.copy(utmGrid = v)
             BUILDINGS -> style("hideBuildings", !v)
             HORSE -> style("horseRoutes", v)
             HIKING -> s.copy(styleValues = s.styleValues + ("hikingRoutesOSMC" to if (v) "walkingRoutesOSMC" else ""))
