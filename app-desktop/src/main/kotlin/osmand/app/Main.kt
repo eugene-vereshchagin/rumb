@@ -74,8 +74,9 @@ fun main() {
     val maps = MapsManager(settings.value.mapsDir, onMapsChanged = map::rescanMaps)
     val places = PlacesController(settings.value.storeDir)
     val search = osmand.app.search.SearchService()
+    val location = osmand.app.location.LocationService(places::trackFile)
 
-    runApp(settings, map, maps, startError, styles, places, search)
+    runApp(settings, map, maps, startError, styles, places, search, location)
 
     // Освобождение нативных ресурсов ядра при выходе роняет драйвер — выходим без деструкторов,
     // сохранив настройки и положение карты
@@ -92,6 +93,7 @@ private fun runApp(
     styles: MapStyles?,
     places: PlacesController,
     search: osmand.app.search.SearchService,
+    location: osmand.app.location.LocationService,
 ) = application(exitProcessOnExit = false) {
     val screen = remember { ScreenState() }
     // Выход — только так: Compose после закрытия окна вызвал бы System.exit, а он запускает
@@ -177,6 +179,14 @@ private fun runApp(
                 e.key == Key.Escape && screen.panel == Panel.SEARCH && screen.search.selected != null -> { screen.search.selected = null; true }
                 e.key == Key.Escape && screen.panel != null -> { screen.panel = null; true }
                 e.isCtrlPressed && e.key == Key.F -> { screen.panel = Panel.SEARCH; true }
+                // Ctrl+P — следующий профиль (как переключатель профилей OsmAnd)
+                e.isCtrlPressed && e.key == Key.P -> {
+                    val list = osmand.app.AppProfile.entries
+                    val next = list[(list.indexOf(settings.value.profile) + 1) % list.size]
+                    settings.value = settings.value.switchProfile(next)
+                    screen.following = next == osmand.app.AppProfile.CAR && settings.value.location.kind != osmand.app.location.LocationKind.OFF
+                    true
+                }
                 e.isCtrlPressed && e.key == Key.Comma -> {
                     screen.panel = Panel.SETTINGS
                     uiScope.launch { screen.drawer.close() }
@@ -197,11 +207,63 @@ private fun runApp(
         val density = remember(base, s.effectiveScale) { Density(base.density * s.effectiveScale, base.fontScale) }
         CompositionLocalProvider(LocalStrings provides strings, LocalDensity provides density) {
             AppTheme(dark) {
-                MainScreen(map, maps, settings, screen, startError, styles, night, places, search)
+                MainScreen(map, maps, settings, screen, startError, styles, night, places, search, location)
                 PlacesOnMap(places, map, s, screen)
+                LocationOnMap(location, map, s, screen)
             }
         }
     }
+}
+
+/**
+ * Своё место на карте и ведение карты за ним: центр (или ниже центра), поворот по курсу,
+ * автомасштаб по скорости; экран не гаснет, пока карта ведётся (если так в профиле).
+ */
+@Composable
+private fun LocationOnMap(location: osmand.app.location.LocationService, map: MapController, s: AppSettings, screen: ScreenState) {
+    LaunchedEffect(s.location) { location.configure(s.location) }
+    // запуск в «Автомобиле» — сразу ведём за местом
+    LaunchedEffect(Unit) {
+        if (s.profile == osmand.app.AppProfile.CAR && s.location.kind != osmand.app.location.LocationKind.OFF) screen.following = true
+    }
+    val st by location.state.collectAsState()
+    val px = LocalDensity.current.density
+    val fix = st.fix
+    LaunchedEffect(fix, st.status, px) {
+        if (fix == null || st.status == osmand.app.location.LocationStatus.OFF) { map.setLocation(null); return@LaunchedEffect }
+        val moving = st.status == osmand.app.location.LocationStatus.OK && fix.bearing != null
+        map.setLocation(osmand.bridge.LocationMarker(
+            fix.lat, fix.lon, fix.bearing?.toFloat()?.takeIf { moving }, fix.accuracy,
+            MarkerIcons.locationDot((22 * px).toInt()), MarkerIcons.locationArrow((34 * px).toInt()),
+        ))
+    }
+    LaunchedEffect(fix, screen.following, s.mapOrientation, s.markerLow, s.autoZoom) {
+        if (!screen.following || fix == null) return@LaunchedEffect
+        val az = when (s.mapOrientation) {
+            osmand.app.MapOrientation.BEARING -> fix.bearing?.toFloat()
+            osmand.app.MapOrientation.NORTH -> 0f
+        }
+        val zoom = if (s.autoZoom) fix.speed?.let { autoZoomFor(it) } else null
+        map.follow(fix.lat, fix.lon, az, zoom, s.markerLow)
+    }
+    // экран не гаснет, пока карта ведётся за местом (systemd-inhibit: блокировка простоя)
+    val keepOn = s.keepScreenOn && screen.following && st.status != osmand.app.location.LocationStatus.OFF
+    androidx.compose.runtime.DisposableEffect(keepOn) {
+        val proc = if (keepOn) runCatching {
+            ProcessBuilder("systemd-inhibit", "--what=idle:sleep", "--who=OsmAnd Desktop", "--why=Карта ведётся за местом",
+                "--mode=block", "sleep", "infinity").redirectErrorStream(true).start()
+        }.getOrNull() else null
+        onDispose { proc?.destroy() }
+    }
+}
+
+/** Автомасштаб по скорости (м/с), как ступени OsmAnd: пешком — 17, город — 16, трасса — 14–13. */
+private fun autoZoomFor(speed: Double): Float = when {
+    speed < 2 -> 17f
+    speed < 8 -> 16f
+    speed < 17 -> 15f
+    speed < 25 -> 14f
+    else -> 13f
 }
 
 /** Свои точки и треки на карте: следуют за данными, видимостью и масштабом интерфейса. */

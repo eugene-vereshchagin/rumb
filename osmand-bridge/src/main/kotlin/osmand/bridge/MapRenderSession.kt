@@ -224,6 +224,18 @@ class MapRenderSession(
     fun setMarkers(list: List<MapPointMarker>) { overlays().setMarkers(list); settleSymbols() }
     fun setLines(list: List<MapTrackLine>) { overlays().setLines(list); settleSymbols() }
     fun setHighlight(lat: Double?, lon: Double?, ring: MarkerIcon?) { overlays().setHighlight(lat, lon, ring); settleSymbols() }
+    fun setLocation(m: LocationMarker?) { overlays().setLocation(m); settleSymbols() }
+
+    /**
+     * Вести карту за местом: центр на нём, сдвинутый вниз на [offsetPx] (дорога впереди
+     * видна), поворот по курсу [azimuth], если задан, и масштаб [zoom], если задан.
+     */
+    fun follow(lat: Double, lon: Double, azimuth: Float?, zoom: Float?, offsetPx: Float) {
+        azimuth?.let { setAzimuth(it) }
+        zoom?.let { setZoomLevel(it) }
+        setLatLon(lat, lon)
+        if (offsetPx != 0f) panBy(0f, offsetPx)
+    }
 
     /**
      * Обновление символов по интервалу случается только на рисуемом кадре, а стоящая карта

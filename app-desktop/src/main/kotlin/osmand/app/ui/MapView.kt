@@ -41,7 +41,10 @@ fun MapView(
     onContextTap: (Offset) -> Unit = {},
     /** Мышь над картой (без нажатия); null — ушла с карты. */
     onHover: (Offset?) -> Unit = {},
+    /** Карту сдвинули или повернули мышью — ведение за местом прекращается (как в OsmAnd). */
+    onUserMove: () -> Unit = {},
 ) {
+    val userMove by androidx.compose.runtime.rememberUpdatedState(onUserMove)
     val hover by androidx.compose.runtime.rememberUpdatedState(onHover)
     val tap by androidx.compose.runtime.rememberUpdatedState(onTap)
     val contextTap by androidx.compose.runtime.rememberUpdatedState(onContextTap)
@@ -81,7 +84,7 @@ fun MapView(
                             PointerEventType.Move -> if (!dragging) hover(ch.position) else {
                                 val d = ch.position - last
                                 last = ch.position
-                                if (hypot(ch.position.x - pressPos.x, ch.position.y - pressPos.y) > 3) moved = true
+                                if (!moved && hypot(ch.position.x - pressPos.x, ch.position.y - pressPos.y) > 3) { moved = true; userMove() }
                                 if (rotating) {
                                     map.rotateBy(-d.x * 0.3f)
                                     map.tiltBy(d.y * 0.25f)

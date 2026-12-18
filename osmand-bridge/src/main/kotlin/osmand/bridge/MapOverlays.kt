@@ -3,6 +3,8 @@ package osmand.bridge
 import net.osmand.core.jni.FColorARGB
 import net.osmand.core.jni.IMapRenderer
 import net.osmand.core.jni.MapMarker
+import net.osmand.core.jni.FColorRGB
+import net.osmand.core.jni.SWIGTYPE_p_void
 import net.osmand.core.jni.MapMarkerBuilder
 import net.osmand.core.jni.MapMarkersCollection
 import net.osmand.core.jni.PointI
@@ -17,6 +19,15 @@ class MarkerIcon(val key: String, val width: Int, val height: Int, val rgbaPremu
 
 /** Точка на карте (избранное). [id] — номер для выбора щелчком. */
 data class MapPointMarker(val id: Int, val lat: Double, val lon: Double, val icon: MarkerIcon)
+
+/**
+ * Своё местоположение: точка (стоит) или стрелка по курсу [bearing] (едет), круг точности
+ * [accuracy] в метрах.
+ */
+class LocationMarker(
+    val lat: Double, val lon: Double, val bearing: Float?, val accuracy: Double?,
+    val dot: MarkerIcon, val arrow: MarkerIcon,
+)
 
 /** Линия трека: точки в 31-битной сетке, цвет ARGB, ширина в пикселях. */
 class MapTrackLine(val id: Int, val x31: IntArray, val y31: IntArray, val argb: Int, val widthPx: Float)
@@ -117,6 +128,45 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         redraw()
     }
 
+    private var location: MapMarkersCollection? = null
+    private var locationMarker: MapMarker? = null
+    private var locationArrow = false
+
+    /**
+     * Маркер своего места: двигается и поворачивается на месте (как слой местоположения
+     * в Android-версии); пересоздаётся только при смене точка ↔ стрелка.
+     */
+    fun setLocation(m: LocationMarker?) {
+        if (m == null) {
+            location?.let { renderer.removeSymbolsProvider(it); retired += it }
+            location = null; locationMarker = null
+            return redraw()
+        }
+        val arrow = m.bearing != null
+        var mk = locationMarker
+        if (mk == null || arrow != locationArrow) {
+            location?.let { renderer.removeSymbolsProvider(it); retired += it }
+            val c = MapMarkersCollection()
+            val b = MapMarkerBuilder()
+                .setBaseOrder(LOCATION_ORDER)
+                .setIsAccuracyCircleSupported(true)
+                .setAccuracyCircleBaseColor(FColorRGB(0.2f, 0.45f, 0.9f))
+                .setPinIconVerticalAlignment(MapMarker.PinIconVerticalAlignment.CenterVertical)
+                .setPinIconHorisontalAlignment(MapMarker.PinIconHorisontalAlignment.CenterHorizontal)
+                .setPosition(PointI(MercatorMath.x31(m.lon), MercatorMath.y31(m.lat)))
+            if (arrow) b.addOnMapSurfaceIcon(SURFACE_KEY, icon(m.arrow)) else b.setPinIcon(icon(m.dot))
+            mk = b.buildAndAddToCollection(c)
+            location = c; locationMarker = mk; locationArrow = arrow
+            renderer.addSymbolsProvider(c)
+        }
+        mk!!.setPosition(PointI(MercatorMath.x31(m.lon), MercatorMath.y31(m.lat)))
+        if (arrow) mk.setOnMapSurfaceIconDirection(SURFACE_KEY, m.bearing!!)
+        val acc = m.accuracy
+        mk.setIsAccuracyCircleVisible(acc != null && acc > 0)
+        if (acc != null) mk.setAccuracyCircleRadius(acc)
+        redraw()
+    }
+
     /** Карта стоит — без этого ядро не перерисует кадр, и изменения появятся только при сдвиге. */
     private fun redraw() = renderer.forcedFrameInvalidate()
 
@@ -125,6 +175,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         markers?.let { renderer.addSymbolsProvider(it) }
         lines?.let { renderer.addSymbolsProvider(it) }
         highlight?.let { renderer.addSymbolsProvider(it) }
+        location?.let { renderer.addSymbolsProvider(it) }
     }
 
     private fun icon(i: MarkerIcon): SingleSkImage = icons.getOrPut(i.key) {
@@ -141,5 +192,16 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         // Как в OsmAnd: слой избранного — z 4, слой GPX — z 0.9 (порядок = z · −100000)
         const val FAVORITES_ORDER = -400000
         const val TRACKS_ORDER = -90000
+        // слой местоположения в OsmAnd — выше всех
+        const val LOCATION_ORDER = -1_000_000
+
+        /**
+         * Ключ значка «на поверхности карты» — в ядре это просто указатель-число
+         * (в Android — SwigUtilities.getOnSurfaceIconKey(1), в настольной сборке её нет).
+         */
+        private val SURFACE_KEY: SWIGTYPE_p_void by lazy {
+            SWIGTYPE_p_void::class.java.getDeclaredConstructor(Long::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.newInstance(1L, false)
+        }
     }
 }

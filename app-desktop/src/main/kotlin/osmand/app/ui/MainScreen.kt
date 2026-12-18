@@ -26,6 +26,11 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.LocationDisabled
+import androidx.compose.material.icons.filled.LocationSearching
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -79,6 +84,8 @@ class ScreenState {
     val places = PlacesSelection()
     val search = SearchSelection()
     val visits = VisitsSelection()
+    /** Карта ведётся за своим местом (до первого сдвига мышью). */
+    var following by mutableStateOf(false)
     var importOpen by mutableStateOf(false)
 }
 
@@ -93,8 +100,10 @@ fun MainScreen(
     night: Boolean,
     places: PlacesController,
     search: osmand.app.search.SearchService,
+    location: osmand.app.location.LocationService,
 ) {
     val s by settings.collectAsState()
+    val loc by location.state.collectAsState()
     val camera by map.camera.collectAsState()
     val stats by map.stats.collectAsState()
     val metersPerPixel by map.metersPerPixel.collectAsState()
@@ -117,6 +126,12 @@ fun MainScreen(
     fun open(p: Panel) {
         screen.panel = p
         scope.launch { drawer.close() }
+    }
+
+    // Профиль: свои настройки карты и экрана; «Автомобиль» сразу ведёт карту за местом
+    fun switchProfile(p: osmand.app.AppProfile) {
+        settings.value = settings.value.switchProfile(p)
+        screen.following = p == osmand.app.AppProfile.CAR && settings.value.location.kind != osmand.app.location.LocationKind.OFF
     }
 
     ModalNavigationDrawer(
@@ -199,7 +214,7 @@ fun MainScreen(
         },
     ) {
         Box(Modifier.fillMaxSize()) {
-            MapView(map, onHover = { pos ->
+            MapView(map, onUserMove = { screen.following = false }, onHover = { pos ->
                 if (s.widgets.none { it.kind == osmand.app.WidgetKind.COORDS_CURSOR }) return@MapView
                 if (pos == null) { cursor = null; hoverPos = null; return@MapView }
                 // не больше одного запроса в ядро сразу: следующий — по ответу, с последним положением мыши
@@ -250,6 +265,8 @@ fun MainScreen(
                         }
                     }
                 }
+                // профиль — кнопка с его значком; выбор из списка
+                if (screen.panel == null) ProfileButton(s.profile, ::switchProfile)
                 // поиск, как в OsmAnd, — отдельной кнопкой на карте (и Ctrl+F)
                 if (screen.panel == null) Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
                     Hint(tr("shared_string_search") + " (Ctrl+F)") {
@@ -274,11 +291,15 @@ fun MainScreen(
                 }
                 if (compass) CompassButton(camera, onClick = map::resetNorth)
                 if (s.zoomButtons) ZoomButtons(onZoomIn = { map.zoomBy(1f) }, onZoomOut = { map.zoomBy(-1f) })
+                // «Моя позиция»: вернуть карту к своему месту и вести за ним
+                if (s.location.kind != osmand.app.location.LocationKind.OFF) MyLocationButton(loc, screen.following) {
+                    loc.fix?.let { f -> screen.following = true; map.showPoint(f.lat, f.lon, 15f) }
+                }
             }
 
             // Виджеты: панели OsmAnd; верх и низ — по центру видимой части карты (правее боковой панели)
             val inset = if (screen.panel != null) PANEL_WIDTH else 0.dp
-            val wd = WidgetData(camera, cursor)
+            val wd = WidgetData(camera, cursor, loc)
             WidgetPanelColumn(s, osmand.app.WidgetPanel.TOP, wd,
                 Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 12.dp))
             WidgetPanelColumn(s, osmand.app.WidgetPanel.BOTTOM, wd,
@@ -366,6 +387,8 @@ fun MainScreen(
                                 maps.setMapsDir(dir)
                                 map.setMapsDir(dir)
                             },
+                            tracks = placesData.tracks,
+                            location = loc,
                         )
                     }
                 }
@@ -431,6 +454,54 @@ private fun WarmupNotice(map: MapController, modifier: Modifier) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ProfileButton(current: osmand.app.AppProfile, onSelect: (osmand.app.AppProfile) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    fun iconOf(p: osmand.app.AppProfile) = when (p) {
+        osmand.app.AppProfile.BROWSE -> Icons.Filled.Map
+        osmand.app.AppProfile.CAR -> Icons.Filled.DirectionsCar
+    }
+    Box {
+        Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            Hint(tr("switch_profile") + ": " + tr(current.titleKey) + " (Ctrl+P)") {
+                IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) {
+                    Icon(iconOf(current), tr(current.titleKey), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            TrackPopup()
+            Text(tr("app_profile"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            osmand.app.AppProfile.entries.forEach { p ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(tr(p.titleKey), fontWeight = if (p == current) androidx.compose.ui.text.font.FontWeight.SemiBold else null) },
+                    leadingIcon = { Icon(iconOf(p), null) },
+                    trailingIcon = { if (p == current) Icon(Icons.Filled.Check, null) },
+                    onClick = { open = false; onSelect(p) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyLocationButton(st: osmand.app.location.LocationState, following: Boolean, onClick: () -> Unit) {
+    val ok = st.status == osmand.app.location.LocationStatus.OK
+    Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Hint(tr("shared_string_my_location")) {
+            IconButton(onClick = onClick, enabled = st.fix != null, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    if (st.fix == null) Icons.Filled.LocationDisabled else if (following) Icons.Filled.MyLocation else Icons.Filled.LocationSearching,
+                    tr("shared_string_my_location"),
+                    tint = if (ok) androidx.compose.ui.graphics.Color(osmand.app.places.MarkerIcons.LOCATION_COLOR) else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

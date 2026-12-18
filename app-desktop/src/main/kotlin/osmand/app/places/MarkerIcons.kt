@@ -102,6 +102,36 @@ object MarkerIcons {
         MarkerIcon("ring|$s|$argb", s, s, pixels(surface, s, s))
     }
 
+    /** Своё место на стоянке: синяя точка с белой обводкой (как в OsmAnd). */
+    fun locationDot(sizePx: Int): MarkerIcon = markerCache.getOrPut("locdot|$sizePx") {
+        val s = sizePx
+        val surface = Surface.makeRaster(ImageInfo(s, s, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+        val c = surface.canvas
+        val r = s / 2f
+        c.drawCircle(r, r, r - 1f, Paint().apply { color = 0x40000000; isAntiAlias = true })
+        c.drawCircle(r, r, r * 0.86f, Paint().apply { color = 0xFFFFFFFF.toInt(); isAntiAlias = true })
+        c.drawCircle(r, r, r * 0.62f, Paint().apply { color = LOCATION_COLOR; isAntiAlias = true })
+        MarkerIcon("locdot|$s", s, s, pixels(surface, s, s))
+    }
+
+    /** Своё место в движении: стрелка носом вверх (ядро поворачивает её по курсу). */
+    fun locationArrow(sizePx: Int): MarkerIcon = markerCache.getOrPut("locarrow|$sizePx") {
+        val s = sizePx
+        val surface = Surface.makeRaster(ImageInfo(s, s, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+        val c = surface.canvas
+        val path = org.jetbrains.skia.PathBuilder()
+            // остриём вниз: значок на поверхности карты ядро кладёт перевёрнутым (проверено
+            // по сдвигу карты при ведении курсом вверх)
+            .moveTo(s * 0.5f, s * 0.94f).lineTo(s * 0.86f, s * 0.1f).lineTo(s * 0.5f, s * 0.3f).lineTo(s * 0.14f, s * 0.1f).closePath()
+            .detach()
+        c.drawPath(path, Paint().apply { color = 0x50000000; isAntiAlias = true; mode = PaintMode.STROKE; strokeWidth = s * 0.1f })
+        c.drawPath(path, Paint().apply { color = 0xFFFFFFFF.toInt(); isAntiAlias = true; mode = PaintMode.STROKE; strokeWidth = s * 0.07f })
+        c.drawPath(path, Paint().apply { color = LOCATION_COLOR; isAntiAlias = true })
+        MarkerIcon("locarrow|$s", s, s, pixels(surface, s, s))
+    }
+
+    const val LOCATION_COLOR = 0xFF2F6FE4.toInt()
+
     /** Метка найденного места: цветной круг с белой обводкой и точкой. */
     fun pin(sizePx: Int, argb: Int): MarkerIcon = markerCache.getOrPut("pin|$sizePx|$argb") {
         val s = sizePx

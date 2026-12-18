@@ -44,6 +44,7 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     private val _firstFrameReady = MutableStateFlow(false)
     val firstFrameReady: StateFlow<Boolean> = _firstFrameReady
 
+    private var firstFrameAt = 0L
     private var statsWindowStart = System.nanoTime()
     private var statsFrames = 0
     private var statsRender = 0.0
@@ -88,7 +89,10 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         _image.value = Image.makeRaster(info, f.bgra, f.width * 4).toComposeImageBitmap()
         _camera.value = f.camera
         _metersPerPixel.value = f.metersPerPixel
-        if (f.idle) _firstFrameReady.value = true
+        // готово: карта дорисовалась или кадры идут уже 4 с (при ведении за местом карта
+        // всё время в движении и «покоя» может не быть)
+        if (firstFrameAt == 0L) firstFrameAt = System.nanoTime()
+        if (f.idle || System.nanoTime() - firstFrameAt > 4_000_000_000L) _firstFrameReady.value = true
         statsFrames++
         statsRender += f.renderMs
         statsRead += f.readbackMs
@@ -144,6 +148,12 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     fun setMarkers(list: List<osmand.bridge.MapPointMarker>) = thread.post { setMarkers(list) }
     fun setLines(list: List<osmand.bridge.MapTrackLine>) = thread.post { setLines(list) }
     fun setHighlight(lat: Double?, lon: Double?, ring: osmand.bridge.MarkerIcon?) = thread.post { setHighlight(lat, lon, ring) }
+    fun setLocation(m: osmand.bridge.LocationMarker?) = thread.post { setLocation(m) }
+    /** Вести карту за местом; [low] — место в нижней части экрана (на 1/4 высоты ниже центра). */
+    fun follow(lat: Double, lon: Double, azimuth: Float?, zoom: Float?, low: Boolean) = thread.post {
+        follow(lat, lon, azimuth, zoom, if (low) height * 0.25f else 0f)
+        if (leftInsetPx > 0) panBy(leftInsetPx / 2, 0f)
+    }
 
     /** Координаты точки экрана (асинхронно, ответ — в потоке отрисовки). */
     fun locate(px: Float, py: Float, result: (Pair<Double, Double>?, Double) -> Unit) =

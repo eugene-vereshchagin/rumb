@@ -18,6 +18,11 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.LocationDisabled
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.SatelliteAlt
+import androidx.compose.material.icons.filled.Terrain
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Landscape
@@ -65,7 +70,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /** Что показывают виджеты: центр карты, координаты под курсором и т. п. */
-class WidgetData(val camera: Camera, val cursor: Pair<Double, Double>?)
+class WidgetData(val camera: Camera, val cursor: Pair<Double, Double>?, val location: osmand.app.location.LocationState = osmand.app.location.LocationState())
 
 /** Виджеты одной панели (OsmAnd: левая, правая, верхняя, нижняя). */
 @Composable
@@ -122,6 +127,30 @@ private fun Widget(k: WidgetKind, s: AppSettings, data: WidgetData, now: Instant
         }
         WidgetKind.ZOOM -> SmallWidget(t(k.titleKey), Icons.Filled.ZoomIn, "%.1f".format(t.locale, cam.zoom), null, s)
         WidgetKind.TILT -> SmallWidget(t(k.titleKey), Icons.Filled.Landscape, "%.0f".format(t.locale, cam.elevation), "°", s)
+        WidgetKind.SPEED -> {
+            val (v, u) = speedOf(t, data.location.fix?.speed?.takeIf { fresh(data) }, s.units)
+            SmallWidget(t(k.titleKey), Icons.Filled.Speed, v, u, s)
+        }
+        WidgetKind.ALTITUDE -> {
+            val alt = data.location.fix?.altitude?.takeIf { fresh(data) }
+            val feet = s.units == osmand.app.LengthUnits.MI_FT
+            SmallWidget(t(k.titleKey), Icons.Filled.Terrain,
+                alt?.let { "%.0f".format(t.locale, if (feet) it / 0.3048 else it) } ?: "—", t(if (feet) "foot" else "m"), s)
+        }
+        WidgetKind.GPS_INFO -> {
+            val st = data.location
+            val value = when (st.status) {
+                osmand.app.location.LocationStatus.OFF -> t("shared_string_off")
+                osmand.app.location.LocationStatus.CONNECTING -> "…"
+                osmand.app.location.LocationStatus.ERROR -> t("app_location_error")
+                osmand.app.location.LocationStatus.NO_FIX -> t("app_location_no_fix")
+                osmand.app.location.LocationStatus.OK -> st.fix?.satellites?.toString() ?: "✓"
+            }
+            SmallWidget(t(k.titleKey), Icons.Filled.SatelliteAlt, value,
+                st.fix?.accuracy?.takeIf { st.status == osmand.app.location.LocationStatus.OK }?.let { "±%.0f %s".format(t.locale, it, t("m")) }, s)
+        }
+        WidgetKind.COORDS_MY -> data.location.fix?.let { CoordsWidget(Icons.Filled.MyLocation, it.lat to it.lon, s) }
+            ?: CoordsWidget(Icons.Filled.LocationDisabled, null, s)
     }
 }
 
@@ -242,4 +271,18 @@ private fun timeOf(t: Strings, at: Instant): String =
 private fun durationOf(t: Strings, d: Duration): String {
     val min = d.toMinutes().coerceAtLeast(0)
     return if (min >= 60) t("app_dur_h_min", min / 60, min % 60) else t("app_dur_min", min)
+}
+
+
+/** Место свежее (источник даёт данные), а не последнее известное. */
+private fun fresh(d: WidgetData) = d.location.status == osmand.app.location.LocationStatus.OK
+
+/** Скорость в единицах профиля: км/ч, мили/ч или узлы. */
+private fun speedOf(t: osmand.app.i18n.Strings, ms: Double?, units: osmand.app.LengthUnits): Pair<String, String> {
+    val (k, u) = when (units) {
+        osmand.app.LengthUnits.KM_M -> 3.6 to "km_h"
+        osmand.app.LengthUnits.NM_M -> 1.943844 to "nm_h"
+        else -> 2.236936 to "mile_per_hour"
+    }
+    return (ms?.let { "%.0f".format(t.locale, it * k) } ?: "—") to t(u)
 }

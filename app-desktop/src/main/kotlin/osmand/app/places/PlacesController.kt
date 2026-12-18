@@ -112,6 +112,9 @@ class PlacesController(storeDir: File) {
 
     fun dismissImport() { _import.value = null }
 
+    /** Файл содержимого трека (для симуляции поездки). */
+    fun trackFile(id: String): File? = store?.trackFile(id)?.takeIf { it.isFile }
+
     fun savePoint(p: Point, message: String) = scope.launch {
         store?.change(message) { put(p) }; publish()
     }
