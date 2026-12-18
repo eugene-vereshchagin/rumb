@@ -22,6 +22,8 @@ class SearchService {
     private var mapsKey: List<Pair<String, Long>>? = null
     /** Слой мест выбранных типов на любом масштабе. */
     val poi = PoiService()
+    /** Щелчок по линии карты (река, тропа). */
+    val lines = LineService()
     private val _results = MutableStateFlow(SearchResults())
     val results: StateFlow<SearchResults> = _results
 

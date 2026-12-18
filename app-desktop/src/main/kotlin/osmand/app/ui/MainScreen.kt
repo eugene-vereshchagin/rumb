@@ -357,6 +357,7 @@ fun MainScreen(
                     val layerPoi = if (own == null && track == null && s.poiLayerOn) ll?.let { search.poi.at(it.first, it.second, upp, radius) } else null
                     val poi = if (own == null && track == null && layerPoi == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
                     uiScope.launch {
+                        search.lines.clear()
                         when {
                             own != null -> {
                                 screen.places.trackId = null
@@ -372,7 +373,20 @@ fun MainScreen(
                             layerPoi != null -> pick = MapPick(pos, layerPoi.lat, layerPoi.lon,
                                 layerPoi.name.ifBlank { osmand.app.search.SearchService.poiName(uiLangNow, layerPoi.key) },
                                 poiInfo(layerPoi.tags + listOfNotNull(layerPoi.category?.let { it to layerPoi.subtype }), uiLangNow))
+                            // подпись реки, дороги, тропы на линии — выбрать саму линию (не нашлась — меню, как у значка)
+                            poi != null && ll != null && isLineLabel(poi.tags) -> {
+                                val menu = MapPick(pos, poi.lat, poi.lon, poi.name, poiInfo(poi.tags, uiLangNow))
+                                search.lines.pick(osmand.bridge.MercatorMath.x31(ll.second), osmand.bridge.MercatorMath.y31(ll.first),
+                                    upp * 14.0 * density.density, installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file },
+                                    hint = poi.tags.filterKeys { it in osmand.bridge.search.LinePicker.LINE_TAGS }, hintName = poi.name) { found ->
+                                    if (!found) uiScope.launch { pick = menu }
+                                }
+                            }
                             poi != null -> pick = MapPick(pos, poi.lat, poi.lon, poi.name, poiInfo(poi.tags, uiLangNow))
+                            // ничего своего и значков — может, река, дорога или тропа: подсветить целиком
+                            ll != null -> search.lines.pick(osmand.bridge.MercatorMath.x31(ll.second), osmand.bridge.MercatorMath.y31(ll.first),
+                                upp * 8.0 * density.density, installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file })
+                            else -> {}
                         }
                     }
                 }
@@ -534,6 +548,23 @@ fun MainScreen(
                     onVisits = { screen.panel = Panel.VISITS; record.dismissSaved() },
                     onClose = { record.dismissSaved() },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 110.dp))
+            }
+
+            // выбранная щелчком линия карты (река, тропа): подсветка и карточка
+            val picked by search.lines.state.collectAsState()
+            val lineDensity = androidx.compose.ui.platform.LocalDensity.current.density
+            LaunchedEffect(picked.line) {
+                val l = picked.line
+                map.setLayer("picked-line", l?.chains.orEmpty().mapIndexed { i, (xs, ys) ->
+                    osmand.bridge.MapTrackLine(800000 + i, xs, ys, PICKED_LINE_COLOR, 7f * lineDensity, outlineArgb = 0xE0202020.toInt())
+                }, emptyList(), osmand.bridge.LayerOrder.SELECTED_TRACK + 1000)
+            }
+            picked.line?.let { l ->
+                LinePickCard(l, s.units, s.labels.locale, s.labels.transliterate,
+                    onFit = { lineBounds(l).let { b -> map.showArea(b[0], b[1], b[2], b[3]) } },
+                    onSave = { name -> uiScope.launch { saveLinePlan(l, name, places) } },
+                    onClose = { search.lines.clear() },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
             }
 
             // закреплённые быстрые переключатели — у левого края, один щелчок
@@ -987,6 +1018,16 @@ fun poiInfo(tags: Map<String, String>, lang: String): List<Pair<String, String>>
     return out
 }
 
+
+/** Подпись линии карты (река, дорога, тропа), а не значок точки. */
+fun isLineLabel(tags: Map<String, String>): Boolean {
+    val point = setOf("bus_stop", "traffic_signals", "crossing", "stop", "milestone", "waterfall", "motorway_junction", "turning_circle",
+        "mini_roundabout", "street_lamp", "give_way", "speed_camera", "elevator", "station", "halt", "tram_stop", "platform",
+        "level_crossing", "rapids", "dam", "weir", "lock_gate", "spring")
+    val lineTags = osmand.bridge.search.LinePicker.LINE_TAGS
+    return tags.any { (k, v) -> k in lineTags && v !in point } &&
+        tags.keys.none { it in setOf("amenity", "tourism", "shop", "natural", "historic", "leisure", "place") }
+}
 
 /** Сохранить план маршрута треком-планом в хранилище (перезаписать открытый); id трека. */
 suspend fun savePlan(plan: RoutePlanState, name: String, profile: String, places: osmand.app.places.PlacesController,

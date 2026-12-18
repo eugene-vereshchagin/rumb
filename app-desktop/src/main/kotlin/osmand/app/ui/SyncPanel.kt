@@ -95,6 +95,7 @@ fun SyncPanel(places: PlacesController, s: AppSettings, onChange: ((AppSettings)
                                 val gh = GitHub(clientId)
                                 val c = withContext(Dispatchers.IO) { gh.requestCode() }
                                 code = c
+                                copyToClipboard(c.userCode)
                                 openInBrowser(c.verificationUri)
                                 val token = withContext(Dispatchers.IO) { gh.awaitToken(c) { cancel } }
                                 val login = withContext(Dispatchers.IO) { gh.login(token) }
