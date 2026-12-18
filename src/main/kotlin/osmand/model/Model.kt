@@ -45,8 +45,21 @@ data class Point(
     val log: List<LogEntry> = emptyList(),
     /** Фото (до двух): имена файлов в `photos/<id точки>/` хранилища. */
     val photos: List<String> = emptyList(),
+    /** Где, когда и чем снято (из EXIF): имя файла фото → сведения. */
+    val photoInfo: Map<String, PhotoInfo> = emptyMap(),
     /** Удаление — пометка, а не стирание. */
     val deleted: Boolean = false,
+)
+
+/** Сведения о фото из EXIF: место съёмки (для навигации), время, камера. */
+@Serializable
+data class PhotoInfo(
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val ele: Double? = null,
+    /** Местное время съёмки, ISO без пояса. */
+    val time: String? = null,
+    val camera: String? = null,
 )
 
 /** Группа точек (`groups/<id>.json`). Имя как в OsmAnd: подгруппы через «/» («Plans/Сванети»). */
