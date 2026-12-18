@@ -290,6 +290,9 @@ class MapRenderSession(
 
     fun setMarkers(list: List<MapPointMarker>) { overlays().setMarkers(list); settleSymbols() }
     fun setLines(list: List<MapTrackLine>) { overlays().setLines(list); settleSymbols() }
+    fun setLayer(key: String, lines: List<MapTrackLine>, dots: List<MapPointMarker>, order: Int) {
+        overlays().setLayer(key, lines, dots, order); settleSymbols()
+    }
     fun setHighlight(lat: Double?, lon: Double?, ring: MarkerIcon?) { overlays().setHighlight(lat, lon, ring); settleSymbols() }
     fun setLocation(m: LocationMarker?) { overlays().setLocation(m); settleSymbols() }
     fun setRegions(list: List<Pair<FloatArray, Int>>) { overlays().setRegions(list); settleSymbols() }

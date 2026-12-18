@@ -52,7 +52,8 @@ enum class ScreenElement(val titleKey: String, val descrKey: String? = null) {
     MODE_3D("map_3d_mode_action", "app_el_3d_descr"),
     MEASURE("app_measure", "app_el_measure_descr"),
     QUICK("app_quick", "app_el_quick_descr"),
-    ROUTE("app_route", "app_el_route_descr");
+    ROUTE("app_route", "app_el_route_descr"),
+    RECORD("record_plugin_name", "app_el_record_descr");
 
     companion object {
         fun panel(p: WidgetPanel) = when (p) {
@@ -174,6 +175,10 @@ data class AppSettings(
     val routeParams: Set<String> = emptySet(),
     /** Синхронизировать хранилище с сервером при запуске. */
     val syncOnStart: Boolean = false,
+    /** Запись трека: фильтры (общие). */
+    val record: osmand.model.record.RecordConfig = osmand.model.record.RecordConfig(),
+    /** Начинать запись при переходе в профиль «В движении». */
+    val recordAutoStart: Boolean = false,
     // Рельеф по файлам высот (свой у профиля: ключи map.terrain.*)
     val terrainRelief: Boolean = true,
     val terrainExaggeration: Float = 1f,
@@ -253,6 +258,11 @@ data class AppSettings(
         p["route.profile"] = routeProfile
         p["route.params"] = routeParams.joinToString(",")
         p["sync.onStart"] = syncOnStart.toString()
+        p["rec.minInterval"] = record.minIntervalSec.toString()
+        p["rec.minDistance"] = record.minDistance.toString()
+        p["rec.maxAccuracy"] = record.maxAccuracy.toString()
+        p["rec.gapMinutes"] = record.gapMinutes.toString()
+        p["rec.autoStart"] = recordAutoStart.toString()
         p["screen.hidden"] = hidden.joinToString(",") { it.name }
         p["map.terrain.relief"] = terrainRelief.toString()
         p["map.terrain.exaggeration"] = terrainExaggeration.toString()
@@ -446,6 +456,13 @@ data class AppSettings(
                 routeProfile = p.getProperty("route.profile") ?: "car",
                 routeParams = ids(p.getProperty("route.params")),
                 syncOnStart = b("sync.onStart") ?: false,
+                record = osmand.model.record.RecordConfig(
+                    minIntervalSec = (p.getProperty("rec.minInterval")?.toIntOrNull() ?: 2).coerceIn(1, 60),
+                    minDistance = (d("rec.minDistance") ?: 5.0).coerceIn(0.0, 100.0),
+                    maxAccuracy = (d("rec.maxAccuracy") ?: 50.0).coerceIn(0.0, 500.0),
+                    gapMinutes = (p.getProperty("rec.gapMinutes")?.toIntOrNull() ?: 6).coerceIn(1, 120),
+                ),
+                recordAutoStart = b("rec.autoStart") ?: false,
                 hidden = (p.getProperty("screen.hidden") ?: "").split(',')
                     .mapNotNull { n -> ScreenElement.entries.firstOrNull { it.name == n.trim() } }.toSet(),
                 proxy = p.getProperty("proxy") ?: "",

@@ -33,13 +33,29 @@ class LocationMarker(
 )
 
 /** Линия трека: точки в 31-битной сетке, цвет ARGB, ширина в пикселях. */
-class MapTrackLine(val id: Int, val x31: IntArray, val y31: IntArray, val argb: Int, val widthPx: Float)
+class MapTrackLine(
+    val id: Int, val x31: IntArray, val y31: IntArray, val argb: Int, val widthPx: Float,
+    /** Цвет у каждой точки (градиент: высота, скорость, уклон) или null — одним цветом. */
+    val colors: IntArray? = null,
+    /** Пунктир: длины штриха и промежутка в пикселях, или null — сплошная. */
+    val dashPx: DoubleArray? = null,
+    val outlineArgb: Int = 0xB0FFFFFF.toInt(),
+)
 
 /**
  * Свои слои поверх карты — средствами ядра, как в Android-версии OsmAnd: точки —
  * [MapMarkersCollection] (порядок как у слоя избранного), треки — [VectorLinesCollection]
  * (как у слоя GPX). Работает только в потоке отрисовки.
  */
+/** Порядки именованных слоёв ([MapRenderSession.setLayer]): меньше — выше. */
+object LayerOrder {
+    const val RECORDING = -250000
+    const val SELECTED_TRACK = -95000
+    const val TARGETS = -700000
+    const val CIRCLES = -280000
+    const val POI = -450000
+}
+
 internal class MapOverlays(private val renderer: IMapRenderer) {
     private var markers: MapMarkersCollection? = null
     private var lines: VectorLinesCollection? = null
@@ -86,22 +102,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         var order = TRACKS_ORDER
         for (l in list) {
             if (l.x31.size < 2) continue
-            val pts = QVectorPointI()
-            for (i in l.x31.indices) pts.add(PointI(l.x31[i], l.y31[i]))
-            VectorLineBuilder()
-                .setLineId(l.id)
-                .setBaseOrder(order--)
-                // толщина у ядра — не в пикселях: замер (dev/LineProbe) даёт ≈5,5 единицы на пиксель
-                .setLineWidth(l.widthPx * LINE_SCALE)
-                .setFillColor(argb(l.argb))
-                .setOutlineWidth(l.widthPx * LINE_SCALE * 0.3)
-                .setIsHidden(false)
-                // по умолчанию ядро рисует только «поднятую» линию (нужны высоты), а по земле — нет
-                .setSurfaceLineVisibility(true)
-                .setElevatedLineVisibility(false)
-                .setOutlineColor(argb(0xB0FFFFFF.toInt()))
-                .setPoints(pts)
-                .buildAndAddToCollection(c)
+            buildLine(l, order--).buildAndAddToCollection(c)
         }
         if (System.getProperty("osmand.debugOverlays") != null)
             System.err.println("overlays: lines=${c.lines.size()} points=${list.sumOf { it.x31.size }} first=${list.firstOrNull()?.let { "${it.x31[0]},${it.y31[0]}" }}")
@@ -298,6 +299,64 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         redraw()
     }
 
+    // Именованные слои: запись трека, цели, круги, выбранный трек — у каждого свой порядок
+    private val layerLines = HashMap<String, VectorLinesCollection>()
+    private val layerDots = HashMap<String, MapMarkersCollection>()
+
+    /** Слой [key]: линии и значки; оба пусты — убрать слой. [order] — порядок (меньше — выше). */
+    fun setLayer(key: String, list: List<MapTrackLine>, dots: List<MapPointMarker>, order: Int) {
+        layerLines.remove(key)?.let { renderer.removeSymbolsProvider(it); retired += it }
+        layerDots.remove(key)?.let { renderer.removeSymbolsProvider(it); retired += it }
+        if (list.any { it.x31.size >= 2 }) {
+            val c = VectorLinesCollection()
+            for (l in list) if (l.x31.size >= 2) buildLine(l, order).buildAndAddToCollection(c)
+            layerLines[key] = c
+            renderer.addSymbolsProvider(c)
+        }
+        if (dots.isNotEmpty()) {
+            val c = MapMarkersCollection()
+            for (m in dots) MapMarkerBuilder()
+                .setMarkerId(m.id)
+                .setBaseOrder(order - 50000)
+                .setIsAccuracyCircleSupported(false)
+                .setPinIcon(icon(m.icon))
+                .setPinIconVerticalAlignment(MapMarker.PinIconVerticalAlignment.CenterVertical)
+                .setPinIconHorisontalAlignment(MapMarker.PinIconHorisontalAlignment.CenterHorizontal)
+                .setPosition(PointI(MercatorMath.x31(m.lon), MercatorMath.y31(m.lat)))
+                .buildAndAddToCollection(c)
+            layerDots[key] = c
+            renderer.addSymbolsProvider(c)
+        }
+        redraw()
+    }
+
+    private fun buildLine(l: MapTrackLine, order: Int): VectorLineBuilder {
+        val pts = QVectorPointI()
+        for (i in l.x31.indices) pts.add(PointI(l.x31[i], l.y31[i]))
+        val b = VectorLineBuilder()
+            .setLineId(l.id)
+            .setBaseOrder(order)
+            .setLineWidth(l.widthPx * LINE_SCALE)
+            .setFillColor(argb(l.argb))
+            .setOutlineWidth(l.widthPx * LINE_SCALE * 0.3)
+            .setOutlineColor(argb(l.outlineArgb))
+            .setIsHidden(false)
+            .setSurfaceLineVisibility(true)
+            .setElevatedLineVisibility(false)
+            .setPoints(pts)
+        l.colors?.takeIf { it.size == l.x31.size }?.let { cs ->
+            val m = net.osmand.core.jni.QListFColorARGB()
+            for (c in cs) m.add(argb(c))
+            b.setColorizationMapping(m).setColorizationScheme(COLORIZATION_GRADIENT)
+        }
+        l.dashPx?.let { d ->
+            val v = net.osmand.core.jni.VectorDouble()
+            for (x in d) v.add(x * LINE_SCALE)
+            b.setLineDash(v)
+        }
+        return b
+    }
+
     /** Карта стоит — без этого ядро не перерисует кадр, и изменения появятся только при сдвиге. */
     private fun redraw() = renderer.forcedFrameInvalidate()
 
@@ -312,6 +371,8 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         measureDots?.let { renderer.addSymbolsProvider(it) }
         routeLines?.let { renderer.addSymbolsProvider(it) }
         routeDots?.let { renderer.addSymbolsProvider(it) }
+        layerLines.values.forEach { renderer.addSymbolsProvider(it) }
+        layerDots.values.forEach { renderer.addSymbolsProvider(it) }
     }
 
     private fun icon(i: MarkerIcon): SingleSkImage = icons.getOrPut(i.key) {
@@ -324,6 +385,9 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
 
     companion object {
         const val LINE_SCALE = 5.5
+        /** Как GeometryWayStyle.COLORIZATION_GRADIENT в OsmAnd. */
+        const val COLORIZATION_GRADIENT = 1
+
 
         /**
          * Треугольники простого многоугольника (широта, долгота парами; замкнутый — последняя точка

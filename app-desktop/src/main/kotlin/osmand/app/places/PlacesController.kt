@@ -192,6 +192,39 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false)
         publish()
     }
 
+    /**
+     * Записанный трек из GPX [gpx] — в хранилище (папка rec, вид «пройденный»), затем
+     * «Был тут?» по нему одному. Возвращает id трека.
+     */
+    suspend fun saveRecordedTrack(gpx: File, name: String): String? = withContext(ioDispatcher) {
+        val s = store ?: return@withContext null
+        val stats = gpx.inputStream().buffered().use { osmand.model.gpx.GpxReader.readTrackStats(it) }
+        val t = Track(id = osmand.model.newId(), name = name, folder = "rec", kind = osmand.model.TrackKind.RECORDED,
+            sha256 = OsmAndImporter.sha256(gpx), sizeBytes = gpx.length(), stats = stats)
+        s.change("Записан трек: $name") { put(t, gpx) }
+        gpx.delete()
+        publish()
+        checkTrack(s, t)
+        t.id
+    }
+
+    /** «Был тут?» по одному треку: визиты добавляются к уже посчитанным. */
+    private suspend fun checkTrack(s: DataStore, tr: Track) {
+        val groups = s.allGroups.associateBy { it.id }
+        val points = s.allPoints.filter { !it.deleted && it.groupId?.let { g -> groups[g]?.from } == null }
+        val v = withContext(Dispatchers.Default) {
+            runCatching {
+                val tl = s.trackFile(tr.id).inputStream().buffered().use { osmand.model.gpx.GpxReader.readTimeline(it) }
+                osmand.model.visits.VisitFinder.find(points, tl) {
+                    osmand.model.visits.VisitRules.radius(it.icon ?: it.groupId?.let { g -> groups[g]?.icon }, visitConfig)
+                }
+            }.getOrDefault(emptyMap())
+        }
+        if (v.isNotEmpty()) visitStats = visitStats + (tr.id to v)
+        // проверка всех треков ещё не запускалась — предложения только по этому
+        _visits.value = _visits.value.copy(checked = true, suggestions = suggestions(s))
+    }
+
     fun saveGroup(g: Group, message: String) = scope.launch {
         store?.change(message) { put(g) }; publish()
     }

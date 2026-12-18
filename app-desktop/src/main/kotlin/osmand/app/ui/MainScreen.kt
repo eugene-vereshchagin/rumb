@@ -136,6 +136,8 @@ class ScreenState {
     val route = RoutePlanState()
     /** Панель быстрых кнопок открыта. */
     var quickOpen by mutableStateOf(false)
+    /** Окно записи трека открыто. */
+    var recordOpen by mutableStateOf(false)
     /** Выделение области на карте для скачивания. */
     var areaSelect by mutableStateOf(false)
     /** Раскрытые группы меню; «Мои данные» — главное, раскрыта сразу. */
@@ -156,8 +158,10 @@ fun MainScreen(
     location: osmand.app.location.LocationService,
     elevation: osmand.app.ElevationService,
     routes: osmand.app.route.RouteService,
+    record: osmand.app.record.RecordService,
 ) {
     val s by settings.collectAsState()
+    val recState by record.state.collectAsState()
     val loc by location.state.collectAsState()
     val camera by map.camera.collectAsState()
     val stats by map.stats.collectAsState()
@@ -479,6 +483,35 @@ fun MainScreen(
                         }
                     }
                 }
+                    // запись трека: пока пишем — плашка со временем и длиной
+                    if (screen.panel == null && (s.shows(osmand.app.ScreenElement.RECORD) || recState.active)) Box {
+                    RecordButton(recState, s, screen.recordOpen) { screen.recordOpen = !screen.recordOpen }
+                    if (screen.recordOpen) androidx.compose.ui.window.Popup(offset = androidx.compose.ui.unit.IntOffset(0, (56 * density.density).toInt()),
+                        onDismissRequest = { screen.recordOpen = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+                        TrackPopup()
+                        RecordPopup(recState, s, locationOn = s.location.kind != osmand.app.location.LocationKind.OFF && loc.fix != null,
+                            onStart = { record.start() }, onPause = { record.pause() }, onResume = { record.resume() },
+                            onStop = { save, name -> record.stop(save, name); screen.recordOpen = false },
+                            onChange = { f -> settings.value = f(settings.value) },
+                            onLocationSettings = { screen.recordOpen = false; open(Panel.SETTINGS) })
+                    }
+                }
+            }
+
+            recState.savedName?.let { n ->
+                RecordSavedBar(n, visitsState.suggestions.count { it.trackId == recState.savedId },
+                    onShow = {
+                        recState.savedId?.let { id ->
+                            settings.value = settings.value.copy(visibleTracks = settings.value.visibleTracks + id)
+                            screen.places.pointId = null
+                            screen.places.trackId = id
+                            screen.panel = Panel.MY_PLACES
+                        }
+                        record.dismissSaved()
+                    },
+                    onVisits = { screen.panel = Panel.VISITS; record.dismissSaved() },
+                    onClose = { record.dismissSaved() },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 110.dp))
             }
 
             // Правый край: компас и зум

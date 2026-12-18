@@ -152,6 +152,9 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
 
     fun setMarkers(list: List<osmand.bridge.MapPointMarker>) = thread.post { setMarkers(list) }
     fun setLines(list: List<osmand.bridge.MapTrackLine>) = thread.post { setLines(list) }
+    /** Именованный слой (запись, цели, круги…): линии и значки; пусто — убрать. */
+    fun setLayer(key: String, lines: List<osmand.bridge.MapTrackLine>, dots: List<osmand.bridge.MapPointMarker>, order: Int) =
+        thread.post { setLayer(key, lines, dots, order) }
     fun setHighlight(lat: Double?, lon: Double?, ring: osmand.bridge.MarkerIcon?) = thread.post { setHighlight(lat, lon, ring) }
     fun setLocation(m: osmand.bridge.LocationMarker?) = thread.post { setLocation(m) }
     /** Заливка скачанных регионов: многоугольники (широта, долгота парами) и цвет. */

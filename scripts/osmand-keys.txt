@@ -218,3 +218,16 @@ route_points
 route_from
 route_to
 shared_string_share
+record_plugin_name
+start_recording
+shared_string_resume
+shared_string_pause
+monitoring_min_distance
+monitoring_min_distance_descr
+monitoring_min_accuracy
+auto_split_recording_title
+track_recording_stop_without_saving
+track_recording_save_and_stop
+track_recording_description
+shared_string_currently_recording_track
+save_global_track_interval

@@ -91,8 +91,10 @@ fun main() {
     val places = PlacesController(settings.value.storeDir, settings.value.syncOnStart)
     val search = osmand.app.search.SearchService()
     val location = osmand.app.location.LocationService(places::trackFile)
+    val record = osmand.app.record.RecordService(location, places)
 
-    runApp(settings, map, maps, startError, styles, places, search, location, elevation, routes)
+    runApp(settings, map, maps, startError, styles, places, search, location, elevation, routes, record)
+    record.close()
 
     // Освобождение нативных ресурсов ядра при выходе роняет драйвер — выходим без деструкторов,
     // сохранив настройки и положение карты
@@ -112,11 +114,13 @@ private fun runApp(
     location: osmand.app.location.LocationService,
     elevation: ElevationService,
     routes: osmand.app.route.RouteService,
+    record: osmand.app.record.RecordService,
 ) = application(exitProcessOnExit = false) {
     val screen = remember { ScreenState() }
     // Выход — только так: Compose после закрытия окна вызвал бы System.exit, а он запускает
     // деструкторы ядра и драйвера NVIDIA — те падают, и система минутами пишет дамп памяти.
     fun quit() {
+        record.close()
         map.stop()
         settings.value.copy(camera = map.camera.value).save()
         NativeExit.now(0)
@@ -243,8 +247,9 @@ private fun runApp(
         val density = remember(base, s.effectiveScale) { Density(base.density * s.effectiveScale, base.fontScale) }
         CompositionLocalProvider(LocalStrings provides strings, LocalDensity provides density) {
             AppTheme(dark) {
-                MainScreen(map, maps, settings, screen, startError, styles, night, places, search, location, elevation, routes)
+                MainScreen(map, maps, settings, screen, startError, styles, night, places, search, location, elevation, routes, record)
                 PlacesOnMap(places, map, s, screen)
+                RecordingOnMap(record, map, s)
                 LocationOnMap(location, map, s, screen)
             }
         }
@@ -290,6 +295,30 @@ private fun LocationOnMap(location: osmand.app.location.LocationService, map: Ma
                 "--mode=block", "sleep", "infinity").redirectErrorStream(true).start()
         }.getOrNull() else null
         onDispose { proc?.destroy() }
+    }
+}
+
+/**
+ * Запись трека: фильтры из настроек, автозапуск в «В движении», линия записи на карте
+ * (не чаще раза в 2 с — запись растёт каждые несколько секунд).
+ */
+@Composable
+private fun RecordingOnMap(record: osmand.app.record.RecordService, map: MapController, s: AppSettings) {
+    LaunchedEffect(s.record) { record.config = s.record }
+    LaunchedEffect(s.profile, s.recordAutoStart) {
+        if (s.recordAutoStart && s.profile == osmand.app.AppProfile.MOVING && s.location.kind != osmand.app.location.LocationKind.OFF
+            && !record.state.value.active) record.start()
+    }
+    val st by record.state.collectAsState()
+    val px = LocalDensity.current.density
+    LaunchedEffect(st.revision, px) {
+        delay(300)
+        val lines = st.segments.filter { it.size >= 2 }.mapIndexed { i, seg ->
+            osmand.bridge.MapTrackLine(i + 1, IntArray(seg.size) { osmand.bridge.MercatorMath.x31(seg[it].lon) },
+                IntArray(seg.size) { osmand.bridge.MercatorMath.y31(seg[it].lat) }, osmand.app.ui.RECORDING_COLOR, 5f * px)
+        }
+        map.setLayer("recording", lines, emptyList(), osmand.bridge.LayerOrder.RECORDING)
+        delay(1700)
     }
 }
 
