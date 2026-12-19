@@ -97,28 +97,38 @@ class MapRenderThread(
                 }
                 sizeKnown = session.width > 16 || session.height > 16
                 if (!sizeKnown) continue
-                // кадры только ради догрузки (без команд) — не чаще ~30 в секунду, а когда ядро
-                // уже в покое и ждём лишь обновления символов (после правки слоёв, например
-                // метки местоположения раз в секунду) — раз в интервал их обновления; команда
-                // (движение карты) прерывает ожидание и рисуется сразу
-                if (cmd == null) {
-                    val minGap = if (lastSettlingOnly && !requested) MapRenderSession.SYMBOLS_UPDATE_INTERVAL_MS * 1_000_000L else MIN_LOADING_FRAME_NANOS
-                    val wait = minGap - (System.nanoTime() - lastFrameAt)
-                    if (wait > 1_000_000) commands.poll(wait / 1_000_000, TimeUnit.MILLISECONDS)?.let { c -> session.c(); settledFrames = 0 }
+                // Показ кадра (чтение 4K в память и отдача интерфейсу) дорогой, а ядро догружает
+                // карту по кадрам: выгрузка в видеокарту идёт понемногу на каждом (около 400 кадров
+                // на карту 4K в 3D: с показом раз в 33 мс это 13 с, без чтения — 2 с). Поэтому до
+                // показа крутим ядро кадрами без чтения — только по его запросу (что-то догрузилось),
+                // иначе спим. Показ: после команды (движение карты) — как только интерфейс готов;
+                // ради догрузки — не чаще ~30 в секунду; ради одной выдержки символов (после правки
+                // слоёв) — раз в интервал их обновления. Свёрнутое окно кадров не получает вовсе.
+                var minGap = when {
+                    cmd != null -> 0L
+                    lastSettlingOnly && !requested -> MapRenderSession.SYMBOLS_UPDATE_INTERVAL_MS * 1_000_000L
+                    else -> MIN_LOADING_FRAME_NANOS
                 }
+                var pendingReq = requested // запрос, забранный в начале цикла, тоже отрабатываем
+                while (running) {
+                    if (System.nanoTime() - lastFrameAt >= minGap && (target == null || target.canAccept())) break
+                    if (pendingReq || session.takeFrameRequest()) {
+                        pendingReq = false
+                        session.renderFrame(readback = false, gpuOnly = true)
+                        dbgGpu++
+                    } else commands.poll(2, TimeUnit.MILLISECONDS)?.let { c ->
+                        session.c()
+                        if (c !is Query) { minGap = 0L; settledFrames = 0 }
+                    }
+                }
+                if (!running) break
                 if (DEBUG_LOOP) {
                     when { cmd != null -> dbgCmd++; requested -> dbgReq++; else -> dbgBusy++ }
                     val now = System.nanoTime()
                     if (now - dbgAt > 2_000_000_000L) {
-                        System.err.println("[loop] за 2 с: команды $dbgCmd, запросы ядра $dbgReq, ядро не в покое $dbgBusy (idle ядра ${session.isIdle})")
-                        dbgCmd = 0; dbgReq = 0; dbgBusy = 0; dbgAt = now
+                        System.err.println("[loop] за 2 с: показано: по командам $dbgCmd, по запросам ядра $dbgReq, ядро не в покое $dbgBusy; без показа $dbgGpu (idle ядра ${session.isIdle})")
+                        dbgCmd = 0; dbgReq = 0; dbgBusy = 0; dbgGpu = 0; dbgAt = now
                     }
-                }
-                // интерфейс ещё не показал прошлый кадр — ждём, выполняя команды (запросы
-                // координат и т. п. не должны стоять); свёрнутое окно кадров не получает вовсе
-                if (target != null) {
-                    while (running && !target.canAccept()) commands.poll(4, TimeUnit.MILLISECONDS)?.let { c -> session.c() }
-                    if (!running) break
                 }
                 val frame = session.renderFrame(readback = true, target = target)
                 if (frame == null) {
@@ -143,7 +153,7 @@ class MapRenderThread(
     private var lastFrameAt = 0L
     private var lastSettlingOnly = false
     private val MIN_LOADING_FRAME_NANOS = 33_000_000L
-    private var dbgCmd = 0; private var dbgReq = 0; private var dbgBusy = 0; private var dbgAt = 0L
+    private var dbgCmd = 0; private var dbgReq = 0; private var dbgGpu = 0; private var dbgBusy = 0; private var dbgAt = 0L
     private val DEBUG_LOOP = System.getProperty("osmand.debugLoop") != null
 
     private fun parkForever(): Nothing {

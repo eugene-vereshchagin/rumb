@@ -408,6 +408,10 @@ class MapRenderSession(
     /** Ядро просило кадр с прошлой проверки (сбрасывает запрос). */
     fun takeFrameRequest(): Boolean = frameRequested.getAndSet(false)
 
+    /** Только шаг ядра (догрузка, выгрузка в видеокарту) без отрисовки кадра. Опыты. */
+    fun updateOnly(): Boolean = renderer.update()
+    val coreIdle: Boolean get() = renderer.isIdle
+
     /** Значки под точкой экрана (в радиусе [radius] пикселей): свои и объекты карты. */
     fun pickAt(px: Float, py: Float, radius: Int): List<PickedSymbol> =
         runCatching { MapPicking.pick(renderer, px.toInt(), py.toInt(), radius) }.getOrElse { emptyList() }
@@ -582,7 +586,11 @@ class MapRenderSession(
      * Один шаг: update + prepareFrame + renderFrame в свой framebuffer.
      * Если [readback], пиксели читаются в [MapFrame]; иначе возвращается кадр без пикселей.
      */
-    fun renderFrame(readback: Boolean = true, target: FrameTarget? = null): MapFrame? {
+    /**
+     * [gpuOnly] — кадр только ради шага ядра (догрузка уходит в видеокарту по кадрам): без чтения
+     * и без glFinish, ждём видеокарту со сном (иначе очередь команд растёт).
+     */
+    fun renderFrame(readback: Boolean = true, target: FrameTarget? = null, gpuOnly: Boolean = false): MapFrame? {
         check(initialized) { "сначала resize()" }
         val t0 = System.nanoTime()
         overlays?.syncRegions(zoom)
@@ -591,22 +599,14 @@ class MapRenderSession(
         glBindFramebuffer(GL_FRAMEBUFFER, fbo)
         glViewport(0, 0, width, height)
         renderer.renderFrame()
-        if (target == null) glFinish() // с target ожидание — в glReadPixels
+        if (gpuOnly) waitGpu() else if (target == null) glFinish() // с target ожидание — перед чтением
         val t1 = System.nanoTime()
         var pixels = EMPTY
         if (target != null) {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo)
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, flipFbo)
             glBlitFramebuffer(0, 0, width, height, 0, height, width, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST)
-            // Ждём видеокарту со сном: glReadPixels/glFinish у NVIDIA ждут, крутясь на процессоре
-            // (на кадре 4K это было ~2/3 времени потока отрисовки впустую)
-            val fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
-            var st = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 0)
-            while (st == GL_TIMEOUT_EXPIRED) {
-                Thread.sleep(0, 500_000)
-                st = glClientWaitSync(fence, 0, 0)
-            }
-            glDeleteSync(fence)
+            waitGpu()
             glBindFramebuffer(GL_READ_FRAMEBUFFER, flipFbo)
             glPixelStorei(GL_PACK_ALIGNMENT, 1)
             nglReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, target.acquire(width, height))
@@ -630,6 +630,20 @@ class MapRenderSession(
         val coreIdle = renderer.isIdle
         val idle = coreIdle && System.nanoTime() > busyUntilNanos
         return MapFrame(width, height, pixels, (t1 - t0) / 1e6, (t2 - t1) / 1e6, idle, coreIdle && !idle, ++frameNo, camera, mpp)
+    }
+
+    /**
+     * Ждёт видеокарту со сном: glReadPixels/glFinish у NVIDIA ждут, крутясь на процессоре
+     * (на кадре 4K это было ~2/3 времени потока отрисовки впустую).
+     */
+    private fun waitGpu() {
+        val fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+        var st = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 0)
+        while (st == GL_TIMEOUT_EXPIRED) {
+            Thread.sleep(0, 500_000)
+            st = glClientWaitSync(fence, 0, 0)
+        }
+        glDeleteSync(fence)
     }
 
     /** Замер масштаба по ядру: расстояние между точками карты под двумя экранными точками. */
