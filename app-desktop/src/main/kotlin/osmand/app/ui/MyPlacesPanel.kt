@@ -183,7 +183,7 @@ private fun yearOf(iso: String?): Int? = iso?.let { runCatching { Instant.parse(
 private fun TrackFilter.matches(tr: Track) = when (this) {
     TrackFilter.RECORDED -> tr.kind == TrackKind.RECORDED
     TrackFilter.PLAN -> tr.kind == TrackKind.PLAN
-    TrackFilter.PLAN_DONE -> tr.status == TrackStatus.PLAN_DONE
+    TrackFilter.PLAN_DONE -> tr.kind == TrackKind.PLAN && tr.status == TrackStatus.PLAN_DONE
     TrackFilter.NEEDS_SCOUTING -> tr.status == TrackStatus.NEEDS_SCOUTING
 }
 
@@ -631,7 +631,11 @@ private fun trackSummary(t: Strings, tr: Track, units: LengthUnits): String = li
     if (tr.kind == TrackKind.PLAN) t("app_kind_plan") else null,
     date(t, tr.stats.start),
     tr.stats.lengthMeters.takeIf { it > 0 }?.let { formatLength(t, it, units) },
-    tr.status?.let { if (it == TrackStatus.PLAN_DONE) t("app_track_plan_done") else t("app_status_scouting") },
+    when (tr.status) {
+        TrackStatus.PLAN_DONE -> if (tr.kind == TrackKind.PLAN) t("app_track_plan_done") else null
+        TrackStatus.NEEDS_SCOUTING -> t("app_status_scouting")
+        null -> null
+    },
 ).joinToString(" · ")
 
 /** Заголовок карточки с кнопкой «назад». */
@@ -824,10 +828,14 @@ private fun TrackCard(
             ChoiceRow(t("app_folder"), folders.map { Choice(it, it.ifEmpty { t("app_root_folder") }) }, folder) { folder = it }
             OutlinedTextField(folder, { folder = it }, label = { Text(t("app_folder_path")) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
-            ChoiceRow(t("app_track_kind"), listOf(Choice(TrackKind.RECORDED, t("app_kind_recorded")), Choice(TrackKind.PLAN, t("app_kind_plan"))), kind) { kind = it }
-            ChoiceRow(t("shared_string_status"), listOf(
+            ChoiceRow(t("app_track_kind"), listOf(Choice(TrackKind.RECORDED, t("app_kind_recorded")), Choice(TrackKind.PLAN, t("app_kind_plan"))), kind) {
+                kind = it
+                // «план пройден» бывает только у плана
+                if (it != TrackKind.PLAN && status == TrackStatus.PLAN_DONE) status = null
+            }
+            ChoiceRow(t("shared_string_status"), listOfNotNull(
                 Choice<TrackStatus?>(null, t("app_status_none")),
-                Choice<TrackStatus?>(TrackStatus.PLAN_DONE, t("app_track_plan_done")),
+                if (kind == TrackKind.PLAN) Choice<TrackStatus?>(TrackStatus.PLAN_DONE, t("app_track_plan_done")) else null,
                 Choice<TrackStatus?>(TrackStatus.NEEDS_SCOUTING, t("app_status_scouting")),
             ), status) { status = it }
             OutlinedTextField(tags, { tags = it }, label = { Text(t("app_tags")) }, singleLine = true,
