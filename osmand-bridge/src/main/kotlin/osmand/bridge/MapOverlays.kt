@@ -282,12 +282,16 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
      * Маркер своего места: двигается и поворачивается на месте (как слой местоположения
      * в Android-версии); пересоздаётся только при смене точка ↔ стрелка.
      */
-    fun setLocation(m: LocationMarker?) {
+    /** Возвращает true, если поменялся набор поставщиков символов (метка создана или убрана). */
+    fun setLocation(m: LocationMarker?): Boolean {
         if (m == null) {
+            val had = location != null
             location?.let { renderer.removeSymbolsProvider(it); retired += it }
             location = null; locationMarker = null
-            return redraw()
+            redraw()
+            return had
         }
+        var rebuilt = false
         val arrow = m.bearing != null
         var mk = locationMarker
         if (mk == null || arrow != locationArrow) {
@@ -304,6 +308,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
             mk = b.buildAndAddToCollection(c)
             location = c; locationMarker = mk; locationArrow = arrow
             renderer.addSymbolsProvider(c)
+            rebuilt = true
         }
         mk!!.setPosition(PointI(MercatorMath.x31(m.lon), MercatorMath.y31(m.lat)))
         if (arrow) mk.setOnMapSurfaceIconDirection(SURFACE_KEY, m.bearing!!)
@@ -311,6 +316,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         mk.setIsAccuracyCircleVisible(acc != null && acc > 0)
         if (acc != null) mk.setAccuracyCircleRadius(acc)
         redraw()
+        return rebuilt
     }
 
     // Именованные слои: запись трека, цели, круги, выбранный трек — у каждого свой порядок

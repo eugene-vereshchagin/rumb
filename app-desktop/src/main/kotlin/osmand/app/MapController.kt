@@ -1,6 +1,5 @@
 package osmand.app
 
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,8 +23,16 @@ data class RenderStats(val fps: Double = 0.0, val renderMs: Double = 0.0, val re
  */
 class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File?) {
 
-    private val _image = MutableStateFlow<ImageBitmap?>(null)
-    val image: StateFlow<ImageBitmap?> = _image
+    private val _image = MutableStateFlow<ShownFrame?>(null)
+    val image: StateFlow<ShownFrame?> = _image
+
+    // Отладка: OSMAND_DUMP_FRAMES=<папка> — сохранять кадры ядра (раз в 2 с и каждый дорисованный) и писать статистику
+    private val dumpDir = System.getenv("OSMAND_DUMP_FRAMES")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
+    // кадры — прямо в буферы Skia; для отладочных снимков нужны пиксели в кадре, поэтому старый путь
+    private val buffers = if (dumpDir == null) MapFrameBuffers() else null
+
+    /** Интерфейс нарисовал кадр: можно готовить следующий. */
+    fun frameDrawn(f: ShownFrame) { buffers?.drawn(f) }
 
     private val _camera = MutableStateFlow(settings.camera)
     val camera: StateFlow<Camera> = _camera
@@ -56,6 +63,7 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         stylesDir = stylesDir,
         initialCamera = settings.camera,
         onFrame = ::onFrame,
+        target = buffers,
         onError = { t ->
             t.printStackTrace()
             _error.value = t.message ?: t.toString()
@@ -65,8 +73,6 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     /** Дождаться запуска ядра (до создания окна, см. [MapRenderThread]). */
     fun awaitReady(): Throwable? = thread.awaitReady()
 
-    // Отладка: OSMAND_DUMP_FRAMES=<папка> — сохранять кадры ядра (раз в 2 с и каждый дорисованный) и писать статистику
-    private val dumpDir = System.getenv("OSMAND_DUMP_FRAMES")?.takeIf { it.isNotBlank() }?.let { File(it).apply { mkdirs() } }
     private var lastDump = 0L
     private var lastIdle = false
 
@@ -85,8 +91,10 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
 
     private fun onFrame(f: MapFrame) {
         dump(f)
-        val info = ImageInfo(f.width, f.height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
-        _image.value = Image.makeRaster(info, f.bgra, f.width * 4).toComposeImageBitmap()
+        _image.value = buffers?.publish() ?: run {
+            val info = ImageInfo(f.width, f.height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
+            ShownFrame(Image.makeRaster(info, f.bgra, f.width * 4).toComposeImageBitmap(), f.frameNo)
+        }
         _camera.value = f.camera
         _metersPerPixel.value = f.metersPerPixel
         if (routePts.isNotEmpty()) updateRouteScreen()

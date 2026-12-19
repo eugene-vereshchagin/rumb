@@ -21,6 +21,8 @@ class MapRenderThread(
     private val initialCamera: Camera,
     private val onFrame: (MapFrame) -> Unit,
     private val onError: (Throwable) -> Unit = { it.printStackTrace() },
+    /** Читать кадры прямо в память интерфейса (см. [FrameTarget]); без него — в [MapFrame.bgra]. */
+    private val target: FrameTarget? = null,
 ) : AutoCloseable {
 
     private val commands = LinkedBlockingQueue<MapRenderSession.() -> Unit>()
@@ -95,10 +97,13 @@ class MapRenderThread(
                 }
                 sizeKnown = session.width > 16 || session.height > 16
                 if (!sizeKnown) continue
-                // кадры только ради догрузки (без команд) — не чаще ~30 в секунду; команда
+                // кадры только ради догрузки (без команд) — не чаще ~30 в секунду, а когда ядро
+                // уже в покое и ждём лишь обновления символов (после правки слоёв, например
+                // метки местоположения раз в секунду) — раз в интервал их обновления; команда
                 // (движение карты) прерывает ожидание и рисуется сразу
                 if (cmd == null) {
-                    val wait = MIN_LOADING_FRAME_NANOS - (System.nanoTime() - lastFrameAt)
+                    val minGap = if (lastSettlingOnly && !requested) MapRenderSession.SYMBOLS_UPDATE_INTERVAL_MS * 1_000_000L else MIN_LOADING_FRAME_NANOS
+                    val wait = minGap - (System.nanoTime() - lastFrameAt)
                     if (wait > 1_000_000) commands.poll(wait / 1_000_000, TimeUnit.MILLISECONDS)?.let { c -> session.c(); settledFrames = 0 }
                 }
                 if (DEBUG_LOOP) {
@@ -109,12 +114,19 @@ class MapRenderThread(
                         dbgCmd = 0; dbgReq = 0; dbgBusy = 0; dbgAt = now
                     }
                 }
-                val frame = session.renderFrame(readback = true)
+                // интерфейс ещё не показал прошлый кадр — ждём, выполняя команды (запросы
+                // координат и т. п. не должны стоять); свёрнутое окно кадров не получает вовсе
+                if (target != null) {
+                    while (running && !target.canAccept()) commands.poll(4, TimeUnit.MILLISECONDS)?.let { c -> session.c() }
+                    if (!running) break
+                }
+                val frame = session.renderFrame(readback = true, target = target)
                 if (frame == null) {
                     Thread.sleep(2)
                     continue
                 }
                 lastFrameAt = System.nanoTime()
+                lastSettlingOnly = frame.settlingOnly
                 onFrame(frame)
                 settledFrames = if (frame.idle) settledFrames + 1 else 0
             }
@@ -129,6 +141,7 @@ class MapRenderThread(
      * данные потока (как и при releaseRendering/eglMakeCurrent(NO_CONTEXT)). Спим до выхода процесса.
      */
     private var lastFrameAt = 0L
+    private var lastSettlingOnly = false
     private val MIN_LOADING_FRAME_NANOS = 33_000_000L
     private var dbgCmd = 0; private var dbgReq = 0; private var dbgBusy = 0; private var dbgAt = 0L
     private val DEBUG_LOOP = System.getProperty("osmand.debugLoop") != null

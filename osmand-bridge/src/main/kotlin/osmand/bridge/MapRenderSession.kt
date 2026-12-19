@@ -31,6 +31,7 @@ import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL11.*
 import org.lwjgl.opengl.GL12.GL_BGRA
 import org.lwjgl.opengl.GL30.*
+import org.lwjgl.opengl.GL32.*
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.pow
@@ -78,16 +79,34 @@ data class Camera(
 )
 
 /**
+ * Куда читать кадр, минуя массивы JVM: память интерфейса (например, пиксели Skia-картинки).
+ * Кадр рисуется, только когда [canAccept]: интерфейс показал предыдущий и буфер свободен —
+ * иначе кадры, которых никто не увидит, зря гоняли бы 32 МБ на кадр 4K.
+ */
+interface FrameTarget {
+    /** Можно рисовать следующий кадр (предыдущий уже показан). */
+    fun canAccept(): Boolean
+    /** Адрес памяти под кадр width×height BGRA, строки сверху вниз (width*4 байт на строку). */
+    fun acquire(width: Int, height: Int): Long
+}
+
+/**
  * Кадр карты: пиксели BGRA (порядок байт экранных картинок Skia на x86), строки сверху вниз.
  * Такой кадр интерфейс рисует простым копированием, без пересчёта каждого пикселя.
  */
 class MapFrame(
     val width: Int,
     val height: Int,
+    /** Пиксели; пусто, если кадр прочитан прямо в [FrameTarget]. */
     val bgra: ByteArray,
     val renderMs: Double,
     val readbackMs: Double,
     val idle: Boolean,
+    /**
+     * Ядро в покое, кадр нужен только ради обновления символов после правки слоёв ([idle] ещё false):
+     * следующий хватит через интервал обновления символов, а не сразу.
+     */
+    val settlingOnly: Boolean,
     val frameNo: Long,
     val camera: Camera,
     /** Метров в экранном пикселе в центре карты (для масштабной линейки). */
@@ -151,6 +170,10 @@ class MapRenderSession(
     private var fbo = 0
     private var colorRb = 0
     private var depthRb = 0
+    // второй буфер: в него кадр копируется с отражением по вертикали (на GPU это почти даром),
+    // чтобы читать строки сразу сверху вниз
+    private var flipFbo = 0
+    private var flipRb = 0
     var width = 0
         private set
     var height = 0
@@ -339,7 +362,9 @@ class MapRenderSession(
         overlays().setLayer(key, lines, dots, order); settleSymbols()
     }
     fun setHighlight(lat: Double?, lon: Double?, ring: MarkerIcon?) { overlays().setHighlight(lat, lon, ring); settleSymbols() }
-    fun setLocation(m: LocationMarker?) { overlays().setLocation(m); settleSymbols() }
+    // сдвиг готовой метки ядро применяет само; выдержка для символов — только при новой метке
+    // (иначе при местоположении раз в секунду карта не успокаивалась бы никогда)
+    fun setLocation(m: LocationMarker?) { if (overlays().setLocation(m)) settleSymbols() }
     fun setRegions(list: List<Pair<FloatArray, Int>>) { overlays().setRegions(list); settleSymbols() }
     fun setMeasure(lats: DoubleArray, lons: DoubleArray, argb: Int, widthPx: Float, dot: MarkerIcon?) {
         overlays().setMeasure(lats, lons, argb, widthPx, dot); settleSymbols()
@@ -463,7 +488,14 @@ class MapRenderSession(
             fbo = glGenFramebuffers()
             colorRb = glGenRenderbuffers()
             depthRb = glGenRenderbuffers()
+            flipFbo = glGenFramebuffers()
+            flipRb = glGenRenderbuffers()
         }
+        glBindRenderbuffer(GL_RENDERBUFFER, flipRb)
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h)
+        glBindFramebuffer(GL_FRAMEBUFFER, flipFbo)
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, flipRb)
+        check(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) { "FBO отражения не готов" }
         glBindRenderbuffer(GL_RENDERBUFFER, colorRb)
         glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h)
         glBindRenderbuffer(GL_RENDERBUFFER, depthRb)
@@ -550,7 +582,7 @@ class MapRenderSession(
      * Один шаг: update + prepareFrame + renderFrame в свой framebuffer.
      * Если [readback], пиксели читаются в [MapFrame]; иначе возвращается кадр без пикселей.
      */
-    fun renderFrame(readback: Boolean = true): MapFrame? {
+    fun renderFrame(readback: Boolean = true, target: FrameTarget? = null): MapFrame? {
         check(initialized) { "сначала resize()" }
         val t0 = System.nanoTime()
         overlays?.syncRegions(zoom)
@@ -559,10 +591,26 @@ class MapRenderSession(
         glBindFramebuffer(GL_FRAMEBUFFER, fbo)
         glViewport(0, 0, width, height)
         renderer.renderFrame()
-        glFinish()
+        if (target == null) glFinish() // с target ожидание — в glReadPixels
         val t1 = System.nanoTime()
         var pixels = EMPTY
-        if (readback) {
+        if (target != null) {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo)
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, flipFbo)
+            glBlitFramebuffer(0, 0, width, height, 0, height, width, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST)
+            // Ждём видеокарту со сном: glReadPixels/glFinish у NVIDIA ждут, крутясь на процессоре
+            // (на кадре 4K это было ~2/3 времени потока отрисовки впустую)
+            val fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+            var st = glClientWaitSync(fence, GL_SYNC_FLUSH_COMMANDS_BIT, 0)
+            while (st == GL_TIMEOUT_EXPIRED) {
+                Thread.sleep(0, 500_000)
+                st = glClientWaitSync(fence, 0, 0)
+            }
+            glDeleteSync(fence)
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, flipFbo)
+            glPixelStorei(GL_PACK_ALIGNMENT, 1)
+            nglReadPixels(0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, target.acquire(width, height))
+        } else if (readback) {
             glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo)
             glPixelStorei(GL_PACK_ALIGNMENT, 1)
             readBuffer.clear()
@@ -579,8 +627,9 @@ class MapRenderSession(
         val t2 = System.nanoTime()
         measureScale()
         val mpp = unitsPerPixel() * MercatorMath.metersPerUnit31(MercatorMath.lat(target31.y))
-        val idle = renderer.isIdle && System.nanoTime() > busyUntilNanos
-        return MapFrame(width, height, pixels, (t1 - t0) / 1e6, (t2 - t1) / 1e6, idle, ++frameNo, camera, mpp)
+        val coreIdle = renderer.isIdle
+        val idle = coreIdle && System.nanoTime() > busyUntilNanos
+        return MapFrame(width, height, pixels, (t1 - t0) / 1e6, (t2 - t1) / 1e6, idle, coreIdle && !idle, ++frameNo, camera, mpp)
     }
 
     /** Замер масштаба по ядру: расстояние между точками карты под двумя экранными точками. */

@@ -144,12 +144,17 @@ fun MapView(
                 }
             }
     ) {
-        drawRect(Color(0xFFEDEAE6)) // фон, пока нет кадра (цвет суши в стиле OsmAnd)
-        val img = image ?: return@Canvas
+        val frame = image
+        // фон, пока нет кадра (цвет суши в стиле OsmAnd); под кадром не заливаем — на 4K это
+        // лишний проход по 32 МБ на каждый кадр
+        if (frame == null || frame.image.width < size.width || frame.image.height < size.height) drawRect(Color(0xFFEDEAE6))
+        if (frame == null) return@Canvas
+        val img = frame.image
         // Кадр уже в порядке байт экрана и строками сверху вниз: рисуется простым копированием.
         // Любое преобразование здесь (отражение, фильтрация) на 4K стоит десятки миллисекунд на кадр.
         val sz = IntSize(img.width, img.height)
         drawImage(img, IntOffset.Zero, sz, IntOffset.Zero, sz, filterQuality = FilterQuality.None)
+        map.frameDrawn(frame)
     }
 }
 
