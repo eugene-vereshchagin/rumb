@@ -8,6 +8,7 @@ import osmand.model.Group
 import osmand.model.Point
 import osmand.model.Track
 import osmand.model.visits.VisitDecisions
+import osmand.model.cleanup.CleanupDecisions
 import java.io.Closeable
 import java.io.File
 import java.time.Instant
@@ -20,6 +21,7 @@ data class StoreCommit(val id: String, val time: Instant, val message: String)
  * ```
  * points/<id>.json   groups/<id>.json   tracks/<id>.gpx + tracks/<id>.json
  * state/visits.json  — решения по предложениям «был тут»
+ * state/cleanup.json — решения «Большой чистки» (пары «это разные»)
  * ```
  * Каждое изменение — коммит ([change]). Удаление — пометка `deleted`, файлы не стираются.
  * Всё держится в памяти (сотни точек и треков — мелочь), содержимое GPX читается с диска.
@@ -36,6 +38,10 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
 
     /** Отклонённые предложения «был тут». */
     var visitDecisions = VisitDecisions()
+        private set
+
+    /** Решения «Большой чистки»: пары точек «это разные». */
+    var cleanupDecisions = CleanupDecisions()
         private set
 
     fun point(id: String) = points[id]
@@ -71,6 +77,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
 
         fun put(p: Point) { points[p.id] = p; write("points/${p.id}.json", json.encodeToString(Point.serializer(), p)) }
         fun put(d: VisitDecisions) { visitDecisions = d; write(VISITS, json.encodeToString(VisitDecisions.serializer(), d)) }
+        fun put(d: CleanupDecisions) { cleanupDecisions = d; write(CLEANUP, json.encodeToString(CleanupDecisions.serializer(), d)) }
         fun put(g: Group) { groups[g.id] = g; write("groups/${g.id}.json", json.encodeToString(Group.serializer(), g)) }
 
         /** Сведения о треке; [gpx] — новое содержимое (при импорте и правке плана). */
@@ -130,7 +137,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
 
     /** Перечитать всё с диска (после получения изменений с сервера). */
     fun reload() {
-        points.clear(); groups.clear(); tracks.clear(); visitDecisions = VisitDecisions()
+        points.clear(); groups.clear(); tracks.clear(); visitDecisions = VisitDecisions(); cleanupDecisions = CleanupDecisions()
         load()
     }
 
@@ -148,10 +155,15 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
             runCatching { visitDecisions = json.decodeFromString(VisitDecisions.serializer(), f.readText()) }
                 .onFailure { System.err.println("Хранилище: не прочитан ${f.path}: ${it.message}") }
         }
+        File(dir, CLEANUP).takeIf { it.isFile }?.let { f ->
+            runCatching { cleanupDecisions = json.decodeFromString(CleanupDecisions.serializer(), f.readText()) }
+                .onFailure { System.err.println("Хранилище: не прочитан ${f.path}: ${it.message}") }
+        }
     }
 
     companion object {
         private const val VISITS = "state/visits.json"
+        private const val CLEANUP = "state/cleanup.json"
 
         @OptIn(ExperimentalSerializationApi::class)
         val json = Json {

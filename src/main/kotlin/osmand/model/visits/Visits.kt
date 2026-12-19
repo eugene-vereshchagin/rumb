@@ -62,6 +62,8 @@ data class VisitConfig(
     val promoteSeen: Boolean = true,
     /** Записывать в журнал визиты к уже проверенным и «надо доразведать». */
     val logOthers: Boolean = true,
+    /** Группы (id), где любой визит — сразу «проверено» (стоянки, ночёвки…): там не проезжают мимо. */
+    val verifyGroups: Set<String> = emptySet(),
 )
 
 /** Правила «был тут» (решение 18.12.2026: автоматика только предлагает). */
@@ -94,13 +96,15 @@ object VisitRules {
     /**
      * Предложение по визиту или null. ● → ■ при проезде; ■ (и ●) → ⯃ при задержке;
      * у проверенных и «надо доразведать» — запись в журнал. Архивные не трогаем.
+     * Точки из [VisitConfig.verifyGroups] — сразу ⯃ при любом визите.
      */
     fun suggest(p: Point, trackId: String, v: VisitStats, c: VisitConfig = VisitConfig()): Suggestion? {
         if (v.minDistance > v.radius) return null
         val from = statusOf(p)
         if (from == PointStatus.ARCHIVED) return null
         if (!c.logOthers && (from == PointStatus.VERIFIED || from == PointStatus.NEEDS_SCOUTING)) return null
-        val stayed = (v.stayMillis ?: 0) >= c.stayVerifiedMin * 60_000L
+        val verifyOnVisit = p.groupId != null && p.groupId in c.verifyGroups
+        val stayed = verifyOnVisit || (v.stayMillis ?: 0) >= c.stayVerifiedMin * 60_000L
         val close = v.minDistance <= v.radius * c.closeFraction
         val longStay = (v.stayMillis ?: 0) >= c.stayConfidentMin * 60_000L
         val to = when (from) {
@@ -109,7 +113,7 @@ object VisitRules {
             else -> null
         }
         val confident = when (to) {
-            PointStatus.VERIFIED -> longStay
+            PointStatus.VERIFIED -> longStay || (verifyOnVisit && (close || (v.stayMillis ?: 0) >= c.stayVerifiedMin * 60_000L))
             PointStatus.SEEN -> close
             else -> close || stayed
         }
