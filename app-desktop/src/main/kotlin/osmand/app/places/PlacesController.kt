@@ -113,11 +113,17 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         scope.launch {
             runCatching { store = DataStore.open(storeDir); publish() }
                 .onSuccess { if (syncOnStart) syncNow() }
-                .onFailure { _error.value = "Хранилище ${storeDir.path}: ${it.message}" }
+                .onFailure { fail("Хранилище ${storeDir.path}: ${it.message}") }
         }
     }
 
     val storePath: String = storeDir.absolutePath
+
+    /** Ошибки — в журнал (stderr → rumb.log): по нему разбирать, что случилось у автора. */
+    private fun logSync(what: String, r: osmand.model.store.SyncResult) {
+        if (r is osmand.model.store.SyncResult.Failed) System.err.println("[rumb] синхронизация ($what): ${r.message}${if (r.auth) " [вход]" else ""}")
+    }
+    private fun fail(msg: String) { _error.value = msg; System.err.println("[rumb] $msg") }
 
     private fun publish() {
         val s = store ?: return
@@ -196,7 +202,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
                 val sy = osmand.model.store.StoreSync(ds.dir)
                 if (sy.remote() != r.url && r.url.isNotBlank()) sy.setRemote(r.url)
                 shared[r.id] = ds
-            }.onFailure { _error.value = "Общий репозиторий «${r.name}»: ${it.message}" }
+            }.onFailure { fail("Общий репозиторий «${r.name}»: ${it.message}") }
         }
         refreshShared()
         publish()
@@ -216,6 +222,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         val url = runCatching { osmand.model.store.StoreSync(ds.dir).remote() }.getOrNull()
         val sy = osmand.model.store.StoreSync(ds.dir, accounts.forUrl(url))
         val r = runCatching { sy.sync(true, prefer) }.getOrElse { osmand.model.store.SyncResult.Failed(it.message ?: it.toString()) }
+        logSync("общий «${sharedNames[id] ?: id}»", r)
         if (r is osmand.model.store.SyncResult.Ok && r.received > 0) { ds.reload(); publish() }
         _sharedSync.value = _sharedSync.value + (id to SyncState(false, runCatching { sy.status() }.getOrNull(), r,
             if (r is osmand.model.store.SyncResult.Ok) java.time.LocalTime.now().withNano(0) else null))
@@ -311,6 +318,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
             val s = store ?: return@launch
             val sy = syncer() ?: return@launch
             val r = runCatching { sy.sync(send, prefer) }.getOrElse { osmand.model.store.SyncResult.Failed(it.message ?: it.toString()) }
+            logSync("свои данные", r)
             if (r is osmand.model.store.SyncResult.Ok && r.received > 0) { s.reload(); publish() }
             _sync.value = SyncState(running = false, status = runCatching { sy.status() }.getOrNull(), result = r,
                 time = if (r is osmand.model.store.SyncResult.Ok) java.time.LocalTime.now().withNano(0) else _sync.value.time)

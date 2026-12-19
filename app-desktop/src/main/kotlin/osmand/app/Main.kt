@@ -76,9 +76,40 @@ fun logCrash(where: String, e: Throwable) {
     System.err.println("[rumb] ошибка ($where): $e")
 }
 
+/**
+ * Всё, что приложение пишет в stderr (ошибки синхронизации, карт, хранилища), — ещё и в
+ * ~/.local/state/rumb/rumb.log, с временем; журнал прошлого запуска — rumb.log.1.
+ * Нативное ядро пишет мимо Java — его строки остаются только в консоли.
+ */
+private fun teeStderrToLog() = runCatching {
+    val f = java.io.File(AppPaths.stateDir, "rumb.log")
+    if (f.exists()) f.renameTo(java.io.File(AppPaths.stateDir, "rumb.log.1"))
+    val file = java.io.FileOutputStream(f, true)
+    val orig = System.err
+    val stamp = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
+    var lineStart = true
+    var written = 0L
+    val tee = object : java.io.OutputStream() {
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+        @Synchronized override fun write(b: ByteArray, off: Int, len: Int) {
+            orig.write(b, off, len)
+            if (written > 5_000_000) return // не забивать диск, если что-то сыплет без конца
+            for (i in off until off + len) {
+                if (lineStart) { val t = (java.time.LocalTime.now().format(stamp) + " ").toByteArray(); file.write(t); written += t.size }
+                file.write(b[i].toInt()); written++
+                lineStart = b[i] == '\n'.code.toByte()
+            }
+        }
+        @Synchronized override fun flush() { orig.flush(); file.flush() }
+    }
+    System.setErr(java.io.PrintStream(tee, true, Charsets.UTF_8))
+    System.err.println("[rumb] запуск, java ${System.getProperty("java.version")}, ${System.getProperty("os.name")} ${System.getProperty("os.version")}")
+}
+
 fun main() {
     Thread.setDefaultUncaughtExceptionHandler { t, e -> logCrash("поток ${t.name}", e) }
     runCatching { AppPaths.stateDir.mkdirs() } // туда же JVM пишет отчёт о падении ядра (-XX:ErrorFile)
+    teeStderrToLog()
     // Интерфейс рисуем программно: попытка Skiko создать свой OpenGL-контекст (даже неудачная)
     // ломает отрисовку ядра — карта выходит пустой. Карта и так приходит готовой картинкой.
     // Поэкспериментировать: -Dskiko.renderApi=OPENGL (или ./gradlew :app-desktop:run -PskikoApi=OPENGL).
