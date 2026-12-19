@@ -20,3 +20,10 @@ enum class PointStatus(val osmandBackground: String?) {
             entries.firstOrNull { it.osmandBackground != null && it.osmandBackground == background }
     }
 }
+
+/**
+ * Точка с новым статусом: форма значка — по статусу; у статуса без формы (и без статуса) форма,
+ * означавшая другой статус, снимается — иначе значок врал бы о статусе.
+ */
+fun Point.withStatus(st: PointStatus?): Point =
+    copy(status = st, background = st?.osmandBackground ?: background.takeUnless { PointStatus.fromOsmandBackground(it) != null })
