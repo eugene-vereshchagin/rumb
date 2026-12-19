@@ -9,7 +9,7 @@ plugins {
 kotlin { jvmToolchain(21) }
 
 dependencies {
-    implementation(project(":model"))
+    implementation("rumb:rumb-core")
     implementation(project(":osmand-bridge"))
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("org.eclipse.jgit:org.eclipse.jgit:7.8.1.202611041320-r")

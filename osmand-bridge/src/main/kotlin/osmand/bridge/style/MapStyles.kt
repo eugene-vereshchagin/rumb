@@ -124,7 +124,7 @@ class MapStyles(val dir: File) {
         /** Порядок и внутренние имена стилей OsmAnd (RendererRegistry) — по ним ищутся переводы. */
         val KNOWN = listOf(
             "default" to "OsmAnd",
-            // свой: desktop/styles/road.render.xml (scripts/make-road-style.py)
+            // свой: styles/road.render.xml (scripts/make-road-style.py)
             "road" to "Road trip",
             "Touring-view_(more-contrast-and-details)" to "Touring view (contrast and details)",
             "topo" to "Topo",
