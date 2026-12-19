@@ -119,6 +119,7 @@ fun SearchPanel(
     }
     val list = rememberLazyListState()
     LaunchedEffect(res.items) { list.scrollToItem(0) }
+    var history by remember { mutableStateOf(service.history.items) }
 
     fun choose(f: Found) {
         if (f.kind == FoundKind.POI_TYPE) {
@@ -126,6 +127,7 @@ fun SearchPanel(
             return
         }
         sel.selected = f
+        service.history.add(f); history = service.history.items
         map.showPoint(f.lat, f.lon, minZoom = f.zoom.toFloat().coerceIn(10f, 17f))
     }
 
@@ -152,13 +154,29 @@ fun SearchPanel(
         }
         when {
             maps.isEmpty() -> Hint2(t("app_no_maps"))
-            query.isBlank() -> {
-                SectionTitle(t("search_categories"))
-                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    POPULAR.forEach { k ->
-                        val name = SearchService.poiName(t.tag, k)
-                        AssistChip(onClick = { sel.setQuery("$name ") }, label = { Text(name) })
+            query.isBlank() -> LazyColumn(Modifier.fillMaxSize()) {
+                item {
+                    SectionTitle(t("search_categories"))
+                    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        POPULAR.forEach { k ->
+                            val name = SearchService.poiName(t.tag, k)
+                            AssistChip(onClick = { sel.setQuery("$name ") }, label = { Text(name) })
+                        }
                     }
+                }
+                // недавно выбранное — щелчок сразу показывает место, без повторного поиска
+                if (history.isNotEmpty()) item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { SectionTitle(t("app_search_history")) }
+                        TextButton(onClick = { service.history.clear(); history = emptyList() }, modifier = Modifier.padding(end = 8.dp)) {
+                            Text(t("shared_string_clear"))
+                        }
+                    }
+                }
+                itemsIndexed(history, key = { i, _ -> "h$i" }) { _, f ->
+                    FoundRow(f, selected = f == sel.selected,
+                        distance = formatLength(t, GpxReader.distanceMeters(camera.lat, camera.lon, f.lat, f.lon), s.units)) { choose(f) }
+                    if (f == sel.selected) FoundActions(f, s, onAddPoint)
                 }
             }
             !res.busy && res.query == query && res.items.isEmpty() -> Hint2(t("nothing_found"))

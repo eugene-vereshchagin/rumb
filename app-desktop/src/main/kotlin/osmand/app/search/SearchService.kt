@@ -16,6 +16,8 @@ data class SearchResults(val query: String = "", val items: List<Found> = emptyL
  * пересоздаётся при смене языка или набора карт; вся подготовка — в своём потоке.
  */
 class SearchService {
+    /** Недавно выбранное — показывается при пустом запросе. */
+    val history by lazy { SearchHistory(java.io.File(osmand.app.AppPaths.dataDir, "search-history.tsv")) }
     private val prep = Executors.newSingleThreadExecutor { Thread(it, "search-prep").apply { isDaemon = true } }
     private var search: MapSearch? = null
     private var key: Triple<String, Boolean, String>? = null
