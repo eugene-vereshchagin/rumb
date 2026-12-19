@@ -1,0 +1,119 @@
+package osmand.app.places
+
+import kotlinx.coroutines.runBlocking
+import osmand.app.sync.GitAccounts
+import osmand.app.sync.GitHub
+import osmand.model.Point
+import osmand.model.PointStatus
+import osmand.model.store.DataStore
+import osmand.model.store.GitAuth
+import osmand.model.store.StoreSync
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.imageio.ImageIO
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Контроллер данных: всё, что меняет хранилище, — на временной папке (без окна). */
+class PlacesControllerTest {
+    private val dir = kotlin.io.path.createTempDirectory("places").toFile()
+    private val accounts = GitAccounts(File(dir, "accounts.properties"))
+    private val c = PlacesController(File(dir, "store"), accounts = accounts)
+
+    @AfterTest fun cleanup() { dir.deleteRecursively() }
+
+    private fun waitFor(what: String, cond: () -> Boolean) {
+        val until = System.currentTimeMillis() + 10_000
+        while (!cond()) { check(System.currentTimeMillis() < until) { "не дождались: $what" }; Thread.sleep(20) }
+    }
+    private fun history() = DataStore.open(File(dir, "store")).use { s -> s.history(50).map { it.message.trim() } }
+    private fun point(id: String, name: String = id) = Point(id = id, lat = 42.0, lon = 44.0, name = name)
+
+    @Test
+    fun saveBulkAndDelete() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        c.savePoint(point("a", "A"), "новая A").join()
+        c.savePoint(point("b", "B"), "новая B").join()
+        waitFor("две точки") { c.data.value.points.size == 2 }
+        // пачка — одним коммитом
+        c.savePoints(c.data.value.points.map { it.copy(status = PointStatus.SEEN) }, "Точки (2): статус").join()
+        waitFor("статус") { c.data.value.points.all { it.status == PointStatus.SEEN } }
+        assertEquals(1, history().count { it == "Точки (2): статус" })
+        // удаление — пометкой: из списка пропадает, файл остаётся
+        c.savePoint(c.data.value.points.first { it.id == "a" }.copy(deleted = true), "удалена").join()
+        waitFor("удалена") { c.data.value.points.none { it.id == "a" } }
+        assertTrue(File(dir, "store/points/a.json").readText().contains("\"deleted\": true"))
+    }
+
+    @Test
+    fun photos() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        c.savePoint(point("p"), "новая").join()
+        waitFor("точка") { c.data.value.points.isNotEmpty() }
+        val png = File(dir, "x.png").also { ImageIO.write(BufferedImage(2000, 1000, BufferedImage.TYPE_INT_RGB), "png", it) }
+        assertNull(c.addPhoto("p", png))
+        assertNull(c.addPhoto("p", png))
+        assertEquals("limit", c.addPhoto("p", png))               // больше двух — нельзя
+        c.savePoint(point("p2"), "новая").join()
+        waitFor("вторая точка") { c.data.value.points.size == 2 }
+        assertEquals("not an image", c.addPhoto("p2", File(dir, "text.txt").also { it.writeText("x") }))
+        fun p() = c.data.value.points.first { it.id == "p" }
+        waitFor("два фото") { p().photos.size == 2 }
+        val name = p().photos.first()
+        val f = assertNotNull(c.photoFile("p", name))
+        assertEquals(1280, ImageIO.read(f).width)
+        c.removePhoto("p", name).join()
+        waitFor("фото убрано") { p().photos.size == 1 }
+        assertFalse(f.exists())
+    }
+
+    @Test
+    fun connectRepository() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        val gh = GitHub("", "http://127.0.0.1:9") // в сеть не ходим
+        // плохие адреса — понятная ошибка, ничего не подключается
+        assertNotNull(c.connectRemote("git@github.com:me/x.git", gh))
+        assertNotNull(c.connectRemote(File(dir, "nope").path, gh))
+        val needLogin = assertNotNull(c.connectRemote("me/rumb-data", gh))
+        assertTrue(needLogin.auth)                                  // GitHub без входа
+        assertNull(StoreSync(File(dir, "store")).remote())
+        // папка с голым репозиторием — подключается и синхронизируется
+        val bare = File(dir, "srv.git").also { StoreSync.initBare(it) }
+        assertNull(c.connectRemote(bare.path, gh))
+        assertEquals(bare.absolutePath, StoreSync(File(dir, "store")).remote())
+        c.savePoint(point("s"), "новая").join()
+        c.syncNow()
+        waitFor("синхронизация") { c.sync.value.result != null && !c.sync.value.running }
+        assertTrue(c.sync.value.result is osmand.model.store.SyncResult.Ok, "${c.sync.value.result}")
+        c.disconnectRemote().join()
+        assertNull(StoreSync(File(dir, "store")).remote())
+        // свой сервер: вход запоминается, только если подошёл
+        assertNull(accounts.get("example.org"))
+        assertNotNull(c.connectRemote("https://example.org/x.git", gh, GitAuth("u", "p")).also { })
+        assertNull(accounts.get("example.org"))
+    }
+
+    @Test
+    fun publishSharedCopiesPhotos() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        c.savePoint(point("q", "Q"), "новая").join()
+        waitFor("точка") { c.data.value.points.isNotEmpty() }
+        val png = File(dir, "y.png").also { ImageIO.write(BufferedImage(100, 50, BufferedImage.TYPE_INT_RGB), "png", it) }
+        assertNull(c.addPhoto("q", png))
+        val repo = SharedRepo("t1", "Друг", "")
+        c.setSharedRepos(listOf(repo)).join()
+        c.publishShared("t1", listOf("q"), emptyList()).join()
+        val sharedDir = SharedRepo.dir("t1")
+        waitFor("точка в общем") { File(sharedDir, "points/q.json").isFile }
+        val photo = c.data.value.points.first { it.id == "q" }.photos.single()
+        assertTrue(File(sharedDir, "photos/q/$photo").isFile)
+        // тестовая папка общих — внутри build/test-xdg, не у автора
+        assertTrue(sharedDir.absolutePath.contains("test-xdg"), sharedDir.absolutePath)
+        sharedDir.deleteRecursively()
+    }
+}

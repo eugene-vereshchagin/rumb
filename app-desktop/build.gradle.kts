@@ -18,9 +18,19 @@ dependencies {
     implementation("org.jetbrains.compose.material:material-icons-extended-desktop:1.7.3")
     testImplementation(kotlin("test"))
     testImplementation(kotlin("reflect"))
+    // тесты интерфейса (Compose, без окна) — JUnit 4 через vintage
+    @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
+    testImplementation(compose.desktop.uiTestJUnit4)
+    testRuntimeOnly("org.junit.vintage:junit-vintage-engine:5.11.4")
 }
 
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    // тесты не трогают настоящие ~/.config/rumb, ~/.local/share/rumb, ~/.cache/rumb (там токены и данные автора)
+    val xdg = layout.buildDirectory.dir("test-xdg").get().asFile
+    environment("XDG_CONFIG_HOME", "$xdg/config"); environment("XDG_DATA_HOME", "$xdg/data")
+    environment("XDG_CACHE_HOME", "$xdg/cache"); environment("XDG_STATE_HOME", "$xdg/state")
+}
 
 val coreDir = "${rootDir}/third_party/osmand-core/linux-x64"
 // Папка карт при первом запуске (дальше — из настроек): по умолчанию ~/.local/share/rumb/maps,
