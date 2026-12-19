@@ -6,10 +6,22 @@ plugins {
 group = "rumb"
 version = "0.1"
 
-kotlin { jvmToolchain(21) }
+// Совместимость с rumb-android: OsmAnd собирается Kotlin 2.1.20 и читает метаданные не новее 2.2,
+// а D8 — байткод Java 17. Поэтому язык и API — 2.2, stdlib и kotlinx-serialization — того же
+// поколения (иначе они потянут в Android новую stdlib, и Kotlin-код OsmAnd перестанет собираться).
+kotlin {
+    jvmToolchain(21)
+    coreLibrariesVersion = "2.2.0"
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
+        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_2)
+    }
+}
+java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 
 dependencies {
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     // Хранилище — git-репозиторий (каждое изменение — коммит)
     implementation("org.eclipse.jgit:org.eclipse.jgit:7.8.1.202611041320-r")
     testImplementation(kotlin("test"))
