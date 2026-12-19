@@ -206,6 +206,9 @@ data class AppSettings(
     val trackColoring: TrackColoring = TrackColoring.NONE,
     /** Как выделять свои точки среди мест карты (можно сочетать). */
     val ownMarks: Set<OwnMark> = OwnMark.DEFAULT,
+    /** Подсказка при наведении мыши на свою точку и что в ней показывать. */
+    val pointTip: Boolean = true,
+    val pointTipFields: Set<PointTipField> = PointTipField.DEFAULT,
     /** Слой «места на любом масштабе»: включён ли и какие наборы. */
     val poiLayerOn: Boolean = false,
     val poiLayer: Set<osmand.app.search.PoiPreset> = osmand.app.search.PoiPreset.DEFAULT,
@@ -312,6 +315,8 @@ data class AppSettings(
         p["online.offline"] = onlineOffline.toString()
         p["tracks.coloring"] = trackColoring.name
         p["points.ownMarks"] = ownMarks.joinToString(",") { it.name }
+        p["points.tip"] = pointTip.toString()
+        p["points.tipFields"] = pointTipFields.joinToString(",") { it.name }
         // слой мест — свой у профиля (map.*), как прочие слои; до 19.12.2026 был общим (poi.*)
         p["map.poi.layerOn"] = poiLayerOn.toString()
         p["map.poi.layer"] = poiLayer.joinToString(",") { it.name }
@@ -544,6 +549,9 @@ data class AppSettings(
                 trackColoring = TrackColoring.entries.firstOrNull { it.name == p.getProperty("tracks.coloring") } ?: TrackColoring.NONE,
                 ownMarks = p.getProperty("points.ownMarks")?.let { v -> v.split(',').mapNotNull { n -> OwnMark.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: OwnMark.DEFAULT,
+                pointTip = b("points.tip") ?: true,
+                pointTipFields = p.getProperty("points.tipFields")?.let { v -> v.split(',').mapNotNull { n -> PointTipField.entries.firstOrNull { it.name == n } }.toSet() }
+                    ?: PointTipField.DEFAULT,
                 poiLayerOn = (p.getProperty("map.poi.layerOn") ?: p.getProperty("poi.layerOn"))?.toBoolean() ?: false,
                 poiLayer = (p.getProperty("map.poi.layer") ?: p.getProperty("poi.layer"))?.let { v -> v.split(',').mapNotNull { n -> osmand.app.search.PoiPreset.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: osmand.app.search.PoiPreset.DEFAULT,
@@ -686,6 +694,25 @@ enum class OwnMark(val titleKey: String, val descrKey: String) {
 
     companion object {
         val DEFAULT = setOf(INVERT_POI, BOLD_OWN, HIDE_DUPES)
+    }
+}
+
+/** Что показывать в подсказке над своей точкой (порядок в подсказке — порядок здесь). */
+enum class PointTipField(val titleKey: String) {
+    PHOTO("app_tip_photo"),
+    NAME("app_tip_name"),
+    STATUS("app_tip_status"),
+    GROUP("app_tip_group"),
+    YEAR("app_tip_year"),
+    COORDS("app_tip_coords"),
+    ELEVATION("app_tip_ele"),
+    ADDRESS("app_tip_address"),
+    DESCRIPTION("app_tip_descr"),
+    TAGS("app_tip_tags"),
+    LAST_LOG("app_tip_log");
+
+    companion object {
+        val DEFAULT = setOf(PHOTO, NAME, STATUS, YEAR)
     }
 }
 

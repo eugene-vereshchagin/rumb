@@ -196,6 +196,7 @@ fun MainScreen(
     // закреплённое меню открыто всегда
     LaunchedEffect(s.menuPinned) { if (s.menuPinned) screen.menuOpen = true }
     fun closeMenu() { if (!s.menuPinned) screen.menuOpen = false }
+    val wantTip = s.pointTip && s.showPoints && s.pointTipFields.isNotEmpty()
     val scope = rememberCoroutineScope()
     val noRoadText = LocalStrings.current("app_avoid_none")
     val noteQueuedText = LocalStrings.current("app_osm_note_queued")
@@ -213,6 +214,11 @@ fun MainScreen(
     var cursor by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var hoverPos by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     var hoverBusy by remember { mutableStateOf(false) }
+    // подсказка над своей точкой: какая точка под мышью и где мышь; показ — после короткой задержки
+    var tipId by remember { mutableStateOf<String?>(null) }
+    var tipAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var tipShown by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(tipId) { tipShown = null; if (tipId != null) { kotlinx.coroutines.delay(300); tipShown = tipId } }
 
     fun open(p: Panel) {
         screen.panel = p
@@ -345,21 +351,29 @@ fun MainScreen(
         }
         Box(Modifier.weight(1f).fillMaxHeight()) {
             val uiLangNow = LocalStrings.current.locale.language
-            MapView(map, onUserMove = { screen.following = false }, onHover = { pos ->
-                if (s.widgets.none { it.kind == osmand.app.WidgetKind.COORDS_CURSOR }) return@MapView
-                if (pos == null) { cursor = null; hoverPos = null; return@MapView }
+            MapView(map, onUserMove = { screen.following = false; tipId = null }, onHover = { pos ->
+                val wantCursor = s.widgets.any { it.kind == osmand.app.WidgetKind.COORDS_CURSOR }
+                if (!wantCursor && !wantTip) return@MapView
+                if (pos == null) { cursor = null; hoverPos = null; tipId = null; return@MapView }
                 // не больше одного запроса в ядро сразу: следующий — по ответу, с последним положением мыши
                 hoverPos = pos
                 if (!hoverBusy) {
                     hoverBusy = true
                     fun ask(p: androidx.compose.ui.geometry.Offset) {
-                        map.locate(p.x, p.y) { ll, _ ->
-                            uiScope.launch {
-                                if (hoverPos != null) cursor = ll
-                                val next = hoverPos
-                                if (next != null && next != p) ask(next) else hoverBusy = false
+                        fun done(ll: Pair<Double, Double>?, own: osmand.model.Point?) = uiScope.launch {
+                            if (hoverPos != null) {
+                                if (wantCursor) cursor = ll
+                                tipId = own?.id
+                                tipAt = p
                             }
+                            val next = hoverPos
+                            if (next != null && next != p) ask(next) else hoverBusy = false
                         }
+                        // своя точка под мышью — как при щелчке: по значкам ядра, иначе по расстоянию
+                        if (wantTip) map.pick(p.x, p.y, (18.0 * density.density).toInt()) { ll, syms, upp ->
+                            done(ll, syms.asSequence().filter { !it.mapObject }.firstNotNullOfOrNull { places.pointAt(it.lat, it.lon) }
+                                ?: ll?.let { places.pick(it.first, it.second, upp, 18.0 * density.density) })
+                        } else map.locate(p.x, p.y) { ll, _ -> done(ll, null) }
                     }
                     ask(pos)
                 }
@@ -376,6 +390,7 @@ fun MainScreen(
                 }
             }, onTap = { pos ->
                 closeMenu()
+                tipId = null
                 // в линейке щелчок ставит точку
                 if (screen.measure.active) {
                     map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.measure.add(ll.first, ll.second) } }
@@ -461,6 +476,9 @@ fun MainScreen(
                 if (done) grabIndex = -1
             })
 
+            if (wantTip && pick == null && grabIndex < 0) tipShown?.let { id -> placesData.points.firstOrNull { it.id == id } }?.let { p ->
+                PointTip(p, placesData.group(p), tipAt, s, places, elevation)
+            }
             pick?.let { pk ->
                 MapContextMenu(pk, s.coordFormat, s.units, elevation, onDismiss = { pick = null },
                     onHideCenter = if (s.centerMark) { { settings.value = settings.value.copy(centerMark = false) } } else null,

@@ -135,7 +135,11 @@ fun MapView(
                             PointerEventType.Scroll -> {
                                 inertia?.cancel()
                                 val dy = ch.scrollDelta.y
-                                if (abs(dy) > 0f) map.zoomAround(-dy * 0.25f, ch.position.x, ch.position.y)
+                                if (abs(dy) > 0f) {
+                                    map.zoomAround(-dy * 0.25f, ch.position.x, ch.position.y)
+                                    // под мышью теперь другое место — пусть подсказка и координаты обновятся
+                                    if (!dragging) hover(ch.position)
+                                }
                                 ch.consume()
                             }
                             else -> {}

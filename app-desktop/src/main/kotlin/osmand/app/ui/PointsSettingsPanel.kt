@@ -39,6 +39,15 @@ fun PointsSettingsPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings)
             onChange { it.copy(ownMarks = if (v) it.ownMarks + m else it.ownMarks - m) }
         }
         SectionDivider()
+        SectionTitle(t("app_tip_title"))
+        SwitchRow(t("app_tip_on"), t("app_tip_on_descr"), checked = s.pointTip) { v -> onChange { it.copy(pointTip = v) } }
+        if (s.pointTip) {
+            Text(t("app_tip_fields"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
+            for (f in osmand.app.PointTipField.entries) CheckRow(t(f.titleKey), checked = f in s.pointTipFields, indent = 16.dp) { v ->
+                onChange { it.copy(pointTipFields = if (v) it.pointTipFields + f else it.pointTipFields - f) }
+            }
+        }
+        SectionDivider()
         SwitchRow(t("app_show_tracks"), t("app_show_tracks_descr"), checked = s.showTracks) { v -> onChange { it.copy(showTracks = v) } }
 
         SectionDivider()
