@@ -13,6 +13,11 @@ dependencies {
 }
 
 tasks.test {
+    // тесты не трогают настоящие ~/.config/rumb, ~/.local/share/rumb, ~/.cache/rumb (там токены и данные автора)
+    val xdg = layout.buildDirectory.dir("test-xdg").get().asFile
+    environment("XDG_CONFIG_HOME", "$xdg/config"); environment("XDG_DATA_HOME", "$xdg/data")
+    environment("XDG_CACHE_HOME", "$xdg/cache"); environment("XDG_STATE_HOME", "$xdg/state")
+
     useJUnitPlatform()
     maxHeapSize = "1g"
     // Опытный импорт настоящего архива: ./gradlew :model:test -PrefImport=<папка OSM> (данные — в tmp/)
