@@ -16,7 +16,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -121,6 +123,27 @@ fun VisitsPanel(places: PlacesController, map: MapController, s: AppSettings, se
         val byTrack = shown.groupBy { it.trackId }.toList()
             .sortedByDescending { (id, _) -> tracks[id]?.stats?.start ?: "" }
         val checkedList = shown.filter { sel.checked(it) }
+        // порядок строк на экране: после кнопки в строке карта переходит к следующей неразобранной
+        val order = byTrack.flatMap { it.second }
+        fun showNext(done: List<Suggestion>) {
+            val keys = done.map { it.key }.toSet()
+            val cur = sel.shown
+            if (cur != null && cur.key !in keys) return
+            val from = cur?.let { c -> order.indexOfFirst { it.key == c.key } } ?: order.indexOfFirst { it.key in keys }
+            val next = (order.drop(from + 1) + order.take(from.coerceAtLeast(0))).firstOrNull { it.key !in keys }
+            sel.shown = next
+            next?.let { n -> points[n.pointId]?.let { p -> map.showPoint(p.lat, p.lon, 14f) } }
+        }
+        fun accept(list: List<Suggestion>, message: String) {
+            showNext(list)
+            places.applyVisits(list, message) { sg -> logText(t, sg, s) }
+            list.forEach { sel.marks.remove(it.key) }
+        }
+        fun reject(list: List<Suggestion>, message: String) {
+            showNext(list)
+            places.rejectVisits(list, message)
+            list.forEach { sel.marks.remove(it.key) }
+        }
 
         LazyColumn(Modifier.weight(1f)) {
             byTrack.forEach { (trackId, list) ->
@@ -139,8 +162,13 @@ fun VisitsPanel(places: PlacesController, map: MapController, s: AppSettings, se
                             Text(tr?.name ?: trackId, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             tr?.stats?.start?.let { d -> Text(dateOf(t, d), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
+                        Hint(t("app_visits_accept_track")) {
+                            IconButton(onClick = { accept(list, "Был тут: всё по треку «${tr?.name}» (${list.size})") }) {
+                                Icon(Icons.Filled.DoneAll, t("app_visits_accept_track"), tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                         Hint(t("app_visits_reject_track")) {
-                            IconButton(onClick = { places.rejectVisits(list, "Был тут: отклонено по треку «${tr?.name}» (${list.size})") }) {
+                            IconButton(onClick = { reject(list, "Был тут: отклонено по треку «${tr?.name}» (${list.size})") }) {
                                 Icon(Icons.Filled.Close, t("app_visits_reject_track"))
                             }
                         }
@@ -151,7 +179,8 @@ fun VisitsPanel(places: PlacesController, map: MapController, s: AppSettings, se
                     SuggestionRow(sg, p, data.group(p), s, selected = sel.shown == sg, checked = sel.checked(sg),
                         onCheck = { sel.marks[sg.key] = it },
                         onShow = { sel.shown = sg; map.showPoint(p.lat, p.lon, 14f) },
-                        onReject = { places.rejectVisits(listOf(sg), "Был тут: отклонено «${p.name}»") })
+                        onAccept = { accept(listOf(sg), "Был тут: «${p.name}»") },
+                        onReject = { reject(listOf(sg), "Был тут: отклонено «${p.name}»") })
                 }
             }
         }
@@ -159,13 +188,11 @@ fun VisitsPanel(places: PlacesController, map: MapController, s: AppSettings, se
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = {
                 val list = checkedList
-                places.applyVisits(list, "Был тут: ${list.size} по ${list.map { it.trackId }.distinct().size} трекам") { sg -> logText(t, sg, s) }
-                list.forEach { sel.marks.remove(it.key) }
+                accept(list, "Был тут: ${list.size} по ${list.map { it.trackId }.distinct().size} трекам")
             }, enabled = checkedList.isNotEmpty()) { Text(t("app_visits_apply", checkedList.size)) }
             OutlinedButton(onClick = {
                 val list = checkedList
-                places.rejectVisits(list, "Был тут: отклонено ${list.size}")
-                list.forEach { sel.marks.remove(it.key) }
+                reject(list, "Был тут: отклонено ${list.size}")
             }, enabled = checkedList.isNotEmpty()) { Text(t("app_visits_reject")) }
         }
     }
@@ -174,7 +201,7 @@ fun VisitsPanel(places: PlacesController, map: MapController, s: AppSettings, se
 @Composable
 private fun SuggestionRow(
     sg: Suggestion, p: osmand.model.Point, g: osmand.model.Group?, s: AppSettings, selected: Boolean, checked: Boolean,
-    onCheck: (Boolean) -> Unit, onShow: () -> Unit, onReject: () -> Unit,
+    onCheck: (Boolean) -> Unit, onShow: () -> Unit, onAccept: () -> Unit, onReject: () -> Unit,
 ) {
     val t = LocalStrings.current
     val px = (22 * LocalDensity.current.density).toInt()
@@ -196,6 +223,9 @@ private fun SuggestionRow(
                 fontWeight = if (sg.to != null) FontWeight.Medium else null)
             Text(basis(t, sg, s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Hint(t("app_visits_accept")) {
+            IconButton(onClick = onAccept) { Icon(Icons.Filled.Check, t("app_visits_accept"), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) }
         }
         Hint(t("app_visits_reject")) {
             IconButton(onClick = onReject) { Icon(Icons.Filled.Close, t("app_visits_reject"), Modifier.size(18.dp)) }
