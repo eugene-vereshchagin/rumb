@@ -20,6 +20,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import osmand.app.GeoBounds
 import kotlin.coroutines.resume
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,6 +95,7 @@ import osmand.app.places.Translit
 import osmand.model.Point
 import osmand.model.newId
 import osmand.model.PointStatus
+import osmand.model.withStatus
 import osmand.model.Track
 import osmand.model.TrackKind
 import osmand.model.TrackStatus
@@ -106,6 +110,10 @@ enum class TrackFilter { RECORDED, PLAN, PLAN_DONE, NEEDS_SCOUTING }
 
 /** Что выбрано в «Моих местах» (и щелчком по карте). Фильтры общие для обеих вкладок, кроме статуса. */
 class PlacesSelection {
+    /** Отмеченные в списке точки — для действий над всеми сразу. */
+    var checked by mutableStateOf<Set<String>>(emptySet())
+    /** Недавно выбранные группы (сначала последняя) — первыми кнопками в карточке точки. */
+    var recentGroups by mutableStateOf<List<String>>(emptyList())
     /** Новое место выбранной точки, перетащенной мышью (ещё не сохранено), или null. */
     var moved by mutableStateOf<Pair<Double, Double>?>(null)
     /** Точки, которые сейчас в списке (с фильтрами) — для выгрузки. */
@@ -251,7 +259,7 @@ fun MyPlacesPanel(
                     Button(onClick = onImport) { Text(tr("app_import_osmand")) }
                 }
             } else if (sel.tab == 0) {
-                PointsList(data, settings, sel, onSettings, map, area)
+                PointsList(data, settings, sel, onSettings, map, area, places)
             } else {
                 TracksList(data, settings, sel, onSettings, area)
             }
@@ -355,7 +363,7 @@ private fun FoundLine(sel: PlacesSelection, found: Int) {
 @Composable
 private fun PointsList(
     data: PlacesData, settings: AppSettings, sel: PlacesSelection,
-    onSettings: ((AppSettings) -> AppSettings) -> Unit, map: MapController, area: GeoBounds?,
+    onSettings: ((AppSettings) -> AppSettings) -> Unit, map: MapController, area: GeoBounds?, places: PlacesController,
 ) {
     val t = LocalStrings.current
     val q = sel.query.trim()
@@ -373,9 +381,10 @@ private fun PointsList(
     val iconPx = with(LocalDensity.current) { 22.dp.roundToPx() }
     val narrowed = sel.filtering()
     val open = { p: Point -> sel.pointId = p.id; map.showPoint(p.lat, p.lon) }
-    LazyColumn(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.weight(1f)) {
         if (sel.byDate) {
-            items(filtered.sortedByDescending { it.time ?: "" }, key = { it.id }) { p -> PointRow(p, data, iconPx, t, withDate = true) { open(p) } }
+            items(filtered.sortedByDescending { it.time ?: "" }, key = { it.id }) { p -> PointRow(p, data, iconPx, t, sel, withDate = true) { open(p) } }
         } else {
             val byGroup = filtered.groupBy { it.groupId }
             val groups = data.groups.filter { byGroup.containsKey(it.id) || !narrowed }
@@ -392,15 +401,76 @@ private fun PointsList(
                         },
                     )
                 }
-                if (isOpen) items(pts, key = { it.id }) { p -> PointRow(p, data, iconPx, t) { open(p) } }
+                if (isOpen) items(pts, key = { it.id }) { p -> PointRow(p, data, iconPx, t, sel) { open(p) } }
             }
             val loose = byGroup[null].orEmpty()
             if (loose.isNotEmpty()) {
                 item(key = "g-none") { GroupHeader(t("app_no_group"), loose.size, null, true, false, {}, null) }
-                items(loose, key = { it.id }) { p -> PointRow(p, data, iconPx, t) { open(p) } }
+                items(loose, key = { it.id }) { p -> PointRow(p, data, iconPx, t, sel) { open(p) } }
             }
         }
         if (filtered.isEmpty()) item { Text(t("app_nothing_found"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+    if (sel.checked.isNotEmpty()) BulkBar(data, sel, filtered, places)
+    }
+}
+
+/** Действия над отмеченными точками — каждое в один щелчок (статус) или через одно окно. */
+@Composable
+private fun BulkBar(data: PlacesData, sel: PlacesSelection, found: List<Point>, places: PlacesController) {
+    val t = LocalStrings.current
+    val pts = data.points.filter { it.id in sel.checked }
+    if (pts.isEmpty()) { sel.checked = emptySet(); return }
+    var group by remember { mutableStateOf(false) }
+    var tag by remember { mutableStateOf<String?>(null) }
+    var delete by remember { mutableStateOf(false) }
+    fun save(list: List<Point>, what: String) = places.savePoints(list, "Точки (${list.size}): $what")
+    HorizontalDivider()
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t("app_checked_n", pts.size), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                if (found.size > pts.size) TextButton(onClick = { sel.checked = found.map { it.id }.toSet() }) { Text(t("app_check_all_found", found.size)) }
+                TextButton(onClick = { sel.checked = emptySet() }) { Text(t("app_uncheck")) }
+            }
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (listOf<PointStatus?>(null) + PointStatus.entries).forEach { st ->
+                    FilterChip(selected = pts.all { it.status == st }, label = { Text(t.statusName(st), maxLines = 1) }, onClick = {
+                        save(pts.map { it.withStatus(st) }, "статус «${t.statusName(st)}»")
+                    })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { group = true }) { Text(t("app_to_group")) }
+                OutlinedButton(onClick = { tag = "" }) { Text(t("app_add_tag")) }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { delete = true }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+    if (group) ChoiceDialog(t("app_to_group"), listOf(Choice<String?>(null, t("app_no_group"))) +
+        data.groups.filter { !it.deleted }.sortedBy { it.name.lowercase() }.map { Choice<String?>(it.id, it.name) }, null,
+        onDismiss = { group = false }) { gid ->
+        group = false
+        save(pts.map { it.copy(groupId = gid) }, "в группу «${data.groupById[gid]?.name ?: t("app_no_group")}»")
+    }
+    tag?.let { cur ->
+        TrackPopup()
+        AlertDialog(onDismissRequest = { tag = null }, title = { Text(t("app_add_tag")) },
+            text = { OutlinedTextField(cur, { tag = it }, singleLine = true, label = { Text(t("app_tags")) }) },
+            confirmButton = { TextButton(enabled = cur.isNotBlank(), onClick = {
+                val add = tagsOf(cur)
+                save(pts.map { it.copy(tags = (it.tags + add).distinct()) }, "метки ${add.joinToString(", ")}")
+                tag = null
+            }) { Text(t("shared_string_add")) } },
+            dismissButton = { TextButton(onClick = { tag = null }) { Text(t("shared_string_cancel")) } })
+    }
+    if (delete) {
+        TrackPopup()
+        AlertDialog(onDismissRequest = { delete = false }, title = { Text(t("app_delete_points_title", pts.size)) },
+            confirmButton = { TextButton(onClick = { save(pts.map { it.copy(deleted = true) }, "удалены"); sel.checked = emptySet(); delete = false }) {
+                Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { delete = false }) { Text(t("shared_string_cancel")) } })
     }
 }
 
@@ -431,11 +501,25 @@ private fun GroupHeader(
 }
 
 @Composable
-private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, withDate: Boolean = false, onClick: () -> Unit) {
+private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, sel: PlacesSelection, withDate: Boolean = false, onClick: () -> Unit) {
     val g = data.group(p)
     val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Image(MarkerIcons.bitmap(p.icon ?: g?.icon, color, p.background ?: g?.background, iconPx), null)
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val checked = p.id in sel.checked
+    fun toggle() { sel.checked = if (checked) sel.checked - p.id else sel.checked + p.id }
+    // щелчок — карточка; Ctrl+щелчок или галочка — отметить (а когда что-то отмечено — щелчок тоже отмечает)
+    val ctrl = androidx.compose.ui.platform.LocalWindowInfo.current.keyboardModifiers.isCtrlPressed
+    Row(Modifier.fillMaxWidth().hoverable(interaction)
+        .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+        .clickable { if (ctrl || sel.checked.isNotEmpty()) toggle() else onClick() }
+        .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // значок слева — место для отметки: щелчок по нему всегда отмечает, при наведении — галочка
+        Box(Modifier.size(with(LocalDensity.current) { (iconPx + 8).toDp() }).clip(CircleShape).clickable { toggle() },
+            contentAlignment = Alignment.Center) {
+            if (checked || hovered || sel.checked.isNotEmpty()) androidx.compose.material3.Checkbox(checked, onCheckedChange = { toggle() })
+            else Image(MarkerIcons.bitmap(p.icon ?: g?.icon, color, p.background ?: g?.background, iconPx), null)
+        }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(p.name.ifBlank { "—" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
@@ -594,8 +678,8 @@ private fun PointCard(
     var icon by remember(p.id) { mutableStateOf(p.icon) }
     var confirmDelete by remember { mutableStateOf(false) }
     var pickIcon by remember { mutableStateOf(false) }
-    val edited = p.copy(name = name.trim(), description = desc.trim().ifEmpty { null }, tags = tagsOf(tags), status = status,
-        groupId = groupId, background = status?.osmandBackground ?: p.background, color = color, icon = icon, lat = pos.first, lon = pos.second)
+    val edited = p.copy(name = name.trim(), description = desc.trim().ifEmpty { null }, tags = tagsOf(tags),
+        groupId = groupId, color = color, icon = icon, lat = pos.first, lon = pos.second).withStatus(status)
     val movedM = if (sel.moved == null) 0.0 else osmand.model.gpx.GpxReader.distanceMeters(p.lat, p.lon, pos.first, pos.second)
     val g = data.groupById[groupId]
     val argb = MarkerIcons.parseColor(color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
@@ -636,8 +720,7 @@ private fun PointCard(
             ColorRow(t("shared_string_color"), color, g?.color, data) { color = it }
             ChoiceRow(t("shared_string_status"), listOf(Choice<PointStatus?>(null, t.statusName(null))) +
                 PointStatus.entries.map { Choice<PointStatus?>(it, t.statusName(it)) }, status) { status = it }
-            ChoiceRow(t("shared_string_group"), listOf(Choice<String?>(null, t("app_no_group"))) +
-                data.groups.map { Choice<String?>(it.id, it.name) }, groupId) { groupId = it }
+            GroupPicker(data, groupId, sel) { groupId = it }
             OutlinedTextField(tags, { tags = it }, label = { Text(t("app_tags")) }, singleLine = true,
                 supportingText = { Text(t("app_tags_hint")) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             OutlinedTextField(desc, { desc = it }, label = { Text(t("shared_string_description")) }, minLines = 2,
@@ -826,4 +909,35 @@ fun <T> AutoSave(key: Any, value: T, saved: T, enabled: Boolean, delayMs: Long =
         if (enabled && value != saved) { kotlinx.coroutines.delay(delayMs); if (!stopped()) save(value) }
     }
     androidx.compose.runtime.DisposableEffect(key) { onDispose { if (on && !stopped() && latest != latestSaved) latestSave(latest) } }
+}
+
+/**
+ * Группа точки в один щелчок: кнопками — «без группы», текущая, недавние и самые наполненные
+ * (до 10); остальные — «Все группы…» (окно с поиском).
+ */
+@Composable
+fun GroupPicker(data: PlacesData, groupId: String?, sel: PlacesSelection, onPick: (String?) -> Unit) {
+    val t = LocalStrings.current
+    val counts = remember(data.points) { data.points.groupingBy { it.groupId }.eachCount() }
+    val live = data.groups.filter { !it.deleted }
+    val byId = live.associateBy { it.id }
+    val shown = (listOfNotNull(groupId) + sel.recentGroups + live.sortedByDescending { counts[it.id] ?: 0 }.map { it.id })
+        .distinct().filter { it in byId }.take(10)
+    var all by remember { mutableStateOf(false) }
+    fun pick(id: String?) { onPick(id); if (id != null) sel.recentGroups = (listOf(id) + sel.recentGroups).distinct().take(5) }
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)) {
+        Text(t("shared_string_group"), style = MaterialTheme.typography.bodyLarge)
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(selected = groupId == null, onClick = { pick(null) }, label = { Text(t("app_no_group"), maxLines = 1) })
+            for (id in shown) {
+                val g = byId.getValue(id)
+                FilterChip(selected = id == groupId, onClick = { pick(id) }, label = { Text(g.name, maxLines = 1) },
+                    leadingIcon = { Box(Modifier.size(10.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(
+                        MarkerIcons.parseColor(g.color) ?: MarkerIcons.DEFAULT_COLOR))) })
+            }
+            if (live.size > shown.size) androidx.compose.material3.AssistChip(onClick = { all = true }, label = { Text(t("app_all_groups", live.size), maxLines = 1) })
+        }
+    }
+    if (all) ChoiceDialog(t("shared_string_group"), listOf(Choice<String?>(null, t("app_no_group"))) +
+        live.sortedBy { it.name.lowercase() }.map { Choice<String?>(it.id, it.name) }, groupId, onDismiss = { all = false }) { all = false; pick(it) }
 }

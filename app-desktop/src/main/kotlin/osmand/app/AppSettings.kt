@@ -54,6 +54,8 @@ enum class ScreenElement(val titleKey: String, val descrKey: String? = null) {
     MODE_3D("map_3d_mode_action", "app_el_3d_descr"),
     MEASURE("app_measure", "app_el_measure_descr"),
     QUICK("app_quick", "app_el_quick_descr"),
+    /** Панель кнопок у левого края (отдельно от кнопки «Слои»). */
+    QUICK_BAR("app_qb_title", "app_el_quickbar_descr"),
     ROUTE("app_route", "app_el_route_descr"),
     RECORD("record_plugin_name", "app_el_record_descr");
 
@@ -310,8 +312,9 @@ data class AppSettings(
         p["online.offline"] = onlineOffline.toString()
         p["tracks.coloring"] = trackColoring.name
         p["points.ownMarks"] = ownMarks.joinToString(",") { it.name }
-        p["poi.layerOn"] = poiLayerOn.toString()
-        p["poi.layer"] = poiLayer.joinToString(",") { it.name }
+        // слой мест — свой у профиля (map.*), как прочие слои; до 19.12.2026 был общим (poi.*)
+        p["map.poi.layerOn"] = poiLayerOn.toString()
+        p["map.poi.layer"] = poiLayer.joinToString(",") { it.name }
         p["shared.repos"] = osmand.app.places.SharedRepo.encode(sharedRepos)
         p["rec.minInterval"] = record.minIntervalSec.toString()
         p["rec.minDistance"] = record.minDistance.toString()
@@ -541,8 +544,8 @@ data class AppSettings(
                 trackColoring = TrackColoring.entries.firstOrNull { it.name == p.getProperty("tracks.coloring") } ?: TrackColoring.NONE,
                 ownMarks = p.getProperty("points.ownMarks")?.let { v -> v.split(',').mapNotNull { n -> OwnMark.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: OwnMark.DEFAULT,
-                poiLayerOn = p.getProperty("poi.layerOn")?.toBoolean() ?: false,
-                poiLayer = p.getProperty("poi.layer")?.let { v -> v.split(',').mapNotNull { n -> osmand.app.search.PoiPreset.entries.firstOrNull { it.name == n } }.toSet() }
+                poiLayerOn = (p.getProperty("map.poi.layerOn") ?: p.getProperty("poi.layerOn"))?.toBoolean() ?: false,
+                poiLayer = (p.getProperty("map.poi.layer") ?: p.getProperty("poi.layer"))?.let { v -> v.split(',').mapNotNull { n -> osmand.app.search.PoiPreset.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: osmand.app.search.PoiPreset.DEFAULT,
                 sharedRepos = osmand.app.places.SharedRepo.decode(p.getProperty("shared.repos")),
                 record = osmand.model.record.RecordConfig(

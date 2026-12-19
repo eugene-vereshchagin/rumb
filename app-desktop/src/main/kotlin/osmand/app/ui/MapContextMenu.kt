@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import osmand.app.i18n.tr
+import androidx.compose.material.icons.filled.Add
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import kotlin.math.roundToInt
@@ -48,6 +49,8 @@ fun MapContextMenu(
     onAvoid: ((MapPick) -> Unit)? = null,
     /** Заметка OSM: (место, это правка места с карты). */
     onNote: ((MapPick, Boolean) -> Unit)? = null,
+    /** Крестик в центре включён — пункт «Убрать крестик». */
+    onHideCenter: (() -> Unit)? = null,
 ) {
     val coords = format.format(pick.lat, pick.lon)
     // высота: null — ещё считается, NaN — нет файла высот для этого места
@@ -82,6 +85,21 @@ fun MapContextMenu(
                 }
                 androidx.compose.material3.HorizontalDivider()
             }
+            // частое — кнопками в один ряд (один щелчок после правой кнопки), редкое — списком ниже
+            androidx.compose.foundation.layout.Row(Modifier.padding(horizontal = 8.dp)) {
+                @Composable fun Act(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+                    Hint(label) {
+                        androidx.compose.material3.FilledTonalIconButton(onClick = { onDismiss(); onClick() }, modifier = Modifier.padding(2.dp)) {
+                            Icon(icon, label)
+                        }
+                    }
+                }
+                Act(tr("favourites_context_menu_add"), Icons.Filled.StarOutline) { onAddPoint(pick) }
+                Act(tr("app_route_to_here"), androidx.compose.material.icons.Icons.Filled.Directions) { onRoute(1) }
+                Act(tr("app_target_set"), Icons.Filled.Flag) { onTarget(pick) }
+                Act(tr("app_measure_from_here"), Icons.Filled.Straighten) { onMeasure(pick) }
+                Act(tr("shared_string_copy") + ": " + coords, Icons.Filled.ContentCopy) { copy(coords) }
+            }
             DropdownMenuItem(
                 text = { Text(coords) },
                 leadingIcon = { Icon(Icons.Filled.ContentCopy, tr("shared_string_copy")) },
@@ -102,7 +120,7 @@ fun MapContextMenu(
                     onClick = { onDismiss(); onOpenMaps() },
                 )
             }
-            for ((n, key) in listOf("app_route_from_here", "app_route_to_here", "app_route_via").withIndex()) DropdownMenuItem(
+            for ((n, key) in listOf("app_route_from_here", "app_route_to_here", "app_route_via").withIndex()) if (n != 1) DropdownMenuItem(
                 text = { Text(tr(key)) },
                 leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.Directions, null) },
                 onClick = { onDismiss(); onRoute(n) },
@@ -111,11 +129,6 @@ fun MapContextMenu(
                 text = { Text(tr("app_avoid_road")) },
                 leadingIcon = { Icon(Icons.Filled.Block, null) },
                 onClick = { onDismiss(); onAvoid(pick) },
-            )
-            DropdownMenuItem(
-                text = { Text(tr("app_target_set")) },
-                leadingIcon = { Icon(Icons.Filled.Flag, null) },
-                onClick = { onDismiss(); onTarget(pick) },
             )
             if (onNote != null) {
                 if (pick.title != null || pick.info.isNotEmpty()) DropdownMenuItem(
@@ -129,15 +142,10 @@ fun MapContextMenu(
                     onClick = { onDismiss(); onNote(pick, false) },
                 )
             }
-            DropdownMenuItem(
-                text = { Text(tr("app_measure_from_here")) },
-                leadingIcon = { Icon(Icons.Filled.Straighten, null) },
-                onClick = { onDismiss(); onMeasure(pick) },
-            )
-            DropdownMenuItem(
-                text = { Text(tr("favourites_context_menu_add")) },
-                leadingIcon = { Icon(Icons.Filled.StarOutline, null) },
-                onClick = { onDismiss(); onAddPoint(pick) },
+            if (onHideCenter != null) DropdownMenuItem(
+                text = { Text(tr("app_center_mark_hide")) },
+                leadingIcon = { Icon(Icons.Filled.Add, null) },
+                onClick = { onDismiss(); onHideCenter() },
             )
         }
     }

@@ -463,6 +463,7 @@ fun MainScreen(
 
             pick?.let { pk ->
                 MapContextMenu(pk, s.coordFormat, s.units, elevation, onDismiss = { pick = null },
+                    onHideCenter = if (s.centerMark) { { settings.value = settings.value.copy(centerMark = false) } } else null,
                     onRoute = { which ->
                         val p = pk.lat to pk.lon
                         val r = screen.route
@@ -555,7 +556,7 @@ fun MainScreen(
                     }
                 }
                 // быстрые кнопки (Ctrl+L): что видно на карте, вид
-                if (screen.panel == null && s.shows(osmand.app.ScreenElement.QUICK)) Box {
+                if (screen.panel == null && s.shows(osmand.app.ScreenElement.QUICK_BAR)) Box {
                     Surface(shape = CircleShape, shadowElevation = 3.dp,
                         color = if (screen.quickOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest) {
                         Hint(tr("app_quick") + " (Ctrl+L)") {
@@ -687,7 +688,7 @@ fun MainScreen(
             }
 
             // закреплённые быстрые переключатели — у левого края, один щелчок
-            if (screen.panel == null && s.shows(osmand.app.ScreenElement.QUICK))
+            if (screen.panel == null && s.shows(osmand.app.ScreenElement.QUICK_BAR))
                 QuickBar(s, onChange = { f -> settings.value = f(settings.value) }, modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp))
 
             // Правый край: компас и зум
@@ -1057,30 +1058,17 @@ private fun WarmupNotice(map: MapController, modifier: Modifier) {
 
 @Composable
 private fun ProfileButton(current: osmand.app.AppProfile, onSelect: (osmand.app.AppProfile) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    // профилей два — переключатель в один щелчок (без меню); значок — текущий профиль
     fun iconOf(p: osmand.app.AppProfile) = when (p) {
         osmand.app.AppProfile.BROWSE -> Icons.Filled.Map
         osmand.app.AppProfile.MOVING -> Icons.Filled.Navigation
     }
-    Box {
-        Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-            Hint(tr("switch_profile") + ": " + tr(current.titleKey) + " (Ctrl+P)") {
-                IconButton(onClick = { open = true }, modifier = Modifier.size(48.dp)) {
-                    Icon(iconOf(current), tr(current.titleKey), tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-        }
-        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            TrackPopup()
-            Text(tr("app_profile"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-            osmand.app.AppProfile.entries.forEach { p ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(tr(p.titleKey), fontWeight = if (p == current) androidx.compose.ui.text.font.FontWeight.SemiBold else null) },
-                    leadingIcon = { Icon(iconOf(p), null) },
-                    trailingIcon = { if (p == current) Icon(Icons.Filled.Check, null) },
-                    onClick = { open = false; onSelect(p) },
-                )
+    val list = osmand.app.AppProfile.entries
+    val next = list[(list.indexOf(current) + 1) % list.size]
+    Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Hint(tr(current.titleKey) + " → " + tr(next.titleKey) + " (Ctrl+P)") {
+            IconButton(onClick = { onSelect(next) }, modifier = Modifier.size(48.dp)) {
+                Icon(iconOf(current), tr(current.titleKey), tint = MaterialTheme.colorScheme.primary)
             }
         }
     }

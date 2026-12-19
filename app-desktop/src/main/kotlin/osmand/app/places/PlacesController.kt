@@ -390,6 +390,14 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         publish()
     }
 
+    /** Несколько точек одним коммитом (свои); общие и переезжающие в общий репозиторий — по одной. */
+    fun savePoints(list: List<Point>, message: String) = scope.launch {
+        val (own, other) = list.partition { SharedIds.unwrap(it.id) == null && it.groupId?.let { g -> SharedIds.unwrap(g) } == null }
+        if (own.isNotEmpty()) store?.change(message) { own.forEach { put(it) } }
+        other.forEach { savePoint(it, message).join() }
+        publish()
+    }
+
     // ---------- фото точек
 
     /** Хранилище точки и её id в нём (своя или из общего репозитория). */

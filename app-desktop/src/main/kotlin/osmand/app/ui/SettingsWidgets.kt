@@ -130,8 +130,8 @@ data class Choice<T>(val value: T, val label: String, val description: String? =
 
 /**
  * Выбор одного значения. Вид — по числу и длине вариантов, чтобы не гонять по диалогам:
- * 2–3 коротких — сегменты в строке; до 8 без пояснений — кнопки-чипы; до 12 — выпадающее меню;
- * длинные списки — диалог (с поиском и в несколько колонок, если вариантов много).
+ * 2–3 коротких — сегменты в строке; до 16 — кнопки-чипы (пояснение выбранного под ними);
+ * длинные списки — диалог (с поиском и в несколько колонок). Выпадающих меню нет.
  */
 @Composable
 fun <T> ChoiceRow(title: String, choices: List<Choice<T>>, selected: T, indent: Dp = 0.dp, onSelect: (T) -> Unit) {
@@ -145,8 +145,9 @@ fun <T> ChoiceRow(title: String, choices: List<Choice<T>>, selected: T, indent: 
         SegmentedChoice(title, choices, selected, indent, onSelect)
         return
     }
-    // до 8 вариантов без пояснений — кнопками сразу, без выпадающего меню (просьба автора: меньше щелчков)
-    if (choices.size <= 8 && choices.none { !it.description.isNullOrBlank() } && choices.all { it.label.length <= 28 }) {
+    // до 16 вариантов — кнопками сразу, без меню (просьба автора: меньше щелчков и всплывающих
+    // меню); пояснение выбранного — строкой под кнопками
+    if (choices.size <= 16 && choices.all { it.label.length <= 28 }) {
         Column(Modifier.fillMaxWidth().padding(start = 20.dp + indent, end = 12.dp, top = 8.dp, bottom = 4.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -155,47 +156,32 @@ fun <T> ChoiceRow(title: String, choices: List<Choice<T>>, selected: T, indent: 
                         label = { Text(c.label, maxLines = 1) })
                 }
             }
+            choices.firstOrNull { it.value == selected }?.description?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         return
     }
-    val menu = choices.size <= 12 && choices.none { !it.description.isNullOrBlank() }
+    // длинный список — диалог (с поиском и в несколько колонок)
     var open by remember { mutableStateOf(false) }
     val current = choices.firstOrNull { it.value == selected }
-    Box {
-        Row(
-            Modifier.fillMaxWidth().clickable { open = true }.padding(start = 20.dp + indent, end = 12.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    current?.label ?: selected.toString(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Icon(if (menu) Icons.Filled.ArrowDropDown else Icons.Filled.ChevronRight, null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(
+        Modifier.fillMaxWidth().clickable { open = true }.padding(start = 20.dp + indent, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                current?.label ?: selected.toString(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        if (menu) {
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }, offset = DpOffset(20.dp + indent, 0.dp)) {
-                TrackPopup()
-                choices.forEach { c ->
-                    DropdownMenuItem(
-                        text = { Text(c.label) },
-                        leadingIcon = {
-                            if (c.value == selected) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
-                            else Spacer(Modifier.width(24.dp))
-                        },
-                        onClick = { open = false; onSelect(c.value) },
-                    )
-                }
-            }
-        }
+        Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    if (open && !menu) {
+    if (open) {
         ChoiceDialog(title, choices, selected, onDismiss = { open = false }) {
             open = false
             onSelect(it)
