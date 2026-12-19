@@ -134,9 +134,9 @@ fun VisitsPanel(places: PlacesController, map: MapController, s: AppSettings, se
             sel.shown = next
             next?.let { n -> points[n.pointId]?.let { p -> map.showPoint(p.lat, p.lon, 14f) } }
         }
-        fun accept(list: List<Suggestion>, message: String) {
+        fun accept(list: List<Suggestion>, message: String, choose: (Suggestion) -> PointStatus? = { it.to }) {
             showNext(list)
-            places.applyVisits(list, message) { sg -> logText(t, sg, s) }
+            places.applyVisits(list, message, { sg -> logText(t, sg, s) }, choose)
             list.forEach { sel.marks.remove(it.key) }
         }
         fun reject(list: List<Suggestion>, message: String) {
@@ -179,7 +179,7 @@ fun VisitsPanel(places: PlacesController, map: MapController, s: AppSettings, se
                     SuggestionRow(sg, p, data.group(p), s, selected = sel.shown == sg, checked = sel.checked(sg),
                         onCheck = { sel.marks[sg.key] = it },
                         onShow = { sel.shown = sg; map.showPoint(p.lat, p.lon, 14f) },
-                        onAccept = { accept(listOf(sg), "Был тут: «${p.name}»") },
+                        onChoose = { st -> accept(listOf(sg), "Был тут: «${p.name}»" + (st?.let { " → ${it.name}" } ?: ", журнал")) { st } },
                         onReject = { reject(listOf(sg), "Был тут: отклонено «${p.name}»") })
                 }
             }
@@ -201,7 +201,7 @@ fun VisitsPanel(places: PlacesController, map: MapController, s: AppSettings, se
 @Composable
 private fun SuggestionRow(
     sg: Suggestion, p: osmand.model.Point, g: osmand.model.Group?, s: AppSettings, selected: Boolean, checked: Boolean,
-    onCheck: (Boolean) -> Unit, onShow: () -> Unit, onAccept: () -> Unit, onReject: () -> Unit,
+    onCheck: (Boolean) -> Unit, onShow: () -> Unit, onChoose: (PointStatus?) -> Unit, onReject: () -> Unit,
 ) {
     val t = LocalStrings.current
     val px = (22 * LocalDensity.current.density).toInt()
@@ -224,8 +224,23 @@ private fun SuggestionRow(
             Text(basis(t, sg, s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Hint(t("app_visits_accept")) {
-            IconButton(onClick = onAccept) { Icon(Icons.Filled.Check, t("app_visits_accept"), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) }
+        // выбор одним нажатием: «заметил», «проверено» (выше нынешнего) или только журнал; предложенное — подсвечено
+        val rankFrom = rankOf(sg.from)
+        if (rankFrom >= 0) for (st in listOf(PointStatus.SEEN, PointStatus.VERIFIED)) {
+            if (rankOf(st) <= rankFrom) continue
+            val suggested = sg.to == st
+            Hint(t.statusName(st)) {
+                IconButton(onClick = { onChoose(st) }, modifier = Modifier.size(36.dp)
+                    .then(if (suggested) Modifier.background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small) else Modifier)) {
+                    Image(MarkerIcons.bitmap(icon, color, st.osmandBackground ?: "circle", (18 * LocalDensity.current.density).toInt()), t.statusName(st))
+                }
+            }
+        }
+        Hint(t("app_visits_log_only_btn")) {
+            IconButton(onClick = { onChoose(null) }, modifier = Modifier.size(36.dp)
+                .then(if (sg.to == null) Modifier.background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small) else Modifier)) {
+                Icon(Icons.Filled.Check, t("app_visits_log_only_btn"), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
         }
         Hint(t("app_visits_reject")) {
             IconButton(onClick = onReject) { Icon(Icons.Filled.Close, t("app_visits_reject"), Modifier.size(18.dp)) }
@@ -260,3 +275,10 @@ private fun timeStamp(t: Strings, ms: Long): String =
 private fun dateOf(t: Strings, iso: String): String = runCatching {
     DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(t.locale).format(Instant.parse(iso).atZone(ZoneId.systemDefault()))
 }.getOrDefault(iso)
+
+private fun rankOf(st: PointStatus) = when (st) {
+    PointStatus.PLANNED -> 0
+    PointStatus.SEEN -> 1
+    PointStatus.VERIFIED -> 2
+    else -> -1
+}

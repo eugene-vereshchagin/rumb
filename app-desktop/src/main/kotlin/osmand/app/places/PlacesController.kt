@@ -49,6 +49,14 @@ data class VisitsState(
 
 class VisitsUndo(val before: List<Point>, val count: Int)
 
+/** Последнее действие «Большой чистки»: прежние точки, добавленные фото (точка, имя), прежние решения. */
+class CleanupUndo(
+    val label: String,
+    val before: List<Point> = emptyList(),
+    val addedPhotos: List<Pair<String, String>> = emptyList(),
+    val distinct: osmand.model.cleanup.CleanupDecisions? = null,
+)
+
 /** Общий репозиторий с друзьями: свой id (папка), имя для показа, адрес. */
 data class SharedRepo(val id: String, val name: String, val url: String) {
     companion object {
@@ -564,7 +572,11 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
      * Применить предложения: статус (не ниже уже стоящего) и запись в журнал точки — одним
      * коммитом. [logText] — текст записи на языке интерфейса.
      */
-    fun applyVisits(list: List<osmand.model.visits.Suggestion>, message: String, logText: (osmand.model.visits.Suggestion) -> String) = scope.launch {
+    fun applyVisits(
+        list: List<osmand.model.visits.Suggestion>, message: String, logText: (osmand.model.visits.Suggestion) -> String,
+        /** Какой статус ставить (null — только журнал); по умолчанию — предложенный. */
+        choose: (osmand.model.visits.Suggestion) -> PointStatus? = { it.to },
+    ) = scope.launch {
         val s = store ?: return@launch
         if (list.isEmpty()) return@launch
         val before = LinkedHashMap<String, Point>()
@@ -574,7 +586,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
                 val p = s.point(sg.pointId) ?: continue
                 before.putIfAbsent(p.id, p)
                 val cur = osmand.model.visits.VisitRules.statusOf(p)
-                val to = sg.to?.takeIf { rank(it) > rank(cur) }
+                val to = choose(sg)?.takeIf { rank(it) > rank(cur) }
                 val time = java.time.Instant.ofEpochMilli(sg.stats.nearTime ?: System.currentTimeMillis()).toString()
                 put(p.copy(
                     status = to ?: p.status,
@@ -602,6 +614,76 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         if (list.isEmpty()) return@launch
         s.change(message) { put(s.visitDecisions.copy(rejected = s.visitDecisions.rejected + list.map { it.key })) }
         _visits.value = _visits.value.copy(suggestions = suggestions(s))
+    }
+
+    // ---------- «Большая чистка»: дубли
+
+    private val _cleanupUndo = MutableStateFlow<CleanupUndo?>(null)
+    /** Последнее действие чистки — для «Отменить». */
+    val cleanupUndo: StateFlow<CleanupUndo?> = _cleanupUndo
+
+    /** Пары «это разные» (свои точки). */
+    fun distinctPairs(): Set<String> = store?.cleanupDecisions?.distinct.orEmpty()
+
+    /**
+     * Слить [dropId] в [keepId] одним коммитом: поля по [osmand.model.cleanup.Duplicates.merge], фото
+     * второй — в первую (пока есть место), вторая помечается удалённой. Только свои точки.
+     */
+    fun mergePoints(keepId: String, dropId: String) = scope.launch {
+        val s = store ?: return@launch
+        val keep = s.point(keepId) ?: return@launch
+        val drop = s.point(dropId) ?: return@launch
+        val now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
+        var merged = osmand.model.cleanup.Duplicates.merge(keep, drop, drop.groupId?.let { s.group(it)?.name }, now)
+        val added = ArrayList<String>()
+        val label = "Чистка: «${drop.name}» слита в «${keep.name}»"
+        s.change(label) {
+            for (n in drop.photos) {
+                if (merged.photos.size >= osmand.model.store.Photos.MAX_PER_POINT) break
+                val f = s.photoFile(dropId, n).takeIf { it.isFile } ?: continue
+                val name = if (n in merged.photos) osmand.model.newId() + ".jpg" else n
+                putPhoto(keepId, name, f.readBytes()); added += name
+                merged = merged.copy(photos = merged.photos + name,
+                    photoInfo = drop.photoInfo[n]?.let { merged.photoInfo + (name to it) } ?: merged.photoInfo)
+            }
+            put(merged)
+            put(drop.copy(deleted = true))
+        }
+        publish()
+        _cleanupUndo.value = CleanupUndo(label, before = listOf(keep, drop), addedPhotos = added.map { keepId to it })
+    }
+
+    /** Пара — разные места: больше не предлагать. */
+    fun markDistinct(aId: String, bId: String, names: String) = scope.launch {
+        val s = store ?: return@launch
+        val old = s.cleanupDecisions
+        val label = "Чистка: разные — $names"
+        s.change(label) { put(old.copy(distinct = old.distinct + osmand.model.cleanup.CleanupDecisions.pairKey(aId, bId))) }
+        publish()
+        _cleanupUndo.value = CleanupUndo(label, distinct = old)
+    }
+
+    /** Пометить точку удалённой (без слияния). */
+    fun deletePointUndoable(id: String) = scope.launch {
+        val s = store ?: return@launch
+        val p = s.point(id) ?: return@launch
+        val label = "Чистка: удалена «${p.name}»"
+        s.change(label) { put(p.copy(deleted = true)) }
+        publish()
+        _cleanupUndo.value = CleanupUndo(label, before = listOf(p))
+    }
+
+    /** Отменить последнее действие чистки — новым коммитом. */
+    fun undoCleanup() = scope.launch {
+        val s = store ?: return@launch
+        val u = _cleanupUndo.value ?: return@launch
+        s.change("Чистка: отмена — ${u.label.removePrefix("Чистка: ")}") {
+            u.addedPhotos.forEach { (pid, n) -> removePhoto(pid, n) }
+            u.before.forEach { put(it) }
+            u.distinct?.let { put(it) }
+        }
+        publish()
+        _cleanupUndo.value = null
     }
 
     private fun rank(st: PointStatus) = when (st) {

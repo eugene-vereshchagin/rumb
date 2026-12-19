@@ -504,7 +504,7 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
         ?.takeIf { screen.panel == Panel.MY_PLACES }
     val found = screen.search.selected?.takeIf { screen.panel == Panel.SEARCH }
     // в «Был тут?» — точка из выбранного предложения
-    val visit = screen.visits.shown?.takeIf { screen.panel == Panel.VISITS }?.let { v -> data.points.firstOrNull { it.id == v.pointId } }
+    val visit = screen.visits.shown?.takeIf { screen.panel == Panel.VISITS && screen.cleanup.tab == 0 }?.let { v -> data.points.firstOrNull { it.id == v.pointId } }
     // у булавок кольцо — вокруг головки, а не на острие (как в MarkerIcons.render: головка на 0.95 размера выше)
     val ringLift = if (osmand.app.OwnMark.PIN_OWN in s.ownMarks) (s.pointSize * px * 0.95f).toInt() else 0
     // выбранную точку можно тащить мышью; пока не сохранили — кольцо на новом месте и пунктир от старого

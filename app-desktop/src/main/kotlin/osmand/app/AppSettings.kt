@@ -300,6 +300,7 @@ data class AppSettings(
         p["visits.closeFraction"] = visits.closeFraction.toString()
         p["visits.promoteSeen"] = visits.promoteSeen.toString()
         p["visits.logOthers"] = visits.logOthers.toString()
+        p["visits.verifyGroups"] = visits.verifyGroups.sorted().joinToString(",")
         p["route.profile"] = routeProfile
         p["route.params"] = routeParams.joinToString(",")
         p["sync.onStart"] = syncOnStart.toString()
@@ -525,6 +526,7 @@ data class AppSettings(
                     closeFraction = d("visits.closeFraction") ?: 0.5,
                     promoteSeen = b("visits.promoteSeen") ?: true,
                     logOthers = b("visits.logOthers") ?: true,
+                    verifyGroups = p.getProperty("visits.verifyGroups")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet(),
                 ),
                 routeProfile = p.getProperty("route.profile") ?: "car",
                 routeParams = ids(p.getProperty("route.params")),

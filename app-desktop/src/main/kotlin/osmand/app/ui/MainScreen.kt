@@ -120,7 +120,8 @@ enum class Panel(val titleKey: String, val group: MenuGroup? = null, val perProf
     SEARCH("shared_string_search"),
     ROUTE("app_route"),
     MY_PLACES("app_points_tracks", MenuGroup.DATA),
-    VISITS("app_visits", MenuGroup.DATA),
+    /** «Большая чистка»: «Был тут», дубли и прочие разборы (бывшее «Был тут?»). */
+    VISITS("app_cleanup", MenuGroup.DATA),
     SHARED("app_shared", MenuGroup.DATA),
     OSM_NOTES("app_osm_notes", MenuGroup.DATA),
     MAPS("shared_string_maps"),
@@ -142,6 +143,7 @@ class ScreenState {
     val places = PlacesSelection()
     val search = SearchSelection()
     val visits = VisitsSelection()
+    val cleanup = CleanupSelection()
     /** Карта ведётся за своим местом (до первого сдвига мышью). */
     var following by mutableStateOf(false)
     var importOpen by mutableStateOf(false)
@@ -191,7 +193,11 @@ fun MainScreen(
     if (screen.importOpen) ImportDialog(places, onClose = { screen.importOpen = false })
     // ширина боковой панели: при перетаскивании — своя, в настройки — по отпусканию
     var dragWidth by remember { mutableStateOf<Float?>(null) }
-    val panelWidth = (dragWidth ?: s.panelWidth.toFloat()).dp
+    // «Большая чистка» — на пол-окна (сравнение рядом), карта справа
+    val windowWidth = with(density) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
+    val panelWidth = (dragWidth ?: s.panelWidth.toFloat()).dp.let { w ->
+        if (screen.panel == Panel.VISITS) maxOf(w, minOf(windowWidth * 0.5f, 900.dp)) else w
+    }
     map.leftInsetPx = if (screen.panel != null) with(density) { panelWidth.toPx() } else 0f
     // закреплённое меню открыто всегда
     LaunchedEffect(s.menuPinned) { if (s.menuPinned) screen.menuOpen = true }
@@ -267,7 +273,7 @@ fun MainScreen(
                         modifier = Modifier.padding(start = 28.dp, end = 12.dp),
                     )
                     NavigationDrawerItem(
-                        label = { Text(tr("app_visits")) },
+                        label = { Text(tr("app_cleanup")) },
                         icon = { Icon(Icons.Filled.EventAvailable, null) },
                         selected = screen.panel == Panel.VISITS,
                         onClick = { open(Panel.VISITS) },
@@ -634,7 +640,7 @@ fun MainScreen(
                         }
                         record.dismissSaved()
                     },
-                    onVisits = { screen.panel = Panel.VISITS; record.dismissSaved() },
+                    onVisits = { screen.cleanup.tab = 0; screen.panel = Panel.VISITS; record.dismissSaved() },
                     onClose = { record.dismissSaved() },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 110.dp))
             }
@@ -907,7 +913,7 @@ fun MainScreen(
                             screen.places.newPoint(f.lat, f.lon, f.name)
                             screen.panel = Panel.MY_PLACES
                         })
-                        Panel.VISITS -> VisitsPanel(places, map, s, screen.visits)
+                        Panel.VISITS -> CleanupPanel(places, map, s, screen.visits, screen.cleanup)
                         Panel.MAPS -> MapsPanel(maps, onSelectArea = { screen.areaSelect = true; screen.panel = null }, onSelectMine = {
                             uiScope.launch {
                                 val cat = (maps.catalogState.value as? osmand.app.CatalogState.Loaded)?.maps ?: return@launch
@@ -960,7 +966,7 @@ fun MainScreen(
                             ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) }, country = country,
                                 regionName = { id -> maps.regions.value?.byId(id)?.name ?: id })
                         }
-                        Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
+                        Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, placesData.groups.filter { !it.deleted && it.from == null }, onChange = { f -> settings.value = f(settings.value) })
                         Panel.OSM_NOTES -> OsmNotesPanel(osmNotes, map)
                         Panel.SHARED -> SharedPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SYNC -> SyncPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
