@@ -96,4 +96,19 @@ class CleanupTest {
         // запомненная группа удалена — подбор по имени
         assertEquals("camp", ImportSort.suggest("Google › My Camping", groups, mapOf("Google › My Camping" to "gone"))?.id)
     }
+
+    @Test
+    fun namePrefixes() {
+        assertEquals("Карелия", osmand.model.cleanup.NamePrefixes.prefixOf("Карелия. Волома. Щука"))
+        assertEquals("Местия, Ушгули", osmand.model.cleanup.NamePrefixes.prefixOf("Местия, Ушгули. Башня"))
+        assertEquals(null, osmand.model.cleanup.NamePrefixes.prefixOf("Point 5. x"))
+        assertEquals(null, osmand.model.cleanup.NamePrefixes.prefixOf("3. 31500"))
+        assertEquals(null, osmand.model.cleanup.NamePrefixes.prefixOf("Garden I. Street"))
+        assertEquals(null, osmand.model.cleanup.NamePrefixes.prefixOf("Без префикса"))
+        val pts = listOf(pt("a", 0.0, 0.0, "Карелия. A"), pt("b", 0.0, 0.0, "Карелия. B").copy(tags = listOf("карелия")),
+            pt("c", 0.0, 0.0, "Карелия. C"), pt("d", 0.0, 0.0, "Грузия. D"))
+        val c = osmand.model.cleanup.NamePrefixes.candidates(pts)
+        assertEquals(setOf("Карелия"), c.keys)              // «Грузия» — одна точка
+        assertEquals(listOf("a", "c"), c.getValue("Карелия").map { it.id })   // у b метка уже есть
+    }
 }

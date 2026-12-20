@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 /**
  * Решения «Большой чистки» (`state/cleanup.json`): пары точек «это разные» больше не предлагаются;
  * [importGroups] — папка источника импорта («Яндекс › Еда») → id группы, куда автор её разбирает;
- * [ignoredStops] — стоянки без точки, которые не нужны.
+ * [ignoredStops] — стоянки без точки, которые не нужны; [notTags] — префиксы имён «не метка».
  */
 @Serializable
 data class CleanupDecisions(
@@ -21,6 +21,8 @@ data class CleanupDecisions(
     val importGroups: Map<String, String> = emptyMap(),
     /** Стоянки на треках «не предлагать» (`TrackStop.key`: «трек@начало»). */
     val ignoredStops: Set<String> = emptySet(),
+    /** Префиксы имён, которые не метки. */
+    val notTags: Set<String> = emptySet(),
 ) {
     companion object {
         /** Ключ пары: id через «|», по возрастанию — порядок точек не важен. */
