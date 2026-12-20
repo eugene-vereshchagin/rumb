@@ -10,9 +10,15 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sqrt
 
-/** Решения «Большой чистки» (`state/cleanup.json`): пары точек «это разные» больше не предлагаются. */
+/**
+ * Решения «Большой чистки» (`state/cleanup.json`): пары точек «это разные» больше не предлагаются;
+ * [importGroups] — папка источника импорта («Яндекс › Еда») → id группы, куда автор её разбирает.
+ */
 @Serializable
-data class CleanupDecisions(val distinct: Set<String> = emptySet()) {
+data class CleanupDecisions(
+    val distinct: Set<String> = emptySet(),
+    val importGroups: Map<String, String> = emptyMap(),
+) {
     companion object {
         /** Ключ пары: id через «|», по возрастанию — порядок точек не важен. */
         fun pairKey(a: String, b: String): String = if (a <= b) "$a|$b" else "$b|$a"

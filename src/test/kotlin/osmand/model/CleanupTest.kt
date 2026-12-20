@@ -2,6 +2,7 @@ package osmand.model
 
 import osmand.model.cleanup.CleanupDecisions
 import osmand.model.cleanup.Duplicates
+import osmand.model.cleanup.ImportSort
 import osmand.model.store.DataStore
 import osmand.model.visits.VisitConfig
 import osmand.model.visits.VisitRules
@@ -77,8 +78,22 @@ class CleanupTest {
     fun decisionsPersist() {
         val dir = Files.createTempDirectory("cleanup").toFile()
         try {
-            DataStore.open(dir).use { s -> s.change("разные") { put(CleanupDecisions(setOf("a|b"))) } }
-            DataStore.open(dir).use { s -> assertEquals(setOf("a|b"), s.cleanupDecisions.distinct) }
+            DataStore.open(dir).use { s -> s.change("разные") { put(CleanupDecisions(setOf("a|b"), mapOf("Яндекс › Еда" to "food"))) } }
+            DataStore.open(dir).use { s -> assertEquals(setOf("a|b"), s.cleanupDecisions.distinct); assertEquals("food", s.cleanupDecisions.importGroups["Яндекс › Еда"]) }
         } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun importSort() {
+        val p = Point(id = "p", lat = 0.0, lon = 0.0, name = "x", description = "Google › Сохранено › Shops\nУже есть в OsmAnd: …")
+        assertEquals("Google › Сохранено › Shops", ImportSort.sourceOf(p))
+        assertEquals(null, ImportSort.sourceOf(p.copy(description = "просто описание")))
+        assertEquals("Shops", ImportSort.leaf("Google › Сохранено › Shops"))
+        val groups = listOf(Group("shop", "Shop"), Group("food", "Food"), Group("camp", "Camping"))
+        assertEquals("shop", ImportSort.suggest("Google › Сохранено › Shops", groups, emptyMap())?.id)
+        assertEquals(null, ImportSort.suggest("Яндекс › Еда", groups, emptyMap()))
+        assertEquals("food", ImportSort.suggest("Яндекс › Еда", groups, mapOf("Яндекс › Еда" to "food"))?.id)
+        // запомненная группа удалена — подбор по имени
+        assertEquals("camp", ImportSort.suggest("Google › My Camping", groups, mapOf("Google › My Camping" to "gone"))?.id)
     }
 }
