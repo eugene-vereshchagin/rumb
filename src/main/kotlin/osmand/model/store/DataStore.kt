@@ -1,6 +1,8 @@
 package osmand.model.store
 
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.Json
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.lib.PersonIdent
@@ -75,10 +77,10 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
             if (f.isFile && f.delete()) removed += "photos/$pointId/$name"
         }
 
-        fun put(p: Point) { points[p.id] = p; write("points/${p.id}.json", json.encodeToString(Point.serializer(), p)) }
-        fun put(d: VisitDecisions) { visitDecisions = d; write(VISITS, json.encodeToString(VisitDecisions.serializer(), d)) }
-        fun put(d: CleanupDecisions) { cleanupDecisions = d; write(CLEANUP, json.encodeToString(CleanupDecisions.serializer(), d)) }
-        fun put(g: Group) { groups[g.id] = g; write("groups/${g.id}.json", json.encodeToString(Group.serializer(), g)) }
+        fun put(p: Point) { points[p.id] = p; write("points/${p.id}.json", Point.serializer(), p) }
+        fun put(d: VisitDecisions) { visitDecisions = d; write(VISITS, VisitDecisions.serializer(), d) }
+        fun put(d: CleanupDecisions) { cleanupDecisions = d; write(CLEANUP, CleanupDecisions.serializer(), d) }
+        fun put(g: Group) { groups[g.id] = g; write("groups/${g.id}.json", Group.serializer(), g) }
 
         /** Сведения о треке; [gpx] — новое содержимое (при импорте и правке плана). */
         fun put(t: Track, gpx: File? = null) {
@@ -92,7 +94,21 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
             }
             require(trackFile(t.id).isFile) { "Нет содержимого трека ${t.id}" }
             tracks[t.id] = t
-            write("tracks/${t.id}.json", json.encodeToString(Track.serializer(), t))
+            write("tracks/${t.id}.json", Track.serializer(), t)
+        }
+
+        /**
+         * Записать запись; поля, которых этот клиент не знает (их записала программа новее),
+         * переносятся из прежней версии файла ([KeepUnknown]).
+         */
+        private fun <T> write(path: String, serializer: KSerializer<T>, value: T) {
+            var tree = json.encodeToJsonElement(serializer, value)
+            val f = File(dir, path)
+            if (f.isFile) {
+                val old = runCatching { json.parseToJsonElement(f.readText()) }.getOrNull()
+                if (old != null) tree = KeepUnknown.merge(serializer.descriptor, old, tree)
+            }
+            write(path, json.encodeToString(JsonElement.serializer(), tree))
         }
 
         private fun write(path: String, text: String) {
