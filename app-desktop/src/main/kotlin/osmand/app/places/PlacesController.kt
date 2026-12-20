@@ -837,6 +837,28 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         }
     }
 
+    /** Сохранить свои точки одним коммитом с отменой. */
+    fun savePointsUndoable(list: List<Point>, label: String) = scope.launch {
+        val s = store ?: return@launch
+        val before = list.mapNotNull { s.point(it.id) }
+        s.change(label) { list.forEach { put(it) } }
+        publish()
+        _cleanupUndo.value = CleanupUndo(label, before = before)
+    }
+
+    /** Префиксы имён «не метка». */
+    fun notTags(): Set<String> = store?.cleanupDecisions?.notTags.orEmpty()
+
+    /** Префикс [prefix] — не метка: больше не предлагать. */
+    fun markNotTag(prefix: String) = scope.launch {
+        val s = store ?: return@launch
+        val old = s.cleanupDecisions
+        val label = "Чистка: «$prefix» — не метка"
+        s.change(label) { put(old.copy(notTags = old.notTags + prefix)) }
+        publish()
+        _cleanupUndo.value = CleanupUndo(label, distinct = old)
+    }
+
     /** Отменить последнее действие чистки — новым коммитом. */
     fun undoCleanup() = scope.launch {
         val s = store ?: return@launch

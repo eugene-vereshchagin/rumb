@@ -126,6 +126,19 @@ class PlacesControllerTest {
     }
 
     @Test
+    fun tagsFromPrefixes() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        c.savePoints(listOf(point("a", "Карелия. A"), point("b", "Карелия. B")), "точки").join()
+        waitFor("точки") { c.data.value.points.size == 2 }
+        c.savePointsUndoable(c.data.value.points.map { it.copy(tags = it.tags + "Карелия") }, "Чистка: метка").join()
+        waitFor("метки") { c.data.value.points.all { it.tags == listOf("Карелия") } }
+        c.undoCleanup().join()
+        waitFor("отмена") { c.data.value.points.all { it.tags.isEmpty() } }
+        c.markNotTag("Карелия").join()
+        waitFor("не метка") { "Карелия" in c.notTags() }
+    }
+
+    @Test
     fun photos() = runBlocking {
         waitFor("хранилище") { File(dir, "store/.git").isDirectory }
         c.savePoint(point("p"), "новая").join()
