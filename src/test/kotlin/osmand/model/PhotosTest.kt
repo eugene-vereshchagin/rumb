@@ -109,4 +109,26 @@ class ExifGpsTest {
         assertEquals(1, e.orientation)
         assertEquals(Photos.Exif(), Photos.exif(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE1.toByte(), 0, 3, 1)))
     }
+
+    @Test
+    fun codecIsPluggable() {
+        // На Android сжимает платформа: Photos отдаёт ей байты, ориентацию из EXIF и пределы
+        assertEquals("osmand.model.store.AwtImageCodec", Photos.codec!!.javaClass.name)
+        val dir = kotlin.io.path.createTempDirectory("codec").toFile()
+        val saved = Photos.codec
+        try {
+            val f = File(dir, "a.png").also { ImageIO.write(BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB), "png", it) }
+            var got: Triple<Int, Int, Float>? = null
+            Photos.codec = object : osmand.model.store.ImageCodec {
+                override fun toJpeg(bytes: ByteArray, orientation: Int, maxSide: Int, quality: Float): ByteArray? {
+                    got = Triple(orientation, maxSide, quality); return byteArrayOf(1)
+                }
+            }
+            assertEquals(listOf<Byte>(1), Photos.prepare(f)!!.toList())
+            assertEquals(Triple(1, Photos.MAX_SIDE, Photos.QUALITY), got)
+        } finally {
+            Photos.codec = saved
+            dir.deleteRecursively()
+        }
+    }
 }
