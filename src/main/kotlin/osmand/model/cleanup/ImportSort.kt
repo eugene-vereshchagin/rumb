@@ -2,17 +2,30 @@ package osmand.model.cleanup
 
 import osmand.model.Group
 import osmand.model.Point
+import osmand.model.PointSource
 
 /**
- * Разбор импорта: точка из импорта Google/Яндекса помнит папку источника первой строкой описания
- * («Яндекс › Еда», «Google › Сохранено › Want to go»). Папки разбираются в свои группы.
+ * Разбор импорта: точка из импорта помнит папку источника в `source.from` («Яндекс › Еда»,
+ * «Google › Сохранено › Want to go», «Трек › Рыбалка Кострома»). Папки разбираются в свои группы.
  */
 object ImportSort {
     /** Разделитель частей пути источника. */
     const val SEP = " › "
 
-    /** Папка источника точки (первая строка описания с « › ») или null. */
-    fun sourceOf(p: Point): String? = p.description?.lineSequence()?.firstOrNull()?.trim()?.takeIf { SEP in it }
+    /** Группа, куда попадает импорт до разбора (и её подгруппы). */
+    const val GROUP_NAME = "Импорт"
+
+    /** Папка источника точки: `source.from`, у старых записей — первая строка описания с « › ». */
+    fun sourceOf(p: Point): String? = p.source?.from
+        ?: p.description?.lineSequence()?.firstOrNull()?.trim()?.takeIf { SEP in it }
+
+    /** Путь источника из первой строки описания (старая запись) → `source.from`, строка из описания убирается. */
+    fun moveSourceLine(p: Point): Point {
+        if (p.source?.from != null) return p
+        val first = p.description?.lineSequence()?.firstOrNull()?.trim()?.takeIf { SEP in it } ?: return p
+        val rest = p.description.substringAfter('\n', "").trim().takeIf { it.isNotEmpty() }
+        return p.copy(description = rest, source = (p.source ?: PointSource()).copy(from = first))
+    }
 
     /** Последняя часть пути: «Google › Сохранено › Food» → «Food». */
     fun leaf(source: String): String = source.substringAfterLast(SEP).trim()

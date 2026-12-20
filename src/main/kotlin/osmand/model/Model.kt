@@ -18,7 +18,7 @@ data class LogEntry(
 /**
  * Точка (избранное OsmAnd). Хранится в `points/<id>.json`.
  *
- * Иконка, цвет и форма значка — как в OsmAnd; форма кодирует [status] (см. [PointStatus]).
+ * Иконка и цвет — от группы (или свои), форма значка — от [status] (см. [PointStatus]).
  * Всё, чего модель не понимает (адреса, amenity_*, osm_tag_* …), лежит в [extensions]
  * без изменений и возвращается при выгрузке в GPX.
  */
@@ -40,6 +40,8 @@ data class Point(
     val status: PointStatus? = null,
     val address: String? = null,
     val tags: List<String> = emptyList(),
+    /** Откуда точка: трек, ссылка Google или Яндекса, папка импорта. */
+    val source: PointSource? = null,
     /** Прочие расширения OsmAnd (`osmand:<имя>` → значение) — как были. */
     val extensions: Map<String, String> = emptyMap(),
     val log: List<LogEntry> = emptyList(),
@@ -49,6 +51,18 @@ data class Point(
     val photoInfo: Map<String, PhotoInfo> = emptyMap(),
     /** Удаление — пометка, а не стирание. */
     val deleted: Boolean = false,
+)
+
+/**
+ * Откуда точка. Связь с треком ([trackId]) — точка из этого трека (его `<wpt>`): с треком она не
+ * рисуется второй раз. [url] — место в Google или Яндекс Картах. [from] — папка источника
+ * импорта, части через « › » («Яндекс › Travel: Georgia», «Трек › Рыбалка Кострома»).
+ */
+@Serializable
+data class PointSource(
+    val trackId: String? = null,
+    val url: String? = null,
+    val from: String? = null,
 )
 
 /** Сведения о фото из EXIF: место съёмки (для навигации), время, камера. */
@@ -62,7 +76,11 @@ data class PhotoInfo(
     val camera: String? = null,
 )
 
-/** Группа точек (`groups/<id>.json`). Имя как в OsmAnd: подгруппы через «/» («Plans/Сванети»). */
+/**
+ * Группа (в интерфейсе — папка) точек (`groups/<id>.json`): у точки ровно одна, задаёт значок и
+ * цвет. Вложенность — как в OsmAnd, через «/» в имени («Plans/Сванети»). Форму значка группа не
+ * задаёт (её задаёт статус точки); [background] — только для выгрузки в OsmAnd.
+ */
 @Serializable
 data class Group(
     val id: String,

@@ -9,12 +9,17 @@ class WithStatusTest {
 
     @Test
     fun shapeFollowsStatus() {
-        val seen = p.withStatus(PointStatus.SEEN)
-        assertEquals("square", seen.background)
+        val was = p.withStatus(PointStatus.VERIFIED)
+        assertEquals("square", was.background)
+        assertEquals("square", was.shape)
         // снять статус — снять и форму статуса: точка как была
-        assertEquals(p, seen.withStatus(null))
-        assertNull(p.copy(background = "octagon", status = PointStatus.VERIFIED).withStatus(PointStatus.ARCHIVED).background)
-        // своя форма, не означающая статус, остаётся
+        assertEquals(p, was.withStatus(null))
+        // круг — по умолчанию, не записывается
+        assertNull(p.withStatus(PointStatus.PLANNED).background)
+        assertEquals("circle", p.withStatus(PointStatus.PLANNED).shape)
+        assertNull(p.copy(background = "square", status = PointStatus.VERIFIED).withStatus(PointStatus.ARCHIVED).background)
+        // особая форма (восьмиугольник) и своя форма остаются при любом статусе
+        assertEquals("octagon", p.copy(background = "octagon").withStatus(PointStatus.VERIFIED).shape)
         assertEquals("comment", p.copy(background = "comment").withStatus(null).background)
         assertEquals("comment", p.copy(background = "comment").withStatus(PointStatus.NEEDS_SCOUTING).background)
     }

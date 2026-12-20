@@ -35,7 +35,7 @@ class VisitsTest {
         assertNotNull(v.nearTime)
         val s = VisitRules.suggest(p, "tr", v)!!
         assertEquals(PointStatus.PLANNED, s.from)
-        assertEquals(PointStatus.SEEN, s.to)
+        assertEquals(PointStatus.VERIFIED, s.to)
         assertTrue(s.confident)
     }
 
@@ -53,9 +53,9 @@ class VisitsTest {
         val lat = DoubleArray(n + 2) { 60.0 }; val lon = DoubleArray(n + 2) { 30.0 + 20 / 55_660.0 }
         lon[n] = 30.05; lon[n + 1] = 30.1
         val time = LongArray(n + 2) { t0 + it * 60_000L }
-        val v = VisitFinder.find(listOf(pt("camp", 60.0, 30.0, PointStatus.SEEN)), TrackTimeline(lat, lon, time)) { 150.0 }.getValue("camp")
+        val v = VisitFinder.find(listOf(pt("camp", 60.0, 30.0, PointStatus.PLANNED)), TrackTimeline(lat, lon, time)) { 150.0 }.getValue("camp")
         assertTrue(v.stayMillis!! >= 58 * 60_000L, "stay ${v.stayMillis}")
-        val s = VisitRules.suggest(pt("camp", 60.0, 30.0, PointStatus.SEEN), "tr", v)!!
+        val s = VisitRules.suggest(pt("camp", 60.0, 30.0, PointStatus.PLANNED), "tr", v)!!
         assertEquals(PointStatus.VERIFIED, s.to)
         assertTrue(s.confident)
     }
@@ -112,11 +112,11 @@ class VisitsTest {
         val c = osmand.model.visits.VisitConfig(smallRadius = 50.0, areaRadius = 1000.0, stayVerifiedMin = 5, promoteSeen = false, logOthers = false)
         assertEquals(50.0, VisitRules.radius("shop_food", c))
         assertEquals(1000.0, VisitRules.radius("park", c))
-        // 10 минут рядом: по умолчанию «заметил», при пороге 5 мин — «проверена»
+        // 10 минут рядом: «был» и по умолчанию (проезд), и при пороге 5 мин (задержка)
         val t = line(30.0, 30.002, 0.0001, 30_000)
         val p = pt("a", 60.0, 30.001)
         val v = VisitFinder.find(listOf(p), t) { 150.0 }.getValue("a")
-        assertEquals(PointStatus.SEEN, VisitRules.suggest(p, "tr", v)!!.to)
+        assertEquals(PointStatus.VERIFIED, VisitRules.suggest(p, "tr", v)!!.to)
         assertEquals(PointStatus.VERIFIED, VisitRules.suggest(p, "tr", v, c)!!.to)
         // проезд без задержки при promoteSeen=false — только журнал
         val fast = line(30.0, 30.2, 0.02, 60_000)

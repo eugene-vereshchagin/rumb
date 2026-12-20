@@ -3,6 +3,7 @@ package osmand.model.cleanup
 import kotlinx.serialization.Serializable
 import osmand.model.LogEntry
 import osmand.model.Point
+import osmand.model.PointSource
 import osmand.model.PointStatus
 import osmand.model.visits.VisitRules
 import osmand.model.withStatus
@@ -100,7 +101,6 @@ object Duplicates {
 
     private fun rank(s: PointStatus) = when (s) {
         PointStatus.PLANNED -> 0
-        PointStatus.SEEN -> 1
         PointStatus.VERIFIED -> 2
         else -> -1
     }
@@ -127,6 +127,7 @@ object Duplicates {
             color = keep.color ?: drop.color,
             background = keep.background ?: drop.background,
             tags = (keep.tags + drop.tags).distinct(),
+            source = keep.source?.let { k -> drop.source?.let { d -> PointSource(k.trackId ?: d.trackId, k.url ?: d.url, k.from ?: d.from) } ?: k } ?: drop.source,
             extensions = drop.extensions + keep.extensions,
             log = ((keep.log + drop.log).distinct().sortedBy { it.time }) + LogEntry(now, note),
         )

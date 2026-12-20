@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 class ShareTest {
     private val g = Group("g1", "Plans/Сванети", color = "#ff0000", icon = "tourism_viewpoint", background = "circle")
     private val pts = listOf(
-        Point("a", 43.0, 42.5, "Ушба <вид>", groupId = "g1", status = PointStatus.SEEN, address = "Местиа", ele = 2100.0),
+        Point("a", 43.0, 42.5, "Ушба <вид>", groupId = "g1", status = PointStatus.VERIFIED, address = "Местиа", ele = 2100.0),
         Point("b", 43.1, 42.6, "Без группы", description = "текст & ещё"),
     )
 

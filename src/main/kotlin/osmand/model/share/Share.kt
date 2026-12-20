@@ -7,6 +7,7 @@ import osmand.model.TrackKind
 import osmand.model.gpx.GpxReader
 import osmand.model.importer.OsmAndImporter
 import osmand.model.newId
+import osmand.model.shape
 import osmand.model.store.DataStore
 import java.io.File
 import java.net.URLEncoder
@@ -35,7 +36,7 @@ object Share {
                 val ext = LinkedHashMap<String, String>()
                 p.address?.let { ext["address"] = it }
                 (p.icon ?: g?.icon)?.let { ext["icon"] = it }
-                (p.background ?: p.status?.osmandBackground ?: g?.background)?.let { ext["background"] = it }
+                ext["background"] = p.shape
                 (p.color ?: g?.color)?.let { ext["color"] = it }
                 p.extensions.forEach { (k, v) -> ext.putIfAbsent(k, v) }
                 if (ext.isNotEmpty()) {
@@ -51,7 +52,7 @@ object Share {
                     w.write("      <group name=\"${esc(g.name)}\"")
                     g.color?.let { w.write(" color=\"${esc(it)}\"") }
                     g.icon?.let { w.write(" icon=\"${esc(it)}\"") }
-                    g.background?.let { w.write(" background=\"${esc(it)}\"") }
+                    w.write(" background=\"circle\"")
                     w.write("/>\n")
                 }
                 w.write("    </osmand:points_groups>\n  </extensions>\n")

@@ -52,13 +52,13 @@ data class VisitConfig(
     val smallRadius: Double = 100.0,
     val normalRadius: Double = 150.0,
     val areaRadius: Double = 400.0,
-    /** Сколько минут рядом — место проверено (⯃). */
+    /** Сколько минут рядом — место проверено (■). */
     val stayVerifiedMin: Int = 20,
     /** Сколько минут рядом — предложение «уверенное» (отмечено заранее). */
     val stayConfidentMin: Int = 40,
     /** Проезд «уверенный», если ближе этой доли радиуса. */
     val closeFraction: Double = 0.5,
-    /** Повышать ли «планировал» до «заметил» при проезде мимо (иначе — только запись в журнал). */
+    /** Предлагать ли «был» (■) и при проезде мимо, без задержки (иначе — только запись в журнал). */
     val promoteSeen: Boolean = true,
     /** Записывать в журнал визиты к уже проверенным и «надо доразведать». */
     val logOthers: Boolean = true,
@@ -68,7 +68,7 @@ data class VisitConfig(
 
 /** Правила «был тут» (решение 18.12.2026: автоматика только предлагает). */
 object VisitRules {
-    /** Задержка рядом, после которой место считается проверенным (⯃). */
+    /** Задержка рядом, после которой место считается проверенным (■). */
     const val STAY_VERIFIED_MS = 20 * 60_000L
     /** Задержка, после которой это уверенно. */
     const val STAY_CONFIDENT_MS = 40 * 60_000L
@@ -94,9 +94,9 @@ object VisitRules {
     fun statusOf(p: Point): PointStatus = p.status ?: PointStatus.fromOsmandBackground(p.background) ?: PointStatus.PLANNED
 
     /**
-     * Предложение по визиту или null. ● → ■ при проезде; ■ (и ●) → ⯃ при задержке;
+     * Предложение по визиту или null. ● → ■ (был) при задержке и при проезде мимо;
      * у проверенных и «надо доразведать» — запись в журнал. Архивные не трогаем.
-     * Точки из [VisitConfig.verifyGroups] — сразу ⯃ при любом визите.
+     * Точки из [VisitConfig.verifyGroups] — сразу ■ при любом визите.
      */
     fun suggest(p: Point, trackId: String, v: VisitStats, c: VisitConfig = VisitConfig()): Suggestion? {
         if (v.minDistance > v.radius) return null
@@ -108,13 +108,12 @@ object VisitRules {
         val close = v.minDistance <= v.radius * c.closeFraction
         val longStay = (v.stayMillis ?: 0) >= c.stayConfidentMin * 60_000L
         val to = when (from) {
-            PointStatus.PLANNED -> if (stayed) PointStatus.VERIFIED else if (c.promoteSeen) PointStatus.SEEN else null
-            PointStatus.SEEN -> if (stayed) PointStatus.VERIFIED else null
+            PointStatus.PLANNED -> if (stayed || c.promoteSeen) PointStatus.VERIFIED else null
             else -> null
         }
-        val confident = when (to) {
-            PointStatus.VERIFIED -> longStay || (verifyOnVisit && (close || (v.stayMillis ?: 0) >= c.stayVerifiedMin * 60_000L))
-            PointStatus.SEEN -> close
+        val confident = when {
+            to == PointStatus.VERIFIED && stayed -> longStay || (verifyOnVisit && (close || (v.stayMillis ?: 0) >= c.stayVerifiedMin * 60_000L))
+            to == PointStatus.VERIFIED -> close
             else -> close || stayed
         }
         return Suggestion(p.id, trackId, from, to, v, confident)

@@ -48,7 +48,7 @@ class CleanupTest {
         val keep = pt("a", 41.0, 44.0, "Источник").copy(description = "Тёплый", status = PointStatus.PLANNED, background = "circle",
             tags = listOf("вода"), log = listOf(LogEntry("2024-01-01T00:00:00Z", "был")), time = "2024-01-01T00:00:00Z")
         val drop = pt("b", 41.0001, 44.0, "Hot spring").copy(description = "Яндекс › Еда", address = "Тбилиси",
-            status = PointStatus.VERIFIED, background = "octagon", tags = listOf("вода", "яндекс"), time = "2020-05-05T00:00:00Z",
+            status = PointStatus.VERIFIED, background = "square", tags = listOf("вода", "яндекс"), time = "2020-05-05T00:00:00Z",
             extensions = mapOf("phone" to "1"))
         val m = Duplicates.merge(keep, drop, "Импорт", "2026-12-20T00:00:00Z")
         assertEquals("Источник", m.name)
@@ -57,7 +57,7 @@ class CleanupTest {
         assertEquals(listOf("вода", "яндекс"), m.tags)
         assertEquals("2020-05-05T00:00:00Z", m.time)
         assertEquals(PointStatus.VERIFIED, m.status)
-        assertEquals("octagon", m.background)
+        assertEquals("square", m.background)
         assertEquals("1", m.extensions["phone"])
         assertEquals("Слита с «Hot spring» (Импорт)", m.log.last().text)
         // повтор описания не дублируется
@@ -68,7 +68,7 @@ class CleanupTest {
     fun verifyGroupsGiveVerifiedOnPass() {
         val p = pt("a", 41.0, 44.0, groupId = "camp")
         val pass = VisitStats(minDistance = 30.0, radius = 150.0, stayMillis = 0, nearTime = 0)
-        assertEquals(PointStatus.SEEN, VisitRules.suggest(p, "t", pass)!!.to)
+        assertEquals(PointStatus.VERIFIED, VisitRules.suggest(p, "t", pass)!!.to)
         val s = VisitRules.suggest(p, "t", pass, VisitConfig(verifyGroups = setOf("camp")))!!
         assertEquals(PointStatus.VERIFIED, s.to)
         assertTrue(s.confident)

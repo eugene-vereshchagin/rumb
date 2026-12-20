@@ -2,7 +2,11 @@ package osmand.model.importer
 
 import osmand.model.Group
 import osmand.model.Point
+import osmand.model.PointSource
 import osmand.model.PointStatus
+import osmand.model.cleanup.ImportSort
+import osmand.model.gpx.GpxPointsGroup
+import osmand.model.withStatus
 import osmand.model.Track
 import osmand.model.TrackKind
 import osmand.model.gpx.GpxReader
@@ -64,22 +68,21 @@ class OsmAndImporter(
             // импортируются все, а повторный импорт пропускает столько, сколько уже есть
             val known = store.allPoints.filter { !it.deleted }.groupingBy { pointKey(it.lat, it.lon, it.name, it.time) }
                 .eachCount().toMutableMap()
+            fun ensureGroup(name: String, d: GpxPointsGroup?): Group {
+                groupByName[name]?.let { return it }
+                val g = Group(newId(), name, d?.color, d?.icon, d?.background, d?.pinned ?: false, d?.hidden ?: false)
+                put(g)
+                groupByName[name] = g
+                gAdded++
+                return g
+            }
             for (f in favFiles) {
                 progress.update(done, total, f.name)
                 runCatching {
                     val fav = f.inputStream().buffered().use { GpxReader.readFavorites(it) }
                     val fileGroup = groupNameFromFile(f.name)
                     val described = fav.groups.associateBy { it.name }
-                    fun groupFor(name: String): Group? {
-                        if (name.isEmpty()) return null
-                        groupByName[name]?.let { return it }
-                        val d = described[name]
-                        val g = Group(newId(), name, d?.color, d?.icon, d?.background, d?.pinned ?: false, d?.hidden ?: false)
-                        put(g)
-                        groupByName[name] = g
-                        gAdded++
-                        return g
-                    }
+                    fun groupFor(name: String): Group? = if (name.isEmpty()) null else ensureGroup(name, described[name])
                     for (w in fav.waypoints) {
                         val key = pointKey(w.lat, w.lon, w.name, w.time)
                         if (take(known, key)) { pSkipped++; continue }
@@ -115,6 +118,13 @@ class OsmAndImporter(
                     )
                     put(t, gpx = f)
                     tAdded++
+                    // Путевые точки трека — обычные точки со ссылкой на трек, в «Импорт» до разбора
+                    val wpts = f.inputStream().buffered().use { GpxReader.readFavorites(it) }.waypoints
+                        .filter { !take(known, pointKey(it.lat, it.lon, it.name, it.time)) }
+                    if (wpts.isNotEmpty()) {
+                        val g = ensureGroup(ImportSort.GROUP_NAME, null)
+                        for (p in trackPoints(t, wpts, g.id)) { put(p); pAdded++ }
+                    }
                 }.onFailure { errors += "$rel: ${it.message}" }
                 done++
             }
@@ -143,10 +153,21 @@ class OsmAndImporter(
                 lat = w.lat, lon = w.lon, name = w.name, groupId = groupId,
                 ele = w.ele, description = w.desc?.takeIf { it.isNotBlank() }, time = w.time,
                 icon = w.extensions["icon"], color = w.extensions["color"], background = bg,
-                status = PointStatus.fromOsmandBackground(bg),
                 address = w.extensions["address"],
                 extensions = w.extensions.filterKeys { it !in OWN_EXTENSIONS },
-            )
+            ).withStatus(PointStatus.fromOsmandBackground(bg))
+        }
+
+        /**
+         * Путевые точки трека [t] — точки со ссылкой на него (`source.trackId`) и папкой источника
+         * «Трек › <папка трека>»; безымянная точка получает имя трека.
+         */
+        fun trackPoints(t: Track, wpts: List<GpxWaypoint>, groupId: String?): List<Point> {
+            val from = listOf("Трек", t.folder).filter { it.isNotEmpty() }.joinToString(ImportSort.SEP)
+            return wpts.map { w ->
+                val p = toPoint(w, groupId)
+                p.copy(name = p.name.ifBlank { t.name }, source = PointSource(trackId = t.id, from = from))
+            }
         }
 
         /** «favorites-Plans_%_Сванети.gpx» → «Plans/Сванети»; «favorites.gpx» → «». */
