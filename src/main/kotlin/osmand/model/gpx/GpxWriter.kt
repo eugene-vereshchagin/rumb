@@ -2,8 +2,6 @@ package osmand.model.gpx
 
 import java.io.File
 import java.io.InputStream
-import javax.xml.stream.XMLInputFactory
-import javax.xml.stream.XMLStreamConstants
 
 /**
  * План маршрута в GPX: линия по дорогам (trk), точки, через которые строили (rte), и
@@ -62,29 +60,26 @@ object GpxWriter {
 
     /** Точки маршрута и профиль из GPX (rte); нет rte — null. */
     fun readPlanPoints(input: InputStream): Pair<String?, List<Pair<Double, Double>>>? {
-        val r = XMLInputFactory.newInstance().apply {
-            setProperty(XMLInputFactory.SUPPORT_DTD, false)
-            setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false)
-        }.createXMLStreamReader(input)
+        val r = XmlReader(input)
         val pts = ArrayList<Pair<Double, Double>>()
         var profile: String? = null
         var inRte = false
         var depth = 0
         while (r.hasNext()) {
             when (r.next()) {
-                XMLStreamConstants.START_ELEMENT -> {
+                XmlReader.START_ELEMENT -> {
                     when (r.localName) {
                         "rte" -> { if (pts.isEmpty()) inRte = true; depth = 0 }
                         "rtept" -> if (inRte) {
-                            val la = r.getAttributeValue(null, "lat")?.toDoubleOrNull()
-                            val lo = r.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                            val la = r.attr("lat")?.toDoubleOrNull()
+                            val lo = r.attr("lon")?.toDoubleOrNull()
                             if (la != null && lo != null) pts += la to lo
                         }
-                        "type" -> if (inRte && depth == 0) profile = r.elementText.trim()
+                        "type" -> if (inRte && depth == 0) profile = r.elementText().trim()
                     }
-                    if (inRte && r.isStartElement && r.localName == "rtept") depth++
+                    if (inRte && r.localName == "rtept") depth++
                 }
-                XMLStreamConstants.END_ELEMENT -> when (r.localName) {
+                XmlReader.END_ELEMENT -> when (r.localName) {
                     "rtept" -> if (inRte) depth--
                     "rte" -> if (inRte) inRte = false
                 }

@@ -1,9 +1,8 @@
 package osmand.model.gpx
 
 import java.io.InputStream
-import javax.xml.stream.XMLInputFactory
-import javax.xml.stream.XMLStreamConstants.END_ELEMENT
-import javax.xml.stream.XMLStreamConstants.START_ELEMENT
+import osmand.model.gpx.XmlReader.Companion.END_ELEMENT
+import osmand.model.gpx.XmlReader.Companion.START_ELEMENT
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -117,14 +116,9 @@ class TrackProfile(
         TrackProfile(lat, lon, DoubleArray(size) { if (ele[it].isNaN()) filled[it] else ele[it] }, time, segStart)
 
     companion object {
-        private val factory = XMLInputFactory.newInstance().apply {
-            setProperty(XMLInputFactory.SUPPORT_DTD, false)
-            setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false)
-        }
-
         /** Профиль из GPX: точки трека (trkpt); нет трека — точки маршрута (rtept). Битый хвост — сколько прочиталось. */
         fun read(input: InputStream): TrackProfile {
-            val r = factory.createXMLStreamReader(input, "UTF-8")
+            val r = XmlReader(input)
             val la = ArrayList<Double>(); val lo = ArrayList<Double>(); val el = ArrayList<Double>(); val tm = ArrayList<Long>()
             val segs = ArrayList<Int>()
             val rla = ArrayList<Double>(); val rlo = ArrayList<Double>()
@@ -135,22 +129,22 @@ class TrackProfile(
                         START_ELEMENT -> when (r.localName) {
                             "trkseg" -> segs += la.size
                             "trkpt" -> {
-                                val a = r.getAttributeValue(null, "lat")?.toDoubleOrNull()
-                                val b = r.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                                val a = r.attr("lat")?.toDoubleOrNull()
+                                val b = r.attr("lon")?.toDoubleOrNull()
                                 if (a != null && b != null) { la += a; lo += b; el += Double.NaN; tm += TrackTimeline.NO_TIME; inPt = true }
                             }
-                            "ele" -> if (inPt) r.elementText.trim().toDoubleOrNull()?.let { el[el.size - 1] = it }
-                            "time" -> if (inPt) runCatching { java.time.Instant.parse(r.elementText.trim()).toEpochMilli() }.getOrNull()?.let { tm[tm.size - 1] = it }
+                            "ele" -> if (inPt) r.elementText().trim().toDoubleOrNull()?.let { el[el.size - 1] = it }
+                            "time" -> if (inPt) runCatching { java.time.Instant.parse(r.elementText().trim()).toEpochMilli() }.getOrNull()?.let { tm[tm.size - 1] = it }
                             "rtept" -> {
-                                val a = r.getAttributeValue(null, "lat")?.toDoubleOrNull()
-                                val b = r.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                                val a = r.attr("lat")?.toDoubleOrNull()
+                                val b = r.attr("lon")?.toDoubleOrNull()
                                 if (a != null && b != null) { rla += a; rlo += b }
                             }
                         }
                         END_ELEMENT -> if (r.localName == "trkpt") inPt = false
                     }
                 }
-            } catch (_: javax.xml.stream.XMLStreamException) {
+            } catch (_: XmlError) {
             } finally { r.close() }
             if (la.isEmpty() && rla.isNotEmpty()) {
                 return TrackProfile(rla.toDoubleArray(), rlo.toDoubleArray(), DoubleArray(rla.size) { Double.NaN },

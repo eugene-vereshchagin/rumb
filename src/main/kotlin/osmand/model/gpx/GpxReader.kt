@@ -2,12 +2,9 @@ package osmand.model.gpx
 
 import osmand.model.TrackStats
 import java.io.InputStream
-import javax.xml.stream.XMLInputFactory
-import javax.xml.stream.XMLStreamConstants.CHARACTERS
-import javax.xml.stream.XMLStreamConstants.CDATA
-import javax.xml.stream.XMLStreamConstants.END_ELEMENT
-import javax.xml.stream.XMLStreamConstants.START_ELEMENT
-import javax.xml.stream.XMLStreamReader
+import osmand.model.gpx.XmlReader.Companion.CHARACTERS
+import osmand.model.gpx.XmlReader.Companion.END_ELEMENT
+import osmand.model.gpx.XmlReader.Companion.START_ELEMENT
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -40,19 +37,13 @@ data class GpxPointsGroup(
 data class GpxFavorites(val name: String?, val waypoints: List<GpxWaypoint>, val groups: List<GpxPointsGroup>)
 
 /**
- * Чтение GPX потоком (StAX): файлы треков бывают до 70 МБ, в память целиком не берём.
+ * Чтение GPX потоком (XmlPullParser, см. [XmlReader]): файлы треков бывают до 70 МБ, в память целиком не берём.
  * Только то, что нужно модели; сам файл трека хранится без изменений.
  */
 object GpxReader {
-    private val factory: XMLInputFactory = XMLInputFactory.newInstance().apply {
-        setProperty(XMLInputFactory.SUPPORT_DTD, false)
-        setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false)
-        setProperty(XMLInputFactory.IS_COALESCING, true)
-    }
-
     /** Избранное OsmAnd: точки `<wpt>` и описания групп. */
     fun readFavorites(input: InputStream): GpxFavorites {
-        val r = factory.createXMLStreamReader(input, "UTF-8")
+        val r = XmlReader(input)
         var name: String? = null
         val wpts = ArrayList<GpxWaypoint>()
         val groups = ArrayList<GpxPointsGroup>()
@@ -63,11 +54,11 @@ object GpxReader {
                 when (r.next()) {
                     START_ELEMENT -> when (r.localName) {
                         "metadata" -> inMetadata = true
-                        "name" -> if (inMetadata) name = r.elementText
+                        "name" -> if (inMetadata) name = r.elementText()
                         "wpt" -> wpts += readWaypoint(r)
                         "points_groups" -> inGroups = true
                         "group" -> if (inGroups) {
-                            val a = attrs(r)
+                            val a = r.attrs()
                             a["name"]?.let { n ->
                                 groups += GpxPointsGroup(
                                     name = n, color = a["color"], icon = a["icon"], background = a["background"],
@@ -90,7 +81,7 @@ object GpxReader {
 
     /** Сводка по треку: точки, длина, время, рамка; заодно путевые точки трека. */
     fun readTrackStats(input: InputStream): TrackStats {
-        val r = factory.createXMLStreamReader(input, "UTF-8")
+        val r = XmlReader(input)
         var points = 0
         var segments = 0
         var waypoints = 0
@@ -116,8 +107,8 @@ object GpxReader {
                     START_ELEMENT -> when (r.localName) {
                         "trkseg" -> { segments++; prevLat = Double.NaN }
                         "trkpt" -> {
-                            val lat = r.getAttributeValue(null, "lat")?.toDoubleOrNull()
-                            val lon = r.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                            val lat = r.attr("lat")?.toDoubleOrNull()
+                            val lon = r.attr("lon")?.toDoubleOrNull()
                             if (lat != null && lon != null) {
                                 points++
                                 box(lat, lon)
@@ -127,20 +118,20 @@ object GpxReader {
                             inTrkpt = true
                         }
                         "time" -> if (inTrkpt) {
-                            val t = r.elementText.trim()
+                            val t = r.elementText().trim()
                             if (start == null) start = t
                             end = t
                         }
                         "wpt" -> {
                             waypoints++
-                            val lat = r.getAttributeValue(null, "lat")?.toDoubleOrNull()
-                            val lon = r.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                            val lat = r.attr("lat")?.toDoubleOrNull()
+                            val lon = r.attr("lon")?.toDoubleOrNull()
                             if (lat != null && lon != null) box(lat, lon)
                         }
                         "rtept" -> {
                             routePoints++
-                            val lat = r.getAttributeValue(null, "lat")?.toDoubleOrNull()
-                            val lon = r.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                            val lat = r.attr("lat")?.toDoubleOrNull()
+                            val lon = r.attr("lon")?.toDoubleOrNull()
                             if (lat != null && lon != null) {
                                 box(lat, lon)
                                 // Длина плана по маршруту, если в нём нет трека
@@ -154,7 +145,7 @@ object GpxReader {
                     END_ELEMENT -> if (r.localName == "trkpt") inTrkpt = false
                 }
             }
-        } catch (e: javax.xml.stream.XMLStreamException) {
+        } catch (e: XmlError) {
             // Битый хвост файла (бывает у OsmAnd: лишний «</gpx>» посреди записи) — сводка по прочитанному
             damaged = true
         } finally {
@@ -176,7 +167,7 @@ object GpxReader {
      * [routeFallback] — если точек трека нет, взять точки маршрута (rtept; план без trk).
      */
     fun readTimeline(input: InputStream, routeFallback: Boolean = false): TrackTimeline {
-        val r = factory.createXMLStreamReader(input, "UTF-8")
+        val r = XmlReader(input)
         val lat = DoubleList(); val lon = DoubleList(); val time = LongList()
         val rLat = DoubleList(); val rLon = DoubleList()
         var inTrkpt = false
@@ -185,25 +176,25 @@ object GpxReader {
                 when (r.next()) {
                     START_ELEMENT -> when (r.localName) {
                         "trkpt" -> {
-                            val la = r.getAttributeValue(null, "lat")?.toDoubleOrNull()
-                            val lo = r.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                            val la = r.attr("lat")?.toDoubleOrNull()
+                            val lo = r.attr("lon")?.toDoubleOrNull()
                             inTrkpt = la != null && lo != null
                             if (inTrkpt) { lat.add(la!!); lon.add(lo!!); time.add(TrackTimeline.NO_TIME) }
                         }
                         "rtept" -> if (routeFallback) {
-                            val la = r.getAttributeValue(null, "lat")?.toDoubleOrNull()
-                            val lo = r.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                            val la = r.attr("lat")?.toDoubleOrNull()
+                            val lo = r.attr("lon")?.toDoubleOrNull()
                             if (la != null && lo != null) { rLat.add(la); rLon.add(lo) }
                         }
                         "time" -> if (inTrkpt) {
-                            val t = runCatching { java.time.Instant.parse(r.elementText.trim()).toEpochMilli() }.getOrNull()
+                            val t = runCatching { java.time.Instant.parse(r.elementText().trim()).toEpochMilli() }.getOrNull()
                             if (t != null) time.set(time.size - 1, t)
                         }
                     }
                     END_ELEMENT -> if (r.localName == "trkpt") inTrkpt = false
                 }
             }
-        } catch (e: javax.xml.stream.XMLStreamException) {
+        } catch (e: XmlError) {
             // битый хвост — что прочиталось
         } finally {
             r.close()
@@ -225,9 +216,9 @@ object GpxReader {
         fun toArray() = a.copyOf(size)
     }
 
-    private fun readWaypoint(r: XMLStreamReader): GpxWaypoint {
-        val lat = r.getAttributeValue(null, "lat").toDouble()
-        val lon = r.getAttributeValue(null, "lon").toDouble()
+    private fun readWaypoint(r: XmlReader): GpxWaypoint {
+        val lat = r.attr("lat")!!.toDouble()
+        val lon = r.attr("lon")!!.toDouble()
         var ele: Double? = null
         var time: String? = null
         var name = ""
@@ -242,11 +233,11 @@ object GpxReader {
                     val text = readTextOrSkip(r)
                     if (text != null) ext[key] = text
                 } else when (r.localName) {
-                    "ele" -> ele = r.elementText.trim().toDoubleOrNull()
-                    "time" -> time = r.elementText.trim()
-                    "name" -> name = r.elementText
-                    "desc" -> desc = r.elementText
-                    "type" -> type = r.elementText
+                    "ele" -> ele = r.elementText().trim().toDoubleOrNull()
+                    "time" -> time = r.elementText().trim()
+                    "name" -> name = r.elementText()
+                    "desc" -> desc = r.elementText()
+                    "type" -> type = r.elementText()
                     "extensions" -> inExt = true
                     else -> skip(r)
                 }
@@ -260,7 +251,7 @@ object GpxReader {
     }
 
     /** Текст простого элемента; у составного (с вложенными элементами) — null, элемент пропущен. */
-    private fun readTextOrSkip(r: XMLStreamReader): String? {
+    private fun readTextOrSkip(r: XmlReader): String? {
         val sb = StringBuilder()
         var nested = false
         var depth = 1
@@ -268,13 +259,13 @@ object GpxReader {
             when (r.next()) {
                 START_ELEMENT -> { depth++; nested = true }
                 END_ELEMENT -> depth--
-                CHARACTERS, CDATA -> if (depth == 1) sb.append(r.text)
+                CHARACTERS -> if (depth == 1) sb.append(r.text)
             }
         }
         return if (nested) null else sb.toString()
     }
 
-    private fun skip(r: XMLStreamReader) {
+    private fun skip(r: XmlReader) {
         var depth = 1
         while (r.hasNext() && depth > 0) {
             when (r.next()) {
@@ -283,9 +274,6 @@ object GpxReader {
             }
         }
     }
-
-    private fun attrs(r: XMLStreamReader): Map<String, String> =
-        (0 until r.attributeCount).associate { r.getAttributeLocalName(it) to r.getAttributeValue(it) }
 
     /** Расстояние по большому кругу, метры. */
     fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {

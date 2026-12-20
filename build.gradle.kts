@@ -22,6 +22,8 @@ java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaV
 
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    // Чтение GPX — XmlPullParser: на Android встроен (rumb-android выкидывает из kxml2 org.xmlpull), на ПК — отсюда
+    implementation("net.sf.kxml:kxml2:2.3.0")
     // Хранилище — git-репозиторий (каждое изменение — коммит)
     implementation("org.eclipse.jgit:org.eclipse.jgit:7.8.1.202611041320-r")
     testImplementation(kotlin("test"))
