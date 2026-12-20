@@ -224,9 +224,9 @@ private fun SuggestionRow(
             Text(basis(t, sg, s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        // выбор одним нажатием: «заметил», «проверено» (выше нынешнего) или только журнал; предложенное — подсвечено
+        // выбор одним нажатием: «был» (выше нынешнего) или только журнал; предложенное — подсвечено
         val rankFrom = rankOf(sg.from)
-        if (rankFrom >= 0) for (st in listOf(PointStatus.SEEN, PointStatus.VERIFIED)) {
+        if (rankFrom >= 0) for (st in listOf(PointStatus.VERIFIED)) {
             if (rankOf(st) <= rankFrom) continue
             val suggested = sg.to == st
             Hint(t.statusName(st)) {
@@ -278,7 +278,6 @@ private fun dateOf(t: Strings, iso: String): String = runCatching {
 
 private fun rankOf(st: PointStatus) = when (st) {
     PointStatus.PLANNED -> 0
-    PointStatus.SEEN -> 1
     PointStatus.VERIFIED -> 2
     else -> -1
 }

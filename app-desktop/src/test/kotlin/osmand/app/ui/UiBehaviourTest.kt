@@ -73,10 +73,10 @@ class UiBehaviourTest {
                 MaterialTheme { GroupPicker(PlacesData(points = points, groups = groups), gid, sel) { gid = it } }
             }
         }
-        // кнопками — самые наполненные; остальные — «Все группы (25)…»
+        // кнопками — самые наполненные; остальные — «Все папки (25)…»
         rule.onNodeWithText("Группа 25").performClick()
         assertEquals("g25", gid)
         rule.onAllNodesWithText("Группа 1").assertCountEquals(0)
-        rule.onNodeWithText("Все группы (25)…").assertExists()
+        rule.onNodeWithText("Все папки (25)…").assertExists()
     }
 }

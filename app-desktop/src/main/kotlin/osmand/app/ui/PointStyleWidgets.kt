@@ -82,7 +82,7 @@ fun ColorRow(title: String, color: String?, groupColor: String?, data: PlacesDat
 }
 
 @Composable
-private fun Swatch(argb: Int, selected: Boolean, ofGroup: Boolean = false, onClick: () -> Unit) {
+internal fun Swatch(argb: Int, selected: Boolean, ofGroup: Boolean = false, onClick: () -> Unit) {
     val outline = MaterialTheme.colorScheme.outline
     Box(
         Modifier.size(28.dp).clip(CircleShape)

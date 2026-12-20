@@ -51,6 +51,7 @@ import osmand.app.i18n.Strings
 import osmand.app.places.MarkerIcons
 import osmand.app.places.PlacesController
 import osmand.app.places.PlacesData
+import osmand.model.shape
 import osmand.model.Point
 import osmand.model.cleanup.DuplicatePair
 import osmand.model.cleanup.Duplicates
@@ -274,7 +275,7 @@ private fun PointTitle(p: Point, data: PlacesData, modifier: Modifier) {
     val px = (22 * LocalDensity.current.density).toInt()
     val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Image(MarkerIcons.bitmap(p.icon ?: g?.icon, color, VisitRules.statusOf(p).osmandBackground ?: "circle", px), null)
+        Image(MarkerIcons.bitmap(p.icon ?: g?.icon, color, p.shape, px), null)
         Spacer(Modifier.width(6.dp))
         Text(p.name.ifBlank { t("app_no_name") }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium,
             maxLines = 2, overflow = TextOverflow.Ellipsis)

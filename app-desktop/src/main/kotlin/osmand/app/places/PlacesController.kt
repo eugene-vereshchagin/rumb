@@ -12,6 +12,8 @@ import osmand.app.AppPaths
 import osmand.bridge.MapPointMarker
 import osmand.bridge.MapTrackLine
 import osmand.bridge.MercatorMath
+import osmand.model.withStatus
+import osmand.model.shape
 import osmand.model.Group
 import osmand.model.Point
 import osmand.model.PointStatus
@@ -554,6 +556,13 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         _visits.value = _visits.value.copy(checked = true, suggestions = suggestions(s))
     }
 
+    /** Несколько своих групп одним коммитом (переименование папки вместе с вложенными). */
+    fun saveGroups(list: List<Group>, message: String) = scope.launch {
+        val own = list.filter { SharedIds.unwrap(it.id) == null }
+        if (own.isNotEmpty()) store?.change(message) { own.forEach { put(it) } }
+        publish()
+    }
+
     fun saveGroup(g: Group, message: String) = scope.launch {
         val u = SharedIds.unwrap(g.id)
         if (u != null) {
@@ -636,9 +645,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
                 val cur = osmand.model.visits.VisitRules.statusOf(p)
                 val to = choose(sg)?.takeIf { rank(it) > rank(cur) }
                 val time = java.time.Instant.ofEpochMilli(sg.stats.nearTime ?: System.currentTimeMillis()).toString()
-                put(p.copy(
-                    status = to ?: p.status,
-                    background = to?.osmandBackground ?: p.background,
+                put((if (to != null) p.withStatus(to) else p).copy(
                     log = p.log + osmand.model.LogEntry(time, logText(sg), sg.trackId),
                 ))
             }
@@ -877,7 +884,6 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
 
     private fun rank(st: PointStatus) = when (st) {
         PointStatus.PLANNED -> 0
-        PointStatus.SEEN -> 1
         PointStatus.VERIFIED -> 2
         else -> -1
     }
@@ -903,7 +909,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         return list.mapIndexed { i, p ->
             val g = d.group(p)
             val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
-            MapPointMarker(i, p.lat, p.lon, MarkerIcons.marker(p.icon ?: g?.icon, color, p.background ?: g?.background, sizePx, look, pin))
+            MapPointMarker(i, p.lat, p.lon, MarkerIcons.marker(p.icon ?: g?.icon, color, p.shape, sizePx, look, pin))
         }
     }
 

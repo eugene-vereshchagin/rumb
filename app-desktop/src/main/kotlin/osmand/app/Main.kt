@@ -496,7 +496,20 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
         val lines = colored ?: (listOfNotNull(selTrack) + cleanupTracks).flatMap { places.shownTrackLines(it) }.map {
             osmand.bridge.MapTrackLine(it.id, it.x31, it.y31, it.argb, 8f * px, outlineArgb = 0xE0202020.toInt())
         }
-        map.setLayer("selected-track", lines, emptyList(), osmand.bridge.LayerOrder.SELECTED_TRACK)
+        // начало и конец — понятными значками: зелёный «▶» и клетчатый финиш
+        val ends = (listOfNotNull(selTrack) + cleanupTracks).withIndex().flatMap { (k, id) ->
+            val ls = places.shownTrackLines(id).filter { it.x31.isNotEmpty() }
+            val a = ls.firstOrNull() ?: return@flatMap emptyList()
+            val b = ls.last()
+            val size = (22 * px).toInt()
+            listOf(
+                osmand.bridge.MapPointMarker(980000 + 2 * k + 1, osmand.bridge.MercatorMath.lat(b.y31.last()), osmand.bridge.MercatorMath.lon(b.x31.last()),
+                    osmand.app.places.MarkerIcons.trackFinish(size)),
+                osmand.bridge.MapPointMarker(980000 + 2 * k, osmand.bridge.MercatorMath.lat(a.y31[0]), osmand.bridge.MercatorMath.lon(a.x31[0]),
+                    osmand.app.places.MarkerIcons.trackStart(size)),
+            )
+        }
+        map.setLayer("selected-track", lines, ends, osmand.bridge.LayerOrder.SELECTED_TRACK)
     }
     LaunchedEffect(s.visits) { places.visitConfig = s.visits }
     LaunchedEffect(s.sharedRepos) { places.setSharedRepos(s.sharedRepos) }

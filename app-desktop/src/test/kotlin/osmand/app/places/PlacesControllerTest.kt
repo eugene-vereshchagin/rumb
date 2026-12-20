@@ -41,8 +41,8 @@ class PlacesControllerTest {
         c.savePoint(point("b", "B"), "новая B").join()
         waitFor("две точки") { c.data.value.points.size == 2 }
         // пачка — одним коммитом
-        c.savePoints(c.data.value.points.map { it.copy(status = PointStatus.SEEN) }, "Точки (2): статус").join()
-        waitFor("статус") { c.data.value.points.all { it.status == PointStatus.SEEN } }
+        c.savePoints(c.data.value.points.map { it.copy(status = PointStatus.VERIFIED) }, "Точки (2): статус").join()
+        waitFor("статус") { c.data.value.points.all { it.status == PointStatus.VERIFIED } }
         assertEquals(1, history().count { it == "Точки (2): статус" })
         // удаление — пометкой: из списка пропадает, файл остаётся
         c.savePoint(c.data.value.points.first { it.id == "a" }.copy(deleted = true), "удалена").join()

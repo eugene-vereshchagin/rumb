@@ -48,6 +48,9 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
@@ -92,6 +95,7 @@ import osmand.app.places.MarkerIcons
 import osmand.app.places.PlacesController
 import osmand.app.places.PlacesData
 import osmand.app.places.Translit
+import osmand.model.shape
 import osmand.model.Point
 import osmand.model.newId
 import osmand.model.PointStatus
@@ -127,8 +131,14 @@ class PlacesSelection {
     /** Период: [PERIOD_ALL], «30d», «365d» или «y2023». */
     var period by mutableStateOf(PERIOD_ALL)
     var inArea by mutableStateOf(false)
+    /** Окно папки: новая (в какой — путь, «» — в корне) или правка. */
+    var newFolderIn by mutableStateOf<String?>(null)
+    var editGroup by mutableStateOf<osmand.model.Group?>(null)
     /** Плоский список, новые сверху, вместо групп и папок. */
     var byDate by mutableStateOf(false)
+    /** Точки — ветками меток (точка с несколькими метками — в каждой), а не папками. */
+    var byTags by mutableStateOf(false)
+    val openTags = mutableStateListOf<String>()
     var pointId by mutableStateOf<String?>(null)
     var trackId by mutableStateOf<String?>(null)
     /** Новая точка, ещё не сохранённая (из меню карты). */
@@ -198,7 +208,6 @@ private fun Strings.trackFilterName(f: TrackFilter?) = when (f) {
 fun Strings.statusName(s: PointStatus?): String = when (s) {
     null -> this("app_status_none")
     PointStatus.PLANNED -> this("app_status_planned")
-    PointStatus.SEEN -> this("app_status_seen")
     PointStatus.VERIFIED -> this("app_status_verified")
     PointStatus.NEEDS_SCOUTING -> this("app_status_scouting")
     PointStatus.ARCHIVED -> this("app_status_archived")
@@ -227,7 +236,8 @@ fun MyPlacesPanel(
             sel.pointId = saved.id
         })
         point != null -> PointCard(point, data, places, map, settings.coordFormat, sel, onBack = { sel.pointId = null })
-        track != null -> TrackCard(track, data, places, map, settings, onSettings, onBack = { sel.trackId = null }, onEditPlan = onEditPlan, onSnap = onSnap)
+        track != null -> TrackCard(track, data, places, map, settings, onSettings, onBack = { sel.trackId = null }, onEditPlan = onEditPlan, onSnap = onSnap,
+            onOpenPoint = { p -> sel.trackId = null; sel.pointId = p.id; map.showPoint(p.lat, p.lon) })
         else -> Column(Modifier.fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
             PrimaryTabRow(selectedTabIndex = sel.tab) {
@@ -382,26 +392,78 @@ private fun PointsList(
     val narrowed = sel.filtering()
     val open = { p: Point -> sel.pointId = p.id; map.showPoint(p.lat, p.lon) }
     Column(Modifier.fillMaxSize()) {
+    if (!sel.byDate) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(!sel.byTags, onClick = { sel.byTags = false }, label = { Text(t("app_view_folders"), maxLines = 1) },
+            leadingIcon = { Icon(Icons.Filled.Folder, null, Modifier.size(16.dp)) })
+        FilterChip(sel.byTags, onClick = { sel.byTags = true }, label = { Text(t("app_view_tags"), maxLines = 1) },
+            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null, Modifier.size(16.dp)) })
+        Spacer(Modifier.weight(1f))
+        if (!sel.byTags) TextButton(onClick = { sel.newFolderIn = "" }) {
+            Icon(Icons.Filled.CreateNewFolder, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(t("app_folder_new"), maxLines = 1)
+        }
+    }
+    sel.newFolderIn?.let { parent -> GroupDialog(null, parent, data, places, onDismiss = { sel.newFolderIn = null }) { g -> sel.openGroups.add(g.id) } }
+    sel.editGroup?.let { g -> GroupDialog(g, null, data, places, onDismiss = { sel.editGroup = null }) }
     LazyColumn(Modifier.weight(1f)) {
         if (sel.byDate) {
             items(filtered.sortedByDescending { it.time ?: "" }, key = { it.id }) { p -> PointRow(p, data, iconPx, t, sel, withDate = true) { open(p) } }
+        } else if (sel.byTags) {
+            // ветки меток: точка с несколькими метками — в каждой; без меток — в конце
+            val byTag = filtered.flatMap { p -> p.tags.map { it to p } }.groupBy({ it.first }, { it.second })
+            for (tag in byTag.keys.sortedBy { it.lowercase() }) {
+                val pts = byTag.getValue(tag).sortedBy { it.name.lowercase() }
+                val isOpen = tag in sel.openTags || narrowed
+                item(key = "t-$tag") {
+                    GroupHeader(tag, pts.size, null, isOpen, false,
+                        onToggle = { if (tag in sel.openTags) sel.openTags.remove(tag) else sel.openTags.add(tag) }, onVisibility = null, isTag = true)
+                }
+                if (isOpen) items(pts, key = { "t-$tag-${it.id}" }) { p -> PointRow(p, data, iconPx, t, sel, withGroup = true) { open(p) } }
+            }
+            val untagged = filtered.filter { it.tags.isEmpty() }.sortedBy { it.name.lowercase() }
+            if (untagged.isNotEmpty()) {
+                val isOpen = "" in sel.openTags || narrowed
+                item(key = "t-none") {
+                    GroupHeader(t("app_no_tags"), untagged.size, null, isOpen, false,
+                        onToggle = { if ("" in sel.openTags) sel.openTags.remove("") else sel.openTags.add("") }, onVisibility = null, isTag = true)
+                }
+                if (isOpen) items(untagged, key = { "t--${it.id}" }) { p -> PointRow(p, data, iconPx, t, sel, withGroup = true) { open(p) } }
+            }
         } else {
+            // папки деревом: вложенность — «/» в имени группы; промежуточной папки может не быть группой
             val byGroup = filtered.groupBy { it.groupId }
-            val groups = data.groups.filter { byGroup.containsKey(it.id) || !narrowed }
-            for (g in groups) {
-                val pts = byGroup[g.id].orEmpty().sortedBy { it.name.lowercase() }
-                val isOpen = g.id in sel.openGroups || narrowed
-                val hidden = g.id in settings.hiddenGroups
-                item(key = "g-${g.id}") {
+            val live = data.groups.filter { !it.deleted }
+            val byPath = live.associateBy { it.name }
+            val paths = live.flatMap { g -> g.name.split('/').runningReduce { a, b -> "$a/$b" } }.distinct()
+            fun countUnder(path: String) = live.filter { it.name == path || it.name.startsWith("$path/") }.sumOf { byGroup[it.id]?.size ?: 0 }
+            fun keyOf(path: String) = byPath[path]?.id ?: "/$path"
+            fun openPath(path: String) = narrowed || keyOf(path) in sel.openGroups
+            for (path in paths.sortedWith(compareBy<String> { it.lowercase().replace('/', '\u0001') })) {
+                val n = countUnder(path)
+                if (narrowed && n == 0) continue
+                // видна, если открыты все родительские
+                val ancestors = path.split('/').runningReduce { a, b -> "$a/$b" }.dropLast(1)
+                if (!ancestors.all { openPath(it) }) continue
+                val g = byPath[path]
+                val depth = path.count { it == '/' }
+                val key = keyOf(path)
+                val isOpen = openPath(path)
+                val hidden = g != null && g.id in settings.hiddenGroups
+                item(key = "g-$key") {
                     GroupHeader(
-                        title = g.name, count = pts.size, color = MarkerIcons.parseColor(g.color), open = isOpen, hidden = hidden,
-                        onToggle = { if (g.id in sel.openGroups) sel.openGroups.remove(g.id) else sel.openGroups.add(g.id) },
-                        onVisibility = {
-                            onSettings { s -> s.copy(hiddenGroups = if (hidden) s.hiddenGroups - g.id else s.hiddenGroups + g.id) }
-                        },
+                        title = path.substringAfterLast('/'), count = n, color = MarkerIcons.parseColor(g?.color), open = isOpen, hidden = hidden,
+                        onToggle = { if (key in sel.openGroups) sel.openGroups.remove(key) else sel.openGroups.add(key) },
+                        onVisibility = g?.let { gg -> {
+                            onSettings { s -> s.copy(hiddenGroups = if (hidden) s.hiddenGroups - gg.id else s.hiddenGroups + gg.id) }
+                        } },
+                        depth = depth,
+                        onEdit = if (g != null && g.from == null) ({ sel.editGroup = g }) else null,
+                        onAdd = if (g == null || g.from == null) ({ sel.newFolderIn = path }) else null,
                     )
                 }
-                if (isOpen) items(pts, key = { it.id }) { p -> PointRow(p, data, iconPx, t, sel) { open(p) } }
+                if (isOpen && g != null) items(byGroup[g.id].orEmpty().sortedBy { it.name.lowercase() }, key = { it.id }) { p ->
+                    PointRow(p, data, iconPx, t, sel, indent = depth) { open(p) }
+                }
             }
             val loose = byGroup[null].orEmpty()
             if (loose.isNotEmpty()) {
@@ -478,16 +540,29 @@ private fun BulkBar(data: PlacesData, sel: PlacesSelection, found: List<Point>, 
 private fun GroupHeader(
     title: String, count: Int, color: Int?, open: Boolean, hidden: Boolean,
     onToggle: () -> Unit, onVisibility: (() -> Unit)?,
+    depth: Int = 0, onEdit: (() -> Unit)? = null, onAdd: (() -> Unit)? = null, isTag: Boolean = false,
 ) {
+    val t = LocalStrings.current
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.clickable(onClick = onToggle).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (color != null) Box(Modifier.size(12.dp).background(Color(color), CircleShape)) else Icon(Icons.Filled.Folder, null, Modifier.size(16.dp))
+        Row(Modifier.hoverable(interaction).clickable(onClick = onToggle).padding(start = 12.dp + 16.dp * depth, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (isTag) Icon(Icons.AutoMirrored.Filled.Label, null, Modifier.size(16.dp))
+            else if (color != null) Box(Modifier.size(12.dp).background(Color(color), CircleShape)) else Icon(Icons.Filled.Folder, null, Modifier.size(16.dp))
             Spacer(Modifier.width(10.dp))
             Text(
                 title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
                 color = if (hidden) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             )
+            // правка и вложенная папка — при наведении, чтобы не шуметь
+            if (hovered && onAdd != null) Hint(t("app_folder_new_inside")) {
+                IconButton(onClick = onAdd, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.CreateNewFolder, null, Modifier.size(18.dp)) }
+            }
+            if (hovered && onEdit != null) Hint(t("app_folder_edit")) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) { Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)) }
+            }
             Text("$count", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (onVisibility != null) {
                 IconButton(onClick = onVisibility) {
@@ -501,7 +576,8 @@ private fun GroupHeader(
 }
 
 @Composable
-private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, sel: PlacesSelection, withDate: Boolean = false, onClick: () -> Unit) {
+private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, sel: PlacesSelection, withDate: Boolean = false,
+                     withGroup: Boolean = false, indent: Int = 0, onClick: () -> Unit) {
     val g = data.group(p)
     val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -513,19 +589,19 @@ private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, sel: P
     Row(Modifier.fillMaxWidth().hoverable(interaction)
         .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
         .clickable { if (ctrl || sel.checked.isNotEmpty()) toggle() else onClick() }
-        .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(start = 12.dp + 16.dp * indent, end = 12.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         // значок слева — место для отметки: щелчок по нему всегда отмечает, при наведении — галочка
         Box(Modifier.size(with(LocalDensity.current) { (iconPx + 8).toDp() }).clip(CircleShape).clickable { toggle() },
             contentAlignment = Alignment.Center) {
             if (checked || hovered || sel.checked.isNotEmpty()) androidx.compose.material3.Checkbox(checked, onCheckedChange = { toggle() })
-            else Image(MarkerIcons.bitmap(p.icon ?: g?.icon, color, p.background ?: g?.background, iconPx), null)
+            else Image(MarkerIcons.bitmap(p.icon ?: g?.icon, color, p.shape, iconPx), null)
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(p.name.ifBlank { "—" }, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             val sub = listOfNotNull(
                 if (withDate) date(t, p.time) else null,
-                if (withDate) data.group(p)?.name else null,
+                if (withDate || withGroup) data.group(p)?.name else null,
                 p.status?.let { t.statusName(it) },
                 p.tags.takeIf { it.isNotEmpty() }?.joinToString(", "),
                 p.address?.takeIf { it.isNotBlank() && it != "No address determined" },
@@ -652,12 +728,15 @@ private fun CardHeader(title: String, onBack: () -> Unit, actions: @Composable (
 }
 
 @Composable
-internal fun InfoLine(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 3.dp)) {
+internal fun InfoLine(label: String, value: String, onClick: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        .padding(horizontal = 20.dp, vertical = 3.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(110.dp))
-        Text(value, style = MaterialTheme.typography.bodySmall)
+        Text(value, style = MaterialTheme.typography.bodySmall,
+            color = if (onClick != null) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Unspecified)
     }
 }
+
 
 private fun tagsOf(s: String) = s.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
@@ -712,7 +791,7 @@ private fun PointCard(
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Hint(t("shared_string_icon")) {
-                    Image(MarkerIcons.bitmap(icon ?: g?.icon, argb, edited.background ?: g?.background, iconPx), t("shared_string_icon"),
+                    Image(MarkerIcons.bitmap(icon ?: g?.icon, argb, edited.shape, iconPx), t("shared_string_icon"),
                         Modifier.clip(CircleShape).clickable { pickIcon = true })
                 }
                 Spacer(Modifier.width(12.dp))
@@ -739,6 +818,14 @@ private fun PointCard(
             p.ele?.let { InfoLine(t("app_elevation"), "%.0f %s".format(Locale.ROOT, it, t("m"))) }
             p.address?.takeIf { it.isNotBlank() }?.let { InfoLine(t("shared_string_address"), it) }
             date(t, p.time)?.let { InfoLine(t("shared_string_time"), it) }
+            // откуда точка: трек (открыть), место в Google/Яндексе (в браузер), папка импорта
+            p.source?.let { src ->
+                src.trackId?.let { id -> data.tracks.firstOrNull { it.id == id && !it.deleted } }?.let { tr ->
+                    InfoLine(t("app_source_track"), "«${tr.name}»") { sel.pointId = null; sel.trackId = tr.id }
+                }
+                src.url?.let { u -> InfoLine(t("app_source_url"), u.substringAfter("://").substringBefore('/')) { openInBrowser(u) } }
+                src.from?.let { InfoLine(t("app_source_from"), it) }
+            }
             if (p.log.isNotEmpty()) {
                 SectionTitle(t("app_log"))
                 // запись о треке — с его названием («был рядом» из «Был тут?»)
@@ -767,7 +854,7 @@ private fun PointCard(
             }
         }
     }
-    if (pickIcon) IconPickerDialog(icon ?: g?.icon, argb, edited.background ?: g?.background, data,
+    if (pickIcon) IconPickerDialog(icon ?: g?.icon, argb, edited.shape, data,
         onDismiss = { pickIcon = false }) { icon = it; pickIcon = false }
     if (confirmDelete) {
         TrackPopup()
@@ -787,6 +874,7 @@ private fun TrackCard(
     tr: Track, data: PlacesData, places: PlacesController, map: MapController, settings: AppSettings,
     onSettings: ((AppSettings) -> AppSettings) -> Unit, onBack: () -> Unit, onEditPlan: (Track) -> Unit = {},
     onSnap: (List<Pair<Double, Double>>, String) -> Unit = { _, _ -> },
+    onOpenPoint: (Point) -> Unit = {},
 ) {
     val t = LocalStrings.current
     val opened = remember(tr.id) { tr }
@@ -845,6 +933,12 @@ private fun TrackCard(
             if (st.lengthMeters > 0) InfoLine(t("app_track_length"), formatLength(t, st.lengthMeters, settings.units))
             InfoLine(t("app_track_points"), "${st.points}" + if (st.segments > 1) " · ${t("app_track_segments", st.segments)}" else "")
             if (st.waypoints > 0) InfoLine(t("shared_string_waypoints"), "${st.waypoints}")
+            // точки этого трека (source.trackId) — открываются своей карточкой
+            val own = remember(data.revision, tr.id) { data.points.filter { it.source?.trackId == tr.id }.sortedBy { it.time ?: "" } }
+            if (own.isNotEmpty()) {
+                SectionTitle(t("app_track_own_points", own.size))
+                own.forEach { p -> InfoLine(data.groupById[p.groupId]?.name ?: "", p.name.ifBlank { t("app_no_name") }) { onOpenPoint(p) } }
+            }
             InfoLine(t("app_file_size"), t.formatSize(tr.sizeBytes))
             if (st.damaged) Text(t("app_track_damaged"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))

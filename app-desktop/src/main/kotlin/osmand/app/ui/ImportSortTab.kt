@@ -70,7 +70,7 @@ internal fun isImportPoint(data: PlacesData, p: Point): Boolean {
 }
 
 /** Группа импорта — новые точки, которые разбираются по своим группам. */
-internal const val IMPORT_GROUP_NAME = "Импорт"
+internal const val IMPORT_GROUP_NAME = osmand.model.cleanup.ImportSort.GROUP_NAME
 
 /**
  * Разбор импорта: папки источника («Яндекс › Еда»), у выбранной точки — группы кнопками
@@ -215,7 +215,7 @@ private fun ImportPointCard(
                 val color = MarkerIcons.parseColor(g.color) ?: MarkerIcons.DEFAULT_COLOR
                 FilterChip(selected = g.id == suggested?.id, onClick = { onMove(g) },
                     label = { Text("${i + 1} · ${g.name}", maxLines = 1) },
-                    leadingIcon = { Image(MarkerIcons.bitmap(g.icon, color, g.background ?: "circle", px), null) })
+                    leadingIcon = { Image(MarkerIcons.bitmap(g.icon, color, "circle", px), null) })
             }
             if (allCount > shown.size) AssistChip(onClick = onAll, label = { Text(t("app_all_groups", allCount), maxLines = 1) })
             if (newName != null) AssistChip(onClick = { onNew(newName) }, label = { Text(t("app_cleanup_new_group", newName), maxLines = 1) })

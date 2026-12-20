@@ -158,6 +158,42 @@ object MarkerIcons {
         MarkerIcon("mdot|$s|$argb", s, s, pixels(surface, s, s))
     }
 
+    /** Начало трека: зелёный круг с белой обводкой и белым треугольником «▶». */
+    fun trackStart(sizePx: Int): MarkerIcon = markerCache.getOrPut("tstart|$sizePx") {
+        val s = sizePx
+        val surface = Surface.makeRaster(ImageInfo(s, s, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+        val c = surface.canvas
+        val r = s / 2f
+        c.drawCircle(r, r, r - 1f, Paint().apply { color = 0x66000000; isAntiAlias = true })
+        c.drawCircle(r, r, r - 2f, Paint().apply { color = 0xFFFFFFFF.toInt(); isAntiAlias = true })
+        c.drawCircle(r, r, r * 0.74f, Paint().apply { color = 0xFF2E7D32.toInt(); isAntiAlias = true })
+        val tri = PathBuilder().moveTo(s * 0.40f, s * 0.31f).lineTo(s * 0.71f, s * 0.5f).lineTo(s * 0.40f, s * 0.69f).closePath().detach()
+        c.drawPath(tri, Paint().apply { color = 0xFFFFFFFF.toInt(); isAntiAlias = true })
+        MarkerIcon("tstart|$s", s, s, pixels(surface, s, s))
+    }
+
+    /** Конец трека: финишный клетчатый круг с белой обводкой. */
+    fun trackFinish(sizePx: Int): MarkerIcon = markerCache.getOrPut("tfinish|$sizePx") {
+        val s = sizePx
+        val surface = Surface.makeRaster(ImageInfo(s, s, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+        val c = surface.canvas
+        val r = s / 2f
+        c.drawCircle(r, r, r - 1f, Paint().apply { color = 0x66000000; isAntiAlias = true })
+        c.drawCircle(r, r, r - 2f, Paint().apply { color = 0xFFFFFFFF.toInt(); isAntiAlias = true })
+        val inner = r * 0.74f
+        c.save()
+        c.clipPath(PathBuilder().addCircle(r, r, inner).detach(), true)
+        val n = 4
+        val cell = 2 * inner / n
+        for (i in 0 until n) for (j in 0 until n) {
+            c.drawRect(Rect.makeXYWH(r - inner + i * cell, r - inner + j * cell, cell + 0.5f, cell + 0.5f),
+                Paint().apply { color = if ((i + j) % 2 == 0) 0xFF212121.toInt() else 0xFFFFFFFF.toInt() })
+        }
+        c.restore()
+        c.drawCircle(r, r, inner, Paint().apply { color = 0xFF212121.toInt(); mode = PaintMode.STROKE; strokeWidth = s * 0.05f; isAntiAlias = true })
+        MarkerIcon("tfinish|$s", s, s, pixels(surface, s, s))
+    }
+
     /** Метка найденного места: цветной круг с белой обводкой и точкой. */
     fun pin(sizePx: Int, argb: Int): MarkerIcon = markerCache.getOrPut("pin|$sizePx|$argb") {
         val s = sizePx

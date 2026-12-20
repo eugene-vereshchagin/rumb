@@ -166,7 +166,7 @@ private fun StopCard(pl: StopPlace, title: String, shown: List<Group>, onCreate:
             shown.forEach { g ->
                 val color = MarkerIcons.parseColor(g.color) ?: MarkerIcons.DEFAULT_COLOR
                 FilterChip(selected = g == shown.first(), onClick = { onCreate(name, g) }, label = { Text(g.name, maxLines = 1) },
-                    leadingIcon = { Image(MarkerIcons.bitmap(g.icon, color, g.background ?: "circle", px), null) })
+                    leadingIcon = { Image(MarkerIcons.bitmap(g.icon, color, "circle", px), null) })
             }
         }
         Row {
