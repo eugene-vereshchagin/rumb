@@ -173,10 +173,12 @@ object GpxReader {
     /**
      * Точки записи трека подряд (все сегменты одной цепочкой): широта, долгота и время
      * (мс от эпохи, [TrackTimeline.NO_TIME] — нет). Битый хвост — сколько прочиталось.
+     * [routeFallback] — если точек трека нет, взять точки маршрута (rtept; план без trk).
      */
-    fun readTimeline(input: InputStream): TrackTimeline {
+    fun readTimeline(input: InputStream, routeFallback: Boolean = false): TrackTimeline {
         val r = factory.createXMLStreamReader(input, "UTF-8")
         val lat = DoubleList(); val lon = DoubleList(); val time = LongList()
+        val rLat = DoubleList(); val rLon = DoubleList()
         var inTrkpt = false
         try {
             while (r.hasNext()) {
@@ -187,6 +189,11 @@ object GpxReader {
                             val lo = r.getAttributeValue(null, "lon")?.toDoubleOrNull()
                             inTrkpt = la != null && lo != null
                             if (inTrkpt) { lat.add(la!!); lon.add(lo!!); time.add(TrackTimeline.NO_TIME) }
+                        }
+                        "rtept" -> if (routeFallback) {
+                            val la = r.getAttributeValue(null, "lat")?.toDoubleOrNull()
+                            val lo = r.getAttributeValue(null, "lon")?.toDoubleOrNull()
+                            if (la != null && lo != null) { rLat.add(la); rLon.add(lo) }
                         }
                         "time" -> if (inTrkpt) {
                             val t = runCatching { java.time.Instant.parse(r.elementText.trim()).toEpochMilli() }.getOrNull()
@@ -201,6 +208,7 @@ object GpxReader {
         } finally {
             r.close()
         }
+        if (lat.size == 0 && rLat.size > 0) return TrackTimeline(rLat.toArray(), rLon.toArray(), LongArray(rLat.size) { TrackTimeline.NO_TIME })
         return TrackTimeline(lat.toArray(), lon.toArray(), time.toArray())
     }
 
