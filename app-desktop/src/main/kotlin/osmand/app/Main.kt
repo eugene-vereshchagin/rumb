@@ -1,5 +1,6 @@
 package osmand.app
 
+import osmand.model.shape
 import java.io.File
 import androidx.compose.ui.graphics.toComposeImageBitmap
 
@@ -534,7 +535,18 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
             intArrayOf(osmand.bridge.MercatorMath.y31(sel.lat), osmand.bridge.MercatorMath.y31(moved.first)),
             0xE02E6B4F.toInt(), 3f, dashPx = doubleArrayOf(8.0, 6.0))), emptyList(), osmand.bridge.LayerOrder.TARGETS)
     }
-    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, moved, found, visit?.id, stop, px, ringLift) {
+    // в «Дублях» — обе точки выбранной пары поверх всего (их группа может быть скрыта на карте)
+    val dupes = screen.cleanup.dupShown?.takeIf { screen.panel == Panel.VISITS && screen.cleanup.tab == 1 }
+    val dupFocus = dupes?.toList()?.firstOrNull { it.id == screen.cleanup.dupFocus }
+    LaunchedEffect(dupes, px, data.revision) {
+        val dots = dupes?.toList().orEmpty().mapIndexed { i, p ->
+            val g = data.group(p)
+            val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
+            osmand.bridge.MapPointMarker(996000 + i, p.lat, p.lon, MarkerIcons.marker(p.icon ?: g?.icon, color, p.shape, (s.pointSize * px).toInt()))
+        }
+        map.setLayer("cleanup-dupes", emptyList(), dots, osmand.bridge.LayerOrder.TARGETS)
+    }
+    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, moved, found, visit?.id, stop, dupFocus?.id, px, ringLift) {
         when {
             selected != null -> (moved ?: (selected.lat to selected.lon)).let { (la, lo) ->
                 map.setHighlight(la, lo, MarkerIcons.ring((44 * px).toInt(), 0xFF2E6B4F.toInt(), if (moved != null) 0 else ringLift))
@@ -542,6 +554,7 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
             visit != null -> map.setHighlight(visit.lat, visit.lon, MarkerIcons.ring((44 * px).toInt(), 0xFFD84315.toInt(), ringLift))
             found != null -> map.setHighlight(found.lat, found.lon, MarkerIcons.pin((30 * px).toInt(), 0xFFD84315.toInt()))
             stop != null -> map.setHighlight(stop.first, stop.second, MarkerIcons.pin((30 * px).toInt(), 0xFFD84315.toInt()))
+            dupFocus != null -> map.setHighlight(dupFocus.lat, dupFocus.lon, MarkerIcons.ring((44 * px).toInt(), 0xFFD84315.toInt()))
             else -> map.setHighlight(null, null, null)
         }
     }

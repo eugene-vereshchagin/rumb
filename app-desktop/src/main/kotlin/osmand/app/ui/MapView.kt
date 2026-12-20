@@ -72,6 +72,7 @@ fun MapView(
                 var lastClickTime = 0L
                 var lastClickPos = Offset.Zero
                 var grabbed = false
+                var lastMoveTime = 0L
                 awaitPointerEventScope {
                     while (true) {
                         val e = awaitPointerEvent()
@@ -103,6 +104,7 @@ fun MapView(
                                 } else {
                                     map.panBy(d.x, d.y)
                                     tracker.addPosition(ch.uptimeMillis, ch.position)
+                                    lastMoveTime = ch.uptimeMillis
                                 }
                                 ch.consume()
                             }
@@ -115,9 +117,15 @@ fun MapView(
                                 if (rotating && !moved) {
                                     contextTap(ch.position)
                                 } else if (!rotating && moved) {
+                                    // отпускание — тоже отсчёт: остановился и отпустил — скорость ноль;
+                                    // после паузы инерции нет вовсе; скорость ограничена (иначе два
+                                    // события с близким временем давали прыжок за тысячи километров)
+                                    tracker.addPosition(ch.uptimeMillis, ch.position)
                                     val v = tracker.calculateVelocity()
-                                    if (hypot(v.x, v.y) > 300f) {
-                                        inertia = scope.launch { fling(map, v.x, v.y) }
+                                    val speed = hypot(v.x, v.y)
+                                    if (speed > 300f && ch.uptimeMillis - lastMoveTime < 80) {
+                                        val k = if (speed > MAX_FLING) MAX_FLING / speed else 1f
+                                        inertia = scope.launch { fling(map, v.x * k, v.y * k) }
                                     }
                                 } else if (!rotating && !moved) {
                                     // двойной щелчок — приблизить в точке
@@ -162,12 +170,17 @@ fun MapView(
     }
 }
 
+/** Наибольшая скорость инерции, пикселей в секунду: дальше ~1000 px карта по инерции не уходит. */
+private const val MAX_FLING = 3500f
+
 /** Инерция после перетаскивания: скорость затухает за ~0,3 с. */
 private suspend fun fling(map: MapController, vx0: Float, vy0: Float) {
     var vx = vx0
     var vy = vy0
     var t = System.nanoTime()
-    while (kotlinx.coroutines.currentCoroutineContext().isActive && hypot(vx, vy) > 20f) {
+    val jumps = map.jumps
+    // карту перевели из кода (к точке, к области) — инерция больше не нужна
+    while (kotlinx.coroutines.currentCoroutineContext().isActive && hypot(vx, vy) > 20f && map.jumps == jumps) {
         delay(16)
         val now = System.nanoTime()
         val dt = (now - t) / 1e9f

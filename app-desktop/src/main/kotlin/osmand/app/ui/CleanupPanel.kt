@@ -69,6 +69,9 @@ class CleanupSelection {
     /** Выбранная пара дублей (ключ) и её место в списке — после разбора берётся следующая. */
     var dupKey by mutableStateOf<String?>(null)
     var dupIndex = 0
+    /** Пара на карте: обе точки рисуются поверх всего (даже из скрытых групп); [dupFocus] — обведена кольцом. */
+    var dupShown by mutableStateOf<Pair<Point, Point>?>(null)
+    var dupFocus by mutableStateOf<String?>(null)
     /** Разбор импорта: открытая папка, выбранная точка и её место; недавние группы. */
     var impSource by mutableStateOf<String?>(null)
     var impPointId by mutableStateOf<String?>(null)
@@ -156,6 +159,8 @@ private fun DuplicatesTab(places: PlacesController, map: MapController, s: AppSe
     val focus = remember { FocusRequester() }
     val current = pairs.firstOrNull { it.key == sel.dupKey } ?: pairs.getOrNull(sel.dupIndex.coerceAtMost(pairs.size - 1).coerceAtLeast(0))
     LaunchedEffect(current?.key) {
+        sel.dupShown = current?.let { it.a to it.b }
+        sel.dupFocus = null
         current ?: return@LaunchedEffect
         sel.dupKey = current.key
         sel.dupIndex = pairs.indexOf(current)
@@ -198,7 +203,7 @@ private fun DuplicatesTab(places: PlacesController, map: MapController, s: AppSe
         LazyColumn(Modifier.weight(1f)) {
             items(pairs, key = { it.key }) { pr ->
                 if (pr.key == current?.key) {
-                    PairCard(pr, data, s, onShow = { p -> map.showPoint(p.lat, p.lon, 18f); runCatching { focus.requestFocus() } }, onMergeLeft = { mergeLeft(pr) }, onMergeRight = { mergeRight(pr) }, onDistinct = { distinct(pr) },
+                    PairCard(pr, data, s, onShow = { p -> sel.dupFocus = p.id; map.showPoint(p.lat, p.lon, 18f); runCatching { focus.requestFocus() } }, onMergeLeft = { mergeLeft(pr) }, onMergeRight = { mergeRight(pr) }, onDistinct = { distinct(pr) },
                         onDeleteLeft = { done(); places.deletePointUndoable(pr.a.id) }, onDeleteRight = { done(); places.deletePointUndoable(pr.b.id) })
                 } else {
                     Row(Modifier.fillMaxWidth().clickable { sel.dupKey = pr.key }.padding(horizontal = 16.dp, vertical = 8.dp),

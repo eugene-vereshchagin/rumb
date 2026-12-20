@@ -134,21 +134,28 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     fun setOnline(l: osmand.bridge.OnlineLayer) = thread.post { setOnline(l, File(AppPaths.cacheDir, "tiles")) }
     /** Перечитать папку карт (после скачивания или удаления). */
     fun rescanMaps(obf: Boolean = true, heights: Boolean = true) = thread.post { setMapsDir(mapsDir, force = true, obf = obf, heights = heights) }
-    fun goTo(camera: Camera) = thread.post { setCamera(camera) }
+    fun goTo(camera: Camera) = jump { setCamera(camera) }
 
     /** Слева карту закрывает панель (пикселей): точки и треки показываются правее неё. */
     @Volatile
     var leftInsetPx: Float = 0f
 
+    /** Растёт при каждом переходе карты из кода: инерция перетаскивания на нём останавливается. */
+    @Volatile
+    var jumps = 0
+        private set
+
+    private fun jump(block: osmand.bridge.MapRenderSession.() -> Unit) { jumps++; thread.post(block) }
+
     /** Перейти к точке; зум — не меньше [minZoom]. */
-    fun showPoint(lat: Double, lon: Double, minZoom: Float = 14f) = thread.post {
+    fun showPoint(lat: Double, lon: Double, minZoom: Float = 14f) = jump {
         setLatLon(lat, lon)
         if (zoom < minZoom) setZoomLevel(minZoom)
         if (leftInsetPx > 0) panBy(leftInsetPx / 2, 0f)
     }
 
     /** Показать область целиком (с полями) — по размеру окна карты. */
-    fun showArea(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double) = thread.post {
+    fun showArea(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double) = jump {
         setLatLon((minLat + maxLat) / 2, (minLon + maxLon) / 2)
         val w = maxOf(width - leftInsetPx.toInt(), 1) * 0.8
         val h = maxOf(height, 1) * 0.8
