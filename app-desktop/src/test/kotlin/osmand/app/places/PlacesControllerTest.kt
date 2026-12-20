@@ -107,6 +107,25 @@ class PlacesControllerTest {
     }
 
     @Test
+    fun pointFromPhoto() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        val png = File(dir, "shot.png").also { ImageIO.write(BufferedImage(800, 600, BufferedImage.TYPE_INT_RGB), "png", it) }
+        assertEquals("not an image", c.createPointWithPhotos(point("bad"), listOf(File(dir, "t.txt").also { it.writeText("x") })))
+        assertNull(c.createPointWithPhotos(point("ph", "Фото"), listOf(png)))
+        waitFor("точка с фото") { c.data.value.points.any { it.id == "ph" && it.photos.size == 1 } }
+        assertNotNull(c.photoFile("ph", c.data.value.points.first { it.id == "ph" }.photos.first()))
+        assertEquals(1, history().count { it == "Точка «Фото» из фото" })
+        // перетаскивание с Linux: только text/uri-list
+        val uriList = java.awt.datatransfer.DataFlavor("text/uri-list;class=java.lang.String")
+        val tr = object : java.awt.datatransfer.Transferable {
+            override fun getTransferDataFlavors() = arrayOf(uriList)
+            override fun isDataFlavorSupported(f: java.awt.datatransfer.DataFlavor) = f == uriList
+            override fun getTransferData(f: java.awt.datatransfer.DataFlavor): Any = png.toURI().toString() + "\r\n"
+        }
+        assertEquals(listOf(png.absoluteFile), osmand.app.ui.droppedFiles(tr).map { it.absoluteFile })
+    }
+
+    @Test
     fun photos() = runBlocking {
         waitFor("хранилище") { File(dir, "store/.git").isDirectory }
         c.savePoint(point("p"), "новая").join()

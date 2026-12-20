@@ -1,5 +1,8 @@
 package osmand.app.ui
 
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import kotlinx.coroutines.flow.debounce
 
 import kotlinx.coroutines.Dispatchers
@@ -144,6 +147,8 @@ class ScreenState {
     val search = SearchSelection()
     val visits = VisitsSelection()
     val cleanup = CleanupSelection()
+    /** Фото, брошенные на карту, — ждут разбора. */
+    val photoDrop = PhotoDropState()
     /** Карта ведётся за своим местом (до первого сдвига мышью). */
     var following by mutableStateOf(false)
     var importOpen by mutableStateOf(false)
@@ -191,6 +196,11 @@ fun MainScreen(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val uiScope = androidx.compose.runtime.rememberCoroutineScope()
     if (screen.importOpen) ImportDialog(places, onClose = { screen.importOpen = false })
+    if (screen.photoDrop.photos.isNotEmpty()) {
+        PhotoDropDialog(places, placesData, s, screen.photoDrop, s.newPointStatus, screen.places.lastGroupId) { id ->
+            screen.places.draft = null; screen.places.trackId = null; screen.places.pointId = id; screen.panel = Panel.MY_PLACES
+        }
+    }
     // ширина боковой панели: при перетаскивании — своя, в настройки — по отпусканию
     var dragWidth by remember { mutableStateOf<Float?>(null) }
     // «Большая чистка» — на пол-окна (сравнение рядом), карта справа
@@ -355,7 +365,25 @@ fun MainScreen(
             }
             }
         }
-        Box(Modifier.weight(1f).fillMaxHeight()) {
+        var mapOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        val dropTarget = remember {
+            object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+                @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+                override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+                    val e = event.nativeEvent as? java.awt.dnd.DropTargetDropEvent ?: return false
+                    val files = droppedFiles(e.transferable)
+                    if (files.isEmpty()) return false
+                    // место на карте, куда бросили: AWT — в точках окна, карта — в пикселях от своего угла
+                    val x = e.location.x * density.density - mapOrigin.x
+                    val y = e.location.y * density.density - mapOrigin.y
+                    map.locate(x, y) { ll, _ -> uiScope.launch { screen.photoDrop.accept(files, ll) } }
+                    return true
+                }
+            }
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()
+            .onGloballyPositioned { mapOrigin = it.positionInWindow() }
+            .dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget)) {
             val uiLangNow = LocalStrings.current.locale.language
             MapView(map, onUserMove = { screen.following = false; tipId = null }, onHover = { pos ->
                 val wantCursor = s.widgets.any { it.kind == osmand.app.WidgetKind.COORDS_CURSOR }

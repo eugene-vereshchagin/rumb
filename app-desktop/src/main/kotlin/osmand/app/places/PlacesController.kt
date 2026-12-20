@@ -470,6 +470,27 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         null
     }
 
+    /**
+     * Новая своя точка [p] сразу с фото [files] (до двух) — одним коммитом; место, время и камера
+     * снимков — в `photoInfo`. Ошибка — текстом, иначе null.
+     */
+    suspend fun createPointWithPhotos(p: Point, files: List<File>): String? = withContext(ioDispatcher) {
+        val s = store ?: return@withContext "no store"
+        val shots = files.take(osmand.model.store.Photos.MAX_PER_POINT).mapNotNull { f ->
+            val jpeg = osmand.model.store.Photos.prepare(f) ?: return@mapNotNull null
+            val ex = runCatching { osmand.model.store.Photos.exif(f.readBytes()) }.getOrDefault(osmand.model.store.Photos.Exif())
+            Triple(osmand.model.newId() + ".jpg", jpeg, osmand.model.PhotoInfo(ex.lat, ex.lon, ex.ele, ex.time, ex.camera).takeIf { it != osmand.model.PhotoInfo() })
+        }
+        if (shots.isEmpty()) return@withContext "not an image"
+        val point = p.copy(photos = shots.map { it.first }, photoInfo = shots.mapNotNull { (n, _, i) -> i?.let { n to it } }.toMap())
+        s.change("Точка «${point.name}» из фото") {
+            shots.forEach { (n, jpeg, _) -> putPhoto(point.id, n, jpeg) }
+            put(point)
+        }
+        publish()
+        null
+    }
+
     fun removePhoto(pointId: String, name: String) = scope.launch {
         val (ds, id) = storeOf(pointId) ?: return@launch
         val pt = ds.point(id) ?: return@launch
