@@ -58,6 +58,18 @@ data class StopsState(
     val stops: List<osmand.model.visits.TrackStop> = emptyList(),
 )
 
+/** План и записанный трек, прошедший по нему: доля длины плана 0…1. */
+data class PlanMatch(val planId: String, val trackId: String, val coverage: Double)
+
+/** «План пройден?»: ход проверки и лучшие совпадения планов (от 30 %). */
+data class PlansState(
+    val running: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val checked: Boolean = false,
+    val matches: List<PlanMatch> = emptyList(),
+)
+
 /** Последнее действие «Большой чистки»: прежние точки, добавленные фото (точка, имя), прежние решения. */
 class CleanupUndo(
     val label: String,
@@ -68,6 +80,8 @@ class CleanupUndo(
     val newGroup: Group? = null,
     /** Точка, созданная этим действием: при отмене помечается удалённой. */
     val newPoint: Point? = null,
+    /** Прежние треки. */
+    val beforeTracks: List<Track> = emptyList(),
 )
 
 /** Общий репозиторий с друзьями: свой id (папка), имя для показа, адрес. */
@@ -754,6 +768,54 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         _cleanupUndo.value = CleanupUndo(label, newPoint = p)
     }
 
+    /** Сохранить треки одним коммитом с отменой (переименование, слияние, «план пройден»). */
+    fun saveTracksUndoable(list: List<Track>, label: String, distinct: Pair<String, String>? = null) = scope.launch {
+        val s = store ?: return@launch
+        val before = list.mapNotNull { s.track(it.id) }
+        val old = s.cleanupDecisions
+        s.change(label) {
+            list.forEach { put(it) }
+            distinct?.let { (a, b) -> put(old.copy(distinct = old.distinct + osmand.model.cleanup.CleanupDecisions.pairKey(a, b))) }
+        }
+        publish()
+        _cleanupUndo.value = CleanupUndo(label, beforeTracks = before, distinct = old)
+    }
+
+    private val _plans = MutableStateFlow(PlansState())
+    /** Пройденные планы. */
+    val plans: StateFlow<PlansState> = _plans
+
+    /** Для каждого плана — записанный трек, прошедший по нему больше всего (от 30 %); фоном. */
+    fun checkPlans() {
+        if (_plans.value.running) return
+        scope.launch {
+            val s = store ?: return@launch
+            val live = s.allTracks.filter { !it.deleted }
+            val plans = live.filter { it.kind == osmand.model.TrackKind.PLAN }
+            val recs = live.filter { it.kind == osmand.model.TrackKind.RECORDED }
+            _plans.value = _plans.value.copy(running = true, done = 0, total = plans.size)
+            val found = withContext(Dispatchers.Default) {
+                val out = ArrayList<PlanMatch>()
+                plans.forEachIndexed { i, plan ->
+                    runCatching {
+                        val pt = s.trackFile(plan.id).inputStream().buffered().use { osmand.model.gpx.GpxReader.readTimeline(it, routeFallback = true) }
+                        var best: PlanMatch? = null
+                        for (r in recs) {
+                            if (!osmand.model.visits.TrackMatch.bboxOverlap(plan, r)) continue
+                            val rt = runCatching { s.trackFile(r.id).inputStream().buffered().use { osmand.model.gpx.GpxReader.readTimeline(it) } }.getOrNull() ?: continue
+                            val c = osmand.model.visits.TrackMatch.coverage(pt, rt)
+                            if (c >= 0.3 && c > (best?.coverage ?: 0.0)) best = PlanMatch(plan.id, r.id, c)
+                        }
+                        best?.let { out += it }
+                    }
+                    _plans.value = _plans.value.copy(done = i + 1)
+                }
+                out
+            }
+            _plans.value = PlansState(running = false, done = plans.size, total = plans.size, checked = true, matches = found)
+        }
+    }
+
     /** Отменить последнее действие чистки — новым коммитом. */
     fun undoCleanup() = scope.launch {
         val s = store ?: return@launch
@@ -764,6 +826,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
             u.distinct?.let { put(it) }
             u.newGroup?.let { put(it.copy(deleted = true)) }
             u.newPoint?.let { put(it.copy(deleted = true)) }
+            u.beforeTracks.forEach { put(it) }
         }
         publish()
         _cleanupUndo.value = null

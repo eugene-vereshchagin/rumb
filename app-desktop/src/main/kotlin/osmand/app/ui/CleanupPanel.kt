@@ -79,6 +79,10 @@ class CleanupSelection {
     var stopIndex = 0
     /** Место выбранной стоянки — булавкой на карте. */
     var stopShown by mutableStateOf<Pair<Double, Double>?>(null)
+    /** Треки: подвкладка (имена, дубли, планы), порог «план пройден» %, треки на карте. */
+    var trackSub by mutableStateOf(0)
+    var planMin by mutableStateOf(80)
+    var tracksShown by mutableStateOf<List<String>>(emptyList())
 }
 
 /**
@@ -95,6 +99,8 @@ fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, v
     val folders = remember(data.revision) { importFolders(data) }
     val stopsState by places.stops.collectAsState()
     val stops = remember(data.revision, stopsState.stops, sel.stopMinutes) { stopPlaces(places, data, stopsState.stops, sel.stopMinutes) }
+    val plansState by places.plans.collectAsState()
+    val trackIssues = remember(data.revision, plansState.matches, sel.planMin) { trackIssues(places, data, plansState.matches, sel.planMin) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -103,6 +109,7 @@ fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, v
             FilterChip(sel.tab == 1, onClick = { sel.tab = 1 }, label = { Text(t("app_cleanup_dupes") + " · ${pairs.size}") })
             FilterChip(sel.tab == 3, onClick = { sel.tab = 3 },
                 label = { Text(t("app_cleanup_stops") + if (stopsState.checked) " · ${stops.size}" else "") })
+            FilterChip(sel.tab == 4, onClick = { sel.tab = 4 }, label = { Text(t("app_cleanup_tracks") + " · ${trackIssues.size}") })
             FilterChip(sel.tab == 2, onClick = { sel.tab = 2 }, label = { Text(t("app_cleanup_import") + " · ${folders.sumOf { it.points.size }}") })
         }
         undo?.let { u ->
@@ -120,7 +127,8 @@ fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, v
             0 -> VisitsPanel(places, map, s, visits)
             1 -> DuplicatesTab(places, map, s, data, pairs, sel)
             2 -> ImportSortTab(places, map, data, folders, sel)
-            else -> StopsTab(places, map, s, data, stops, sel)
+            3 -> StopsTab(places, map, s, data, stops, sel)
+            else -> TracksCleanupTab(places, map, s, data, trackIssues, sel)
         }
     }
 }

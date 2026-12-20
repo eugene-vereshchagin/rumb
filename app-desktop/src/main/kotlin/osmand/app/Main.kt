@@ -489,9 +489,11 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     }
     // выбранный трек — поверх остальных, толще и с тёмной обводкой
     val selTrack = screen.places.trackId?.takeIf { screen.panel == Panel.MY_PLACES }
-    LaunchedEffect(selTrack, linesRev, px, s.trackColoring) {
+    // в «Большой чистке» на вкладке «Треки» — выбранные треки (план и запись по нему)
+    val cleanupTracks = screen.cleanup.tracksShown.takeIf { screen.panel == Panel.VISITS && screen.cleanup.tab == 4 }.orEmpty()
+    LaunchedEffect(selTrack, cleanupTracks, linesRev, px, s.trackColoring) {
         val colored = if (selTrack != null && s.trackColoring != osmand.app.TrackColoring.NONE) coloredTrack(places, selTrack, s.trackColoring, 8f * px) else null
-        val lines = colored ?: selTrack?.let { places.shownTrackLines(it) }.orEmpty().map {
+        val lines = colored ?: (listOfNotNull(selTrack) + cleanupTracks).flatMap { places.shownTrackLines(it) }.map {
             osmand.bridge.MapTrackLine(it.id, it.x31, it.y31, it.argb, 8f * px, outlineArgb = 0xE0202020.toInt())
         }
         map.setLayer("selected-track", lines, emptyList(), osmand.bridge.LayerOrder.SELECTED_TRACK)

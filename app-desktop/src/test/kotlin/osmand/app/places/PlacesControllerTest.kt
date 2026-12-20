@@ -88,6 +88,25 @@ class PlacesControllerTest {
     }
 
     @Test
+    fun tracksUndoable() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        val a = osmand.model.Track(id = "ta", name = "000TEST 2013.08.17 Пруды", sha256 = "h")
+        val b = osmand.model.Track(id = "tb", name = "2013-08-17 Пруды", sha256 = "h")
+        for (id in listOf("ta", "tb")) File(dir, "store/tracks/$id.gpx").apply { parentFile.mkdirs() }.writeText("<gpx/>")
+        c.saveTrack(a, "трек a").join(); c.saveTrack(b, "трек b").join()
+        waitFor("треки") { c.data.value.tracks.size == 2 }
+        // оставить b, удалить a — одним коммитом; отмена возвращает a
+        c.saveTracksUndoable(listOf(b.copy(tags = listOf("x")), a.copy(deleted = true)), "Чистка: оставлен b").join()
+        waitFor("удалён") { c.data.value.tracks.none { it.id == "ta" } }
+        assertEquals(1, history().count { it == "Чистка: оставлен b" })
+        c.undoCleanup().join()
+        waitFor("отмена") { c.data.value.tracks.any { it.id == "ta" } && c.data.value.tracks.first { it.id == "tb" }.tags.isEmpty() }
+        // «разные» — только решение
+        c.saveTracksUndoable(emptyList(), "Чистка: разные", "ta" to "tb").join()
+        waitFor("разные") { "ta|tb" in c.distinctPairs() }
+    }
+
+    @Test
     fun photos() = runBlocking {
         waitFor("хранилище") { File(dir, "store/.git").isDirectory }
         c.savePoint(point("p"), "новая").join()
