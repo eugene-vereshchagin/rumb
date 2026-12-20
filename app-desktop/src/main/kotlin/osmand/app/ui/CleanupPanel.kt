@@ -198,7 +198,7 @@ private fun DuplicatesTab(places: PlacesController, map: MapController, s: AppSe
         LazyColumn(Modifier.weight(1f)) {
             items(pairs, key = { it.key }) { pr ->
                 if (pr.key == current?.key) {
-                    PairCard(pr, data, s, onMergeLeft = { mergeLeft(pr) }, onMergeRight = { mergeRight(pr) }, onDistinct = { distinct(pr) },
+                    PairCard(pr, data, s, onShow = { p -> map.showPoint(p.lat, p.lon, 18f); runCatching { focus.requestFocus() } }, onMergeLeft = { mergeLeft(pr) }, onMergeRight = { mergeRight(pr) }, onDistinct = { distinct(pr) },
                         onDeleteLeft = { done(); places.deletePointUndoable(pr.a.id) }, onDeleteRight = { done(); places.deletePointUndoable(pr.b.id) })
                 } else {
                     Row(Modifier.fillMaxWidth().clickable { sel.dupKey = pr.key }.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -220,7 +220,7 @@ private fun DuplicatesTab(places: PlacesController, map: MapController, s: AppSe
 /** Выбранная пара: поля рядом и действия. */
 @Composable
 private fun PairCard(
-    pr: DuplicatePair, data: PlacesData, s: AppSettings,
+    pr: DuplicatePair, data: PlacesData, s: AppSettings, onShow: (Point) -> Unit,
     onMergeLeft: () -> Unit, onMergeRight: () -> Unit, onDistinct: () -> Unit, onDeleteLeft: () -> Unit, onDeleteRight: () -> Unit,
 ) {
     val t = LocalStrings.current
@@ -233,6 +233,12 @@ private fun PairCard(
             PointTitle(a, data, Modifier.weight(1f))
             Spacer(Modifier.width(12.dp))
             PointTitle(b, data, Modifier.weight(1f))
+        }
+        // по описанию не всегда понятно, о какой точке речь: подвести карту к каждой отдельно
+        Row {
+            TextButton(onClick = { onShow(a) }, modifier = Modifier.weight(1f)) { Text("⌖ " + t("app_cleanup_show_on_map")) }
+            Spacer(Modifier.width(12.dp))
+            TextButton(onClick = { onShow(b) }, modifier = Modifier.weight(1f)) { Text("⌖ " + t("app_cleanup_show_on_map")) }
         }
         fun rowOf(key: String, f: (Point) -> String?): Triple<String, String?, String?>? {
             val l = f(a)?.takeIf { it.isNotBlank() }; val r = f(b)?.takeIf { it.isNotBlank() }
