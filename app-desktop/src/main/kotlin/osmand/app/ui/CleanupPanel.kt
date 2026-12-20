@@ -73,6 +73,12 @@ class CleanupSelection {
     var impPointId by mutableStateOf<String?>(null)
     var impIndex = 0
     var recentGroups by mutableStateOf<List<String>>(emptyList())
+    /** Стоянки: порог, минуты; выбранная (ключ первой стоянки места) и её место в списке. */
+    var stopMinutes by mutableStateOf(180)
+    var stopKey by mutableStateOf<String?>(null)
+    var stopIndex = 0
+    /** Место выбранной стоянки — булавкой на карте. */
+    var stopShown by mutableStateOf<Pair<Double, Double>?>(null)
 }
 
 /**
@@ -87,12 +93,16 @@ fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, v
     val undo by places.cleanupUndo.collectAsState()
     val pairs = remember(data.revision, sel.dupRadius, sel.dupOnlyImport) { duplicatePairs(places, data, sel) }
     val folders = remember(data.revision) { importFolders(data) }
+    val stopsState by places.stops.collectAsState()
+    val stops = remember(data.revision, stopsState.stops, sel.stopMinutes) { stopPlaces(places, data, stopsState.stops, sel.stopMinutes) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(sel.tab == 0, onClick = { sel.tab = 0 },
                 label = { Text(t("app_cleanup_visits") + if (vst.checked) " · ${vst.suggestions.size}" else "") })
             FilterChip(sel.tab == 1, onClick = { sel.tab = 1 }, label = { Text(t("app_cleanup_dupes") + " · ${pairs.size}") })
+            FilterChip(sel.tab == 3, onClick = { sel.tab = 3 },
+                label = { Text(t("app_cleanup_stops") + if (stopsState.checked) " · ${stops.size}" else "") })
             FilterChip(sel.tab == 2, onClick = { sel.tab = 2 }, label = { Text(t("app_cleanup_import") + " · ${folders.sumOf { it.points.size }}") })
         }
         undo?.let { u ->
@@ -109,7 +119,8 @@ fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, v
         when (sel.tab) {
             0 -> VisitsPanel(places, map, s, visits)
             1 -> DuplicatesTab(places, map, s, data, pairs, sel)
-            else -> ImportSortTab(places, map, data, folders, sel)
+            2 -> ImportSortTab(places, map, data, folders, sel)
+            else -> StopsTab(places, map, s, data, stops, sel)
         }
     }
 }

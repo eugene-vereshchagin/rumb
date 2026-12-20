@@ -49,6 +49,15 @@ data class VisitsState(
 
 class VisitsUndo(val before: List<Point>, val count: Int)
 
+/** Стоянки на треках (от 30 минут): ход поиска и найденное. */
+data class StopsState(
+    val running: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val checked: Boolean = false,
+    val stops: List<osmand.model.visits.TrackStop> = emptyList(),
+)
+
 /** Последнее действие «Большой чистки»: прежние точки, добавленные фото (точка, имя), прежние решения. */
 class CleanupUndo(
     val label: String,
@@ -57,6 +66,8 @@ class CleanupUndo(
     val distinct: osmand.model.cleanup.CleanupDecisions? = null,
     /** Группа, созданная этим действием: при отмене помечается удалённой. */
     val newGroup: Group? = null,
+    /** Точка, созданная этим действием: при отмене помечается удалённой. */
+    val newPoint: Point? = null,
 )
 
 /** Общий репозиторий с друзьями: свой id (папка), имя для показа, адрес. */
@@ -696,6 +707,53 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         _cleanupUndo.value = CleanupUndo(label, before = before, distinct = old, newGroup = newGroup)
     }
 
+    private val _stops = MutableStateFlow(StopsState())
+    /** Долгие стоянки на записанных треках. */
+    val stops: StateFlow<StopsState> = _stops
+
+    /** Найти стоянки от 30 минут на всех записанных треках (фоном, с ходом). */
+    fun findStops() {
+        if (_stops.value.running) return
+        scope.launch {
+            val s = store ?: return@launch
+            val tracks = s.allTracks.filter { !it.deleted && it.kind == osmand.model.TrackKind.RECORDED }
+            val files = tracks.associate { it.id to s.trackFile(it.id) }
+            _stops.value = _stops.value.copy(running = true, done = 0, total = tracks.size)
+            val found = withContext(Dispatchers.Default) {
+                val out = ArrayList<osmand.model.visits.TrackStop>()
+                tracks.forEachIndexed { i, tr ->
+                    runCatching {
+                        val tl = files.getValue(tr.id).inputStream().buffered().use { osmand.model.gpx.GpxReader.readTimeline(it) }
+                        out += osmand.model.visits.StopFinder.find(tr.id, tl)
+                    }
+                    if (i % 5 == 0) _stops.value = _stops.value.copy(done = i + 1)
+                }
+                out
+            }
+            _stops.value = StopsState(running = false, done = tracks.size, total = tracks.size, checked = true, stops = found)
+        }
+    }
+
+    /** Стоянки «не предлагать». */
+    fun ignoredStops(): Set<String> = store?.cleanupDecisions?.ignoredStops.orEmpty()
+
+    /** Не предлагать стоянки [keys]. */
+    fun ignoreStops(keys: Collection<String>, label: String) = scope.launch {
+        val s = store ?: return@launch
+        val old = s.cleanupDecisions
+        s.change(label) { put(old.copy(ignoredStops = old.ignoredStops + keys)) }
+        publish()
+        _cleanupUndo.value = CleanupUndo(label, distinct = old)
+    }
+
+    /** Создать точку на месте стоянки одним коммитом (отмена — пометкой «удалена»). */
+    fun createPoint(p: Point, label: String) = scope.launch {
+        val s = store ?: return@launch
+        s.change(label) { put(p) }
+        publish()
+        _cleanupUndo.value = CleanupUndo(label, newPoint = p)
+    }
+
     /** Отменить последнее действие чистки — новым коммитом. */
     fun undoCleanup() = scope.launch {
         val s = store ?: return@launch
@@ -705,6 +763,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
             u.before.forEach { put(it) }
             u.distinct?.let { put(it) }
             u.newGroup?.let { put(it.copy(deleted = true)) }
+            u.newPoint?.let { put(it.copy(deleted = true)) }
         }
         publish()
         _cleanupUndo.value = null

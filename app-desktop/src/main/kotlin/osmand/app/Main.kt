@@ -505,6 +505,8 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     val found = screen.search.selected?.takeIf { screen.panel == Panel.SEARCH }
     // в «Был тут?» — точка из выбранного предложения
     val visit = screen.visits.shown?.takeIf { screen.panel == Panel.VISITS && screen.cleanup.tab == 0 }?.let { v -> data.points.firstOrNull { it.id == v.pointId } }
+    // в «Стоянках» — место выбранной стоянки
+    val stop = screen.cleanup.stopShown?.takeIf { screen.panel == Panel.VISITS && screen.cleanup.tab == 3 }
     // у булавок кольцо — вокруг головки, а не на острие (как в MarkerIcons.render: головка на 0.95 размера выше)
     val ringLift = if (osmand.app.OwnMark.PIN_OWN in s.ownMarks) (s.pointSize * px * 0.95f).toInt() else 0
     // выбранную точку можно тащить мышью; пока не сохранили — кольцо на новом месте и пунктир от старого
@@ -517,13 +519,14 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
             intArrayOf(osmand.bridge.MercatorMath.y31(sel.lat), osmand.bridge.MercatorMath.y31(moved.first)),
             0xE02E6B4F.toInt(), 3f, dashPx = doubleArrayOf(8.0, 6.0))), emptyList(), osmand.bridge.LayerOrder.TARGETS)
     }
-    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, moved, found, visit?.id, px, ringLift) {
+    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, moved, found, visit?.id, stop, px, ringLift) {
         when {
             selected != null -> (moved ?: (selected.lat to selected.lon)).let { (la, lo) ->
                 map.setHighlight(la, lo, MarkerIcons.ring((44 * px).toInt(), 0xFF2E6B4F.toInt(), if (moved != null) 0 else ringLift))
             }
             visit != null -> map.setHighlight(visit.lat, visit.lon, MarkerIcons.ring((44 * px).toInt(), 0xFFD84315.toInt(), ringLift))
             found != null -> map.setHighlight(found.lat, found.lon, MarkerIcons.pin((30 * px).toInt(), 0xFFD84315.toInt()))
+            stop != null -> map.setHighlight(stop.first, stop.second, MarkerIcons.pin((30 * px).toInt(), 0xFFD84315.toInt()))
             else -> map.setHighlight(null, null, null)
         }
     }

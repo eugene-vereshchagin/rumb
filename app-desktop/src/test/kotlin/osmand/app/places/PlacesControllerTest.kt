@@ -75,6 +75,19 @@ class PlacesControllerTest {
     }
 
     @Test
+    fun stopPointAndIgnore() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        c.createPoint(point("n", "Ночёвка"), "Чистка: точка").join()
+        waitFor("точка") { c.data.value.points.any { it.id == "n" } }
+        c.undoCleanup().join()
+        waitFor("отмена") { c.data.value.points.none { it.id == "n" } }
+        c.ignoreStops(listOf("t@1", "t@2"), "Чистка: не нужна").join()
+        waitFor("не нужна") { c.ignoredStops() == setOf("t@1", "t@2") }
+        c.undoCleanup().join()
+        waitFor("отмена 2") { c.ignoredStops().isEmpty() }
+    }
+
+    @Test
     fun photos() = runBlocking {
         waitFor("хранилище") { File(dir, "store/.git").isDirectory }
         c.savePoint(point("p"), "новая").join()
