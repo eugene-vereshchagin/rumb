@@ -55,6 +55,8 @@ class CleanupUndo(
     val before: List<Point> = emptyList(),
     val addedPhotos: List<Pair<String, String>> = emptyList(),
     val distinct: osmand.model.cleanup.CleanupDecisions? = null,
+    /** Группа, созданная этим действием: при отмене помечается удалённой. */
+    val newGroup: Group? = null,
 )
 
 /** Общий репозиторий с друзьями: свой id (папка), имя для показа, адрес. */
@@ -673,6 +675,27 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         _cleanupUndo.value = CleanupUndo(label, before = listOf(p))
     }
 
+    /** Запомненные группы папок импорта: «Яндекс › Еда» → id группы. */
+    fun importGroups(): Map<String, String> = store?.cleanupDecisions?.importGroups.orEmpty()
+
+    /**
+     * Перенести свои точки [ids] в группу [groupId] одним коммитом; [newGroup] — сначала создать её.
+     * [source] — папка импорта: запомнить, что она разбирается в эту группу.
+     */
+    fun moveToGroup(ids: List<String>, groupId: String, source: String?, label: String, newGroup: Group? = null) = scope.launch {
+        val s = store ?: return@launch
+        val before = ids.mapNotNull { s.point(it) }.filter { it.groupId != groupId }
+        if (before.isEmpty() && newGroup == null) return@launch
+        val old = s.cleanupDecisions
+        s.change(label) {
+            newGroup?.let { put(it) }
+            before.forEach { put(it.copy(groupId = groupId)) }
+            if (source != null && old.importGroups[source] != groupId) put(old.copy(importGroups = old.importGroups + (source to groupId)))
+        }
+        publish()
+        _cleanupUndo.value = CleanupUndo(label, before = before, distinct = old, newGroup = newGroup)
+    }
+
     /** Отменить последнее действие чистки — новым коммитом. */
     fun undoCleanup() = scope.launch {
         val s = store ?: return@launch
@@ -681,6 +704,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
             u.addedPhotos.forEach { (pid, n) -> removePhoto(pid, n) }
             u.before.forEach { put(it) }
             u.distinct?.let { put(it) }
+            u.newGroup?.let { put(it.copy(deleted = true)) }
         }
         publish()
         _cleanupUndo.value = null

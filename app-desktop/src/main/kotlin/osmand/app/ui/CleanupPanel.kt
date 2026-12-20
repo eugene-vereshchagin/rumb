@@ -68,10 +68,12 @@ class CleanupSelection {
     /** Выбранная пара дублей (ключ) и её место в списке — после разбора берётся следующая. */
     var dupKey by mutableStateOf<String?>(null)
     var dupIndex = 0
+    /** Разбор импорта: открытая папка, выбранная точка и её место; недавние группы. */
+    var impSource by mutableStateOf<String?>(null)
+    var impPointId by mutableStateOf<String?>(null)
+    var impIndex = 0
+    var recentGroups by mutableStateOf<List<String>>(emptyList())
 }
-
-/** Группа импорта — новые точки, которые сравниваются со старыми. */
-private const val IMPORT_GROUP = "Импорт"
 
 /**
  * «Большая чистка» (этап 12): разборы моих данных с действиями в одно нажатие — разобранное
@@ -84,12 +86,14 @@ fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, v
     val vst by places.visits.collectAsState()
     val undo by places.cleanupUndo.collectAsState()
     val pairs = remember(data.revision, sel.dupRadius, sel.dupOnlyImport) { duplicatePairs(places, data, sel) }
+    val folders = remember(data.revision) { importFolders(data) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(sel.tab == 0, onClick = { sel.tab = 0 },
                 label = { Text(t("app_cleanup_visits") + if (vst.checked) " · ${vst.suggestions.size}" else "") })
             FilterChip(sel.tab == 1, onClick = { sel.tab = 1 }, label = { Text(t("app_cleanup_dupes") + " · ${pairs.size}") })
+            FilterChip(sel.tab == 2, onClick = { sel.tab = 2 }, label = { Text(t("app_cleanup_import") + " · ${folders.sumOf { it.points.size }}") })
         }
         undo?.let { u ->
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -104,7 +108,8 @@ fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, v
         HorizontalDivider()
         when (sel.tab) {
             0 -> VisitsPanel(places, map, s, visits)
-            else -> DuplicatesTab(places, map, s, data, pairs, sel)
+            1 -> DuplicatesTab(places, map, s, data, pairs, sel)
+            else -> ImportSortTab(places, map, data, folders, sel)
         }
     }
 }
@@ -112,7 +117,7 @@ fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, v
 /** Пары дублей своих точек: «старая» слева (не из импорта, раньше создана). */
 private fun duplicatePairs(places: PlacesController, data: PlacesData, sel: CleanupSelection): List<DuplicatePair> {
     val own = data.points.filter { !it.deleted && data.group(it)?.from == null && !it.id.startsWith("s~") }
-    fun isImport(p: Point) = data.group(p)?.name?.startsWith(IMPORT_GROUP) == true
+    fun isImport(p: Point) = data.group(p)?.name?.startsWith(IMPORT_GROUP_NAME) == true
     return Duplicates.find(own, near = sel.dupRadius, distinct = places.distinctPairs())
         .map { pr ->
             val swap = (isImport(pr.a) && !isImport(pr.b)) ||

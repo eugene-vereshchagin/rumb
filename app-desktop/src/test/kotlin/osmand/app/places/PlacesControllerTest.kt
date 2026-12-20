@@ -51,6 +51,30 @@ class PlacesControllerTest {
     }
 
     @Test
+    fun importSortMoveRememberUndo() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        c.saveGroup(osmand.model.Group("imp", "Импорт"), "группа").join()
+        c.savePoints(listOf(point("a").copy(groupId = "imp", description = "Яндекс › Еда"),
+            point("b").copy(groupId = "imp", description = "Яндекс › Еда")), "точки").join()
+        waitFor("точки") { c.data.value.points.size == 2 }
+        // новая группа и одна точка — запомнено «Яндекс › Еда» → новая группа
+        val food = osmand.model.Group("food", "Еда")
+        c.moveToGroup(listOf("a"), "food", "Яндекс › Еда", "Чистка: a → Еда", food).join()
+        waitFor("перенос") { c.data.value.points.first { it.id == "a" }.groupId == "food" }
+        assertEquals("food", c.importGroups()["Яндекс › Еда"])
+        assertTrue(c.data.value.groups.any { it.id == "food" })
+        // отмена: точка обратно, группа удалена, папка забыта
+        c.undoCleanup().join()
+        waitFor("отмена") { c.data.value.points.first { it.id == "a" }.groupId == "imp" }
+        assertTrue(c.data.value.groups.none { it.id == "food" })
+        assertNull(c.importGroups()["Яндекс › Еда"])
+        // вся папка одним коммитом
+        c.moveToGroup(listOf("a", "b"), "imp2", "Яндекс › Еда", "Чистка: папка", osmand.model.Group("imp2", "Food")).join()
+        waitFor("папка") { c.data.value.points.all { it.groupId == "imp2" } }
+        assertEquals(1, history().count { it == "Чистка: папка" })
+    }
+
+    @Test
     fun photos() = runBlocking {
         waitFor("хранилище") { File(dir, "store/.git").isDirectory }
         c.savePoint(point("p"), "новая").join()
