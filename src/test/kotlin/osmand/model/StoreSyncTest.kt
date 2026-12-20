@@ -52,4 +52,22 @@ class StoreSyncTest {
         assertIs<SyncResult.Failed>(sa.sync())
         root.deleteRecursively()
     }
+
+    @Test
+    fun cloneIntoNewStore() {
+        val root = Files.createTempDirectory(File("build").toPath(), "clone").toFile()
+        try {
+            val server = File(root, "server.git").apply { mkdirs() }
+            StoreSync.initBare(server)
+            DataStore.open(File(root, "a")).use { it.change("точка") { put(Point(id = "p1", lat = 1.0, lon = 2.0, name = "A")) } }
+            StoreSync(File(root, "a")).apply { setRemote(server.absolutePath); sync() }
+            StoreSync.clone(server.absolutePath, File(root, "b"))
+            DataStore.open(File(root, "b")).use { assertEquals("A", it.point("p1")?.name) }
+            assertEquals(server.absolutePath, StoreSync(File(root, "b")).remote())
+            StoreSync.clone(server.absolutePath, File(root, "c"), keepRemote = false)
+            assertEquals(null, StoreSync(File(root, "c")).remote())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

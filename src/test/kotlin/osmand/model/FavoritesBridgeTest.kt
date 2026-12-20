@@ -135,4 +135,35 @@ class FavoritesBridgeTest {
         assertEquals(0x8000FF00.toInt(), FavoritesBridge.parseColor("#8000ff00"))
         assertEquals("#8000ff00", FavoritesBridge.formatColor(0x8000FF00.toInt()))
     }
+
+    @Test fun notAcceptedByOsmAndIsNotDeletedFromStore() {
+        // OsmAnd не принял точку (например, имя совпало) — в базе её нет, в хранилище она жива
+        val plan = FavoritesBridge.plan(listOf(p1), groups, emptyList(), emptyMap())
+        val base = FavoritesBridge.rebase(plan.base, emptyList())
+        assertTrue(base.isEmpty())
+        val again = FavoritesBridge.plan(listOf(p1), groups, emptyList(), base)
+        assertTrue(again.storePut.isEmpty()); assertEquals(1, again.osmandPut.size)
+    }
+
+    @Test fun osmandAltitudeDoesNotGoToStore() {
+        val (favs, base) = synced(listOf(p1))
+        val plan = FavoritesBridge.plan(listOf(p1), groups, favs.map { it.copy(ele = 512.0) }, base)
+        assertTrue(plan.storePut.isEmpty() && plan.osmandPut.isEmpty())
+    }
+
+    @Test fun afterLoadOsmAndNormalizationIsAbsorbed() {
+        // после перезапуска OsmAnd показал свой значок вместо незнакомого — это не правка
+        val s = p1.copy(icon = "location")
+        val (favs, base) = synced(listOf(s))
+        val loaded = favs.map { it.copy(icon = "suburb") }
+        val plan = FavoritesBridge.plan(listOf(s), groups, loaded, base, trustOsmAnd = false)
+        assertTrue(plan.storePut.isEmpty() && plan.osmandPut.isEmpty())
+        assertEquals("suburb", plan.base["p1"]!!.osmand.icon)
+        // дальше правка в OsmAnd другого поля — переходит, значок в хранилище не трогается
+        val plan2 = FavoritesBridge.plan(listOf(s), groups, loaded.map { it.copy(name = "Новое") }, plan.base)
+        assertEquals("Новое", plan2.storePut.single().name); assertEquals("location", plan2.storePut.single().icon)
+        // а правка хранилища после загрузки идёт в OsmAnd как обычно
+        val plan3 = FavoritesBridge.plan(listOf(s.copy(name = "Из хранилища")), groups, loaded, base, trustOsmAnd = false)
+        assertEquals("Из хранилища", plan3.osmandPut.single().fav.name)
+    }
 }

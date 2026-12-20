@@ -145,6 +145,14 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
         return StoreCommit(commit.name, Instant.ofEpochSecond(commit.commitTime.toLong()), commit.fullMessage)
     }
 
+    /**
+     * Обновить в индексе git сведения о файлах (размер, время, inode) без изменения содержимого —
+     * после того как папку хранилища скопировали с другой машины. Иначе каждая проверка
+     * перечитывает все файлы.
+     */
+    @Synchronized
+    fun refreshIndex() { git.add().addFilepattern(".").call() }
+
     /** История изменений, новые сверху. */
     fun history(limit: Int = 100): List<StoreCommit> =
         git.log().setMaxCount(limit).call().map { StoreCommit(it.name, Instant.ofEpochSecond(it.commitTime.toLong()), it.fullMessage) }

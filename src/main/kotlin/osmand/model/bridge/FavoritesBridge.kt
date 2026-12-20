@@ -1,11 +1,15 @@
 package osmand.model.bridge
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import osmand.model.Group
 import osmand.model.Point
 import osmand.model.PointStatus
 import osmand.model.newId
+import osmand.model.store.DataStore
 import osmand.model.withStatus
+import java.io.File
 import java.time.Instant
 import java.util.Locale
 
@@ -99,7 +103,13 @@ object FavoritesBridge {
     /** Форма значка: своя, иначе по статусу, иначе круг — пишется у каждой точки. */
     private fun shapeOf(p: Point) = p.background ?: p.status?.osmandBackground ?: "circle"
 
-    fun plan(points: Collection<Point>, groups: Collection<Group>, favs: List<Fav>, base: Map<String, BridgeBase>): Plan {
+    /**
+     * [trustOsmAnd] = false — сверка сразу после загрузки избранного: OsmAnd при чтении своих GPX
+     * меняет кое-что сам (незнакомый значок заменяет своим), а человек между запусками избранное
+     * не правит. Тогда расхождения полей со стороны OsmAnd в хранилище не идут, а запоминаются как
+     * его вид точки; правки хранилища и новые точки OsmAnd обрабатываются как обычно.
+     */
+    fun plan(points: Collection<Point>, groups: Collection<Group>, favs: List<Fav>, base: Map<String, BridgeBase>, trustOsmAnd: Boolean = true): Plan {
         val groupById = groups.associateBy { it.id }
         val groupByName = HashMap<String, Group>().apply { groups.filter { !it.deleted }.forEach { putIfAbsent(it.name, it) } }
         val newGroups = ArrayList<Group>()
@@ -156,7 +166,7 @@ object FavoritesBridge {
                         var s2: Point = s
                         var storeChanged = false
                         for (fld in FIELDS) {
-                            val fc = fld.get(f) != fld.get(b.osmand)
+                            val fc = trustOsmAnd && fld.get(f) != fld.get(b.osmand)
                             val sc = fld.get(sv) != fld.get(b.store)
                             if (sc) storeChanged = true
                             if (fc && !sc) s2 = fld.apply(s2, f, ::groupIdFor)
@@ -183,10 +193,27 @@ object FavoritesBridge {
         return Plan(put, del, store, newGroups, newBase, delOsm, delStore)
     }
 
-    /** База OsmAnd по прочитанному после записи: OsmAnd мог сохранить не всё как есть. */
+    /**
+     * База после записи: сторона OsmAnd — как он сохранил на деле (мог не всё как есть). Точек,
+     * которых в OsmAnd нет (не принял), в базе нет: иначе следующая сверка сочла бы их удалёнными
+     * в OsmAnd и пометила удалёнными в хранилище.
+     */
     fun rebase(base: Map<String, BridgeBase>, readBack: List<Fav>): Map<String, BridgeBase> {
         val byId = readBack.mapNotNull { f -> f.rumbId?.let { it to f.norm() } }.toMap()
-        return base.mapValues { (id, b) -> byId[id]?.let { b.copy(osmand = it) } ?: b }
+        return base.mapNotNull { (id, b) -> byId[id]?.let { id to b.copy(osmand = it) } }.toMap()
+    }
+
+    private val BASE = MapSerializer(String.serializer(), BridgeBase.serializer())
+
+    /** База прошлой сверки из файла (он лежит у приложения, не в хранилище); нет или битый — пусто. */
+    fun loadBase(file: File): Map<String, BridgeBase> =
+        if (!file.isFile) emptyMap() else runCatching { DataStore.json.decodeFromString(BASE, file.readText()) }.getOrDefault(emptyMap())
+
+    fun saveBase(file: File, base: Map<String, BridgeBase>) {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(DataStore.json.encodeToString(BASE, base))
+        if (!tmp.renameTo(file)) { tmp.copyTo(file, true); tmp.delete() }
     }
 
     private fun newPoint(f: Fav, id: String, groupIdFor: (String) -> String?): Point {
@@ -211,9 +238,9 @@ object FavoritesBridge {
         Field({ it.icon }) { p, f, _ -> p.copy(icon = f.icon) },
         Field({ it.color }) { p, f, _ -> p.copy(color = f.color?.let(::formatColor)) },
         Field({ it.background }) { p, f, _ -> withBackground(p, f.background) },
-        Field({ it.ele }) { p, f, _ -> p.copy(ele = f.ele) },
-        Field({ it.time }) { p, f, _ -> p.copy(time = f.time?.let { Instant.ofEpochSecond(it).toString() }) },
-        // hidden — только из хранилища (статус «архив»): скрытие точки в OsmAnd статус не меняет
+        // Только из хранилища в OsmAnd:
+        // hidden — статус «архив»: скрытие точки в OsmAnd статус не меняет;
+        // ele и time — OsmAnd ставит их сам (высоту досчитывает по картам), человек их там не правит.
     )
 
     /** Форму поменяли в OsmAnd: квадрат — «был», круг — снять «был», восьмиугольник — особая. */

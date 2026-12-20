@@ -214,6 +214,18 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
             null
         } catch (e: Exception) { SyncResult.Failed(message(e), isAuth(e)) }
 
+        /**
+         * Хранилище клоном репозитория [url] в пустую папку [dir] (ветка main). [keepRemote] —
+         * оставить его как `origin` для синхронизации; иначе (разовый перенос копии) — убрать.
+         */
+        fun clone(url: String, dir: File, auth: GitAuth? = null, keepRemote: Boolean = true) {
+            require(!dir.exists() || dir.list().isNullOrEmpty()) { "папка $dir не пуста" }
+            Git.cloneRepository().setURI(url).setDirectory(dir).setBranch("main")
+                .setCredentialsProvider(auth?.provider()).setTimeout(120).call().use { g ->
+                    if (!keepRemote) g.remoteRemove().setRemoteName("origin").call()
+                }
+        }
+
         /** Пустой голый репозиторий (для проверок и «сервера в папке»). */
         fun initBare(dir: File) { Git.init().setBare(true).setDirectory(dir).setInitialBranch("main").call().close() }
     }
