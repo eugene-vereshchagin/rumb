@@ -158,6 +158,13 @@ class PlacesControllerTest {
         c.removePhoto("p", name).join()
         waitFor("фото убрано") { p().photos.size == 1 }
         assertFalse(f.exists())
+        // брошенные на карточку: не снимки отсеиваются, лишнее сверх двух — «limit»
+        val txt = File(dir, "notes.txt").also { it.writeText("x") }
+        assertEquals("not an image", c.addPhotos("p2", listOf(txt)))
+        assertNull(c.addPhotos("p2", listOf(txt, png)))
+        waitFor("фото брошено") { c.data.value.points.first { it.id == "p2" }.photos.size == 1 }
+        assertEquals("limit", c.addPhotos("p2", listOf(png, png)))
+        waitFor("до двух") { c.data.value.points.first { it.id == "p2" }.photos.size == 2 }
     }
 
     @Test

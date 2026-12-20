@@ -473,6 +473,20 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
     }
 
     /**
+     * Брошенные на карточку файлы — к точке: только снимки, пока есть место (до двух). Ошибка
+     * («limit» — не все поместились, «not an image» — ни одного снимка) или null.
+     */
+    suspend fun addPhotos(pointId: String, files: List<File>): String? {
+        val imgs = files.filter { it.isFile && it.extension.lowercase() in osmand.app.ui.PhotoDropState.IMAGE_EXT }
+        if (imgs.isEmpty()) return "not an image"
+        for ((i, f) in imgs.withIndex()) {
+            val err = addPhoto(pointId, f) ?: continue
+            return if (err == "limit" || i > 0) "limit" else err
+        }
+        return null
+    }
+
+    /**
      * Новая своя точка [p] сразу с фото [files] (до двух) — одним коммитом; место, время и камера
      * снимков — в `photoInfo`. Ошибка — текстом, иначе null.
      */

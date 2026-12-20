@@ -16,6 +16,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import osmand.app.GeoBounds
 import kotlin.coroutines.resume
@@ -24,6 +25,8 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -782,8 +785,48 @@ private fun PointCard(
         sel.moved = null
         places.savePoint(opened.copy(photos = p.photos, photoInfo = p.photoInfo, log = p.log), "Точка «${opened.name}»: правки отменены")
     }
+    // фото можно бросить на карточку: к этой точке (до двух); новая точка сохраняется вместе с ними
+    val dropScope = androidx.compose.runtime.rememberCoroutineScope()
+    var dropOver by remember { mutableStateOf(false) }
+    var dropError by remember(p.id) { mutableStateOf<String?>(null) }
+    val nowEdited by androidx.compose.runtime.rememberUpdatedState(edited)
+    val nowNew by androidx.compose.runtime.rememberUpdatedState(isNew)
+    val nowSaved by androidx.compose.runtime.rememberUpdatedState(onSaved)
+    val dropTarget = remember(p.id) {
+        object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+            override fun onEntered(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { dropOver = true }
+            override fun onExited(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { dropOver = false }
+            override fun onEnded(event: androidx.compose.ui.draganddrop.DragAndDropEvent) { dropOver = false }
+            @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+            override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+                dropOver = false
+                val e = event.nativeEvent as? java.awt.dnd.DropTargetDropEvent ?: return false
+                val files = droppedFiles(e.transferable)
+                if (files.isEmpty()) return false
+                dropScope.launch {
+                    dropError = null
+                    val err = if (nowNew) {
+                        val imgs = files.filter { it.isFile && it.extension.lowercase() in PhotoDropState.IMAGE_EXT }
+                        val pt = nowEdited.let { it.copy(name = it.name.ifBlank { t("app_photo_point_name_default") }) }
+                        if (imgs.isEmpty()) "not an image"
+                        else places.createPointWithPhotos(pt, imgs.take(osmand.model.store.Photos.MAX_PER_POINT))
+                            .also { if (it == null) { sel.moved = null; nowSaved(pt) } }
+                    } else places.addPhotos(p.id, files)
+                    dropError = when (err) {
+                        null -> null
+                        "limit" -> t("app_photo_drop_limit")
+                        "not an image" -> t("app_photo_drop_not_image")
+                        else -> t("app_photo_error")
+                    }
+                }
+                return true
+            }
+        }
+    }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()
+        .dragAndDropTarget(shouldStartDragAndDrop = { true }, target = dropTarget)
+        .then(if (dropOver) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)) {
         CardHeader(if (isNew) t("favourites_context_menu_add") else p.name, onBack) {
             if (!isNew) ShareButton(p.lat, p.lon, p.name, coords.format(p.lat, p.lon), p, data)
             Hint(tr("shared_string_show_on_map")) { IconButton(onClick = { map.showPoint(p.lat, p.lon) }) { Icon(Icons.Filled.MyLocation, null) } }
@@ -809,6 +852,10 @@ private fun PointCard(
             OutlinedTextField(desc, { desc = it }, label = { Text(t("shared_string_description")) }, minLines = 2,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             Spacer(Modifier.height(8.dp))
+            dropError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 20.dp)) }
+            if (dropOver) Text(t("app_photo_drop_here"), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             PointPhotos(p, places, isNew, coords, onShow = { la, lo -> map.showPoint(la, lo) }, onMoveHere = { la, lo -> sel.moved = la to lo; map.showPoint(la, lo) })
             Text(if (movedM > 0) t("app_point_moved", formatLength(t, movedM, osmand.app.LengthUnits.KM_M)) else t("app_point_drag_hint"),
                 style = MaterialTheme.typography.bodySmall,
