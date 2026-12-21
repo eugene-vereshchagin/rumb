@@ -78,6 +78,8 @@ class TracksBridge(
         /** Столько треков пропало из OsmAnd — сверка остановлена, ничего не изменено. */
         val tooManyDeletes: Int = 0,
         val errors: List<String> = emptyList(),
+        /** id новых треков из OsmAnd (записанных на этом устройстве или подложенных) — для «Был тут?». */
+        val newTracks: List<String> = emptyList(),
     ) {
         val isEmpty get() = written + moved + removed + storeNew + storeRenamed + storeContent + storeDeleted == 0 && tooManyDeletes == 0
         override fun toString() =
@@ -241,7 +243,7 @@ class TracksBridge(
         }.onFailure { errors += "${t0.name}: ${it.message}" }
 
         saveBase(baseFile, newBase)
-        return Report(nWritten, nMoved, nRemoved, imported.size, renamed.size, content.size, deleted.size, 0, errors)
+        return Report(nWritten, nMoved, nRemoved, imported.size, renamed.size, content.size, deleted.size, 0, errors, imported.map { it.id })
     }
 
     /** Все GPX в папке: путь от [dir] через «/»; скрытые и [skipFolders] — мимо. */
