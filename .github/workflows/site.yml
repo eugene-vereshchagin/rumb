@@ -1,0 +1,59 @@
+# Сайт проекта (позже: свой репозиторий, сборка по хуку — например, Cloudflare Workers Builds)
+# собирается из документов последнего выпуска. Это задание дёргает хук и ждёт, пока живой сайт
+# покажет новый выпуск: после каждого выпуска (ci.yml, задание site), каждую ночь и вручную
+# (Actions → site → Run workflow).
+#   секрет SITE_DEPLOY_HOOK — адрес хука; нет его — сайта ещё нет: только заметка, без ошибки;
+#   переменная SITE_URL — адрес сайта; есть — ждать до 20 минут, пока его /version.txt назовёт
+#   выпуск, иначе красное (сборка сайта упала, а старая версия осталась висеть).
+name: site
+on:
+  schedule:
+    - cron: "37 1 * * *"   # 05:37 по Тбилиси
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Выпуск, который должен показать сайт (пусто — последний тег vX.Y.Z)"
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: false
+        default: ""
+permissions: {}
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    env:
+      HOOK: ${{ secrets.SITE_DEPLOY_HOOK }}
+      SITE: ${{ vars.SITE_URL }}
+    steps:
+      - name: Хук сайта
+        id: hook
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::notice::нет секрета SITE_DEPLOY_HOOK — сайта ещё нет, пересобирать нечего"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          out=$(curl -fsS --retry 3 --retry-all-errors -X POST "$HOOK")
+          echo "::notice::сборка сайта запрошена: $(printf '%s' "$out" | head -c 300)"
+      - name: Ждать, пока живой сайт покажет выпуск
+        if: steps.hook.outputs.skip != 'true' && env.SITE != ''
+        env:
+          WANT: ${{ inputs.version }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          if [ -z "$WANT" ]; then
+            WANT=$(git ls-remote --tags --refs "$REPO" 'v*' | sed -nE 's#.*refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$#\1#p' | sort -V | tail -1)
+          fi
+          [ -n "$WANT" ] || { echo "::notice::выпусков ещё нет"; exit 0; }
+          have=""
+          for i in $(seq 1 40); do   # 40 × 30 с = 20 минут
+            have=$(curl -fsS -H 'Cache-Control: no-cache' "$SITE/version.txt?run=$GITHUB_RUN_ID-$i" 2>/dev/null | tr -d '[:space:]' || true)
+            if [ "$have" = "$WANT" ]; then echo "::notice::сайт показывает $WANT"; exit 0; fi
+            sleep 30
+          done
+          echo "::error::сайт через 20 минут показывает ${have:-ничего} вместо $WANT: его сборка упала или не запускалась"
+          exit 1

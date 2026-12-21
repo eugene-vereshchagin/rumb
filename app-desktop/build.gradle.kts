@@ -56,6 +56,14 @@ val prepareDistResources by tasks.registering(Sync::class) {
 }
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(prepareDistResources) }
 
+// Версия: файл VERSION в корне («0.2.0-dev» — в работе, «0.2.0» — выпуск, docs/release.md).
+// В сборке на GitHub к версии в работе добавляется коммит: 0.2.0-dev+1a2b3c4.
+val rumbVersion: String = rootProject.file("VERSION").readText().trim().let { v ->
+    val sha = System.getenv("GITHUB_SHA")?.take(7)
+    if (v.contains('-') && sha != null) "$v+$sha" else v
+}
+tasks.named<Jar>("jar") { manifest { attributes("Implementation-Version" to rumbVersion) } }
+
 compose.desktop {
     application {
         mainClass = "osmand.app.MainKt"
@@ -71,7 +79,8 @@ compose.desktop {
             // Windows — переносной zip: scripts/package-windows.sh (собирается на Linux); macOS — пока нет ядра
             targetFormats(TargetFormat.Deb)
             packageName = "rumb"
-            packageVersion = "0.1.0"
+            // номер — из файла VERSION (один на десктоп и телефон); jpackage понимает только X.Y.Z
+            packageVersion = rumbVersion.substringBefore('-')
             description = "Rumb — свои точки и треки на офлайн-картах OsmAnd"
             vendor = "Rumb"
             licenseFile.set(project.file("../LICENSE"))

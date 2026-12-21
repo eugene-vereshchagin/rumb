@@ -6,7 +6,7 @@
 # Итог: app-desktop/build/compose/binaries/main/windows/Rumb-<версия>-windows-x64.zip
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VER=$(sed -n 's/.*packageVersion = "\(.*\)".*/\1/p' app-desktop/build.gradle.kts)
+VER=$(cat VERSION)
 : "${WIN_JDK:?WIN_JDK — папка JDK 21 для Windows (с jmods)}"
 JLINK=${JLINK:-jlink}
 CORE=third_party/osmand-core/windows-x64
@@ -22,6 +22,10 @@ cp -r "$CORE" "$APP/resources/osmand-core"
 cp -r third_party/osmand-styles "$APP/resources/styles"
 cp -r third_party/osmand-icons "$APP/resources/icons"
 cp LICENSE NOTICE.md "$APP/"
+# значок для ярлыков и установщика (ImageMagick; нет его — без значка)
+if command -v convert >/dev/null; then
+  convert app-desktop/src/main/resources/icon/app.png -define icon:auto-resize=256,64,48,32,16 "$APP/rumb.ico"
+fi
 cat > "$APP/Rumb.bat" <<'B'
 @echo off
 rem Rumb: запуск без окна консоли. Журналы: %LOCALAPPDATA%\rumb\logs

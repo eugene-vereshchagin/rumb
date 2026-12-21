@@ -5,7 +5,7 @@
 # Итог: app-desktop/build/compose/binaries/main/appimage/Rumb-<версия>-x86_64.AppImage
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VER=$(sed -n 's/.*packageVersion = "\(.*\)".*/\1/p' app-desktop/build.gradle.kts)
+VER=$(cat VERSION)
 IMG=app-desktop/build/compose/binaries/main/app/rumb
 OUT=app-desktop/build/compose/binaries/main/appimage
 TOOL=${APPIMAGETOOL:-$(command -v appimagetool || command -v appimagetool-x86_64.AppImage || true)}

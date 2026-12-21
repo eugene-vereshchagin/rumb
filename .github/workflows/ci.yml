@@ -1,0 +1,343 @@
+# Проверки, сборки под все платформы и выпуск (docs/release.md — что когда и зачем).
+# dev — работа: проверки и тесты. main — выпуски: ещё и все сборки; если в VERSION номер выпуска
+# без тега — тег vX.Y.Z, выпуск на GitHub с файлами и разделом CHANGELOG, потом хук сайта.
+# Коммит с «[skip ci]» в сообщении не запускает ничего.
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:   # вручную (Actions → CI → Run workflow): на main — со сборками
+
+# новый push в ту же ветку делает старый прогон ненужным
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# сборки (linux, windows, android) — только на main (push или вручную); на dev и в PR — проверки
+env:
+  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g
+
+jobs:
+  # сторонние части (не в git) по закреплённым версиям — один раз на прогон, дальше артефактом
+  third-party:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: rumb
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: rumb/third_party
+          key: third-party-${{ hashFiles('rumb/scripts/third-party.*', 'rumb/scripts/build-osmand-java.sh', 'rumb/scripts/fetch-osmand-styles.sh', 'rumb/osmand-java/**', 'rumb/styles/**') }}
+      - name: OsmAnd-java, стили, значки, ядро Linux
+        if: steps.cache.outputs.cache-hit != 'true'
+        working-directory: rumb
+        run: scripts/third-party.sh all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: third-party
+          path: rumb/third_party
+          retention-days: 3
+
+  # тесты ядра (формат и синхронизация) и приложения; окна — на виртуальном экране
+  test:
+    needs: third-party
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: rumb
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party
+          path: rumb/third_party
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth
+      - name: Ядро (core)
+        working-directory: rumb
+        run: ./gradlew --no-daemon -p core test
+      - name: Приложение и мост к OsmAnd
+        working-directory: rumb
+        run: xvfb-run -a ./gradlew --no-daemon test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-reports-${{ github.run_number }}
+          path: |
+            rumb/**/build/reports/tests/
+          retention-days: 7
+
+  # документы: каждое задание CI описано в docs/release.md, у выпуска есть раздел CHANGELOG
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 scripts/check-docs.py
+
+  # Linux: deb, AppImage и архив образа приложения
+  linux:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: rumb
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party
+          path: rumb/third_party
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fakeroot dpkg-dev file
+      - name: Образ приложения и deb
+        working-directory: rumb
+        run: ./gradlew --no-daemon :app-desktop:createDistributable :app-desktop:packageDeb
+      - name: AppImage
+        working-directory: rumb
+        run: |
+          . scripts/third-party.lock
+          curl -fsSLo /tmp/appimagetool "$APPIMAGETOOL_URL"
+          echo "$APPIMAGETOOL_SHA256  /tmp/appimagetool" | sha256sum -c
+          chmod +x /tmp/appimagetool
+          APPIMAGETOOL=/tmp/appimagetool APPIMAGE_EXTRACT_AND_RUN=1 scripts/package-appimage.sh
+      - name: Архив образа (без установки)
+        working-directory: rumb
+        run: |
+          VER=$(cat VERSION)
+          B=app-desktop/build/compose/binaries/main
+          tar -C $B/app -czf "$B/Rumb-$VER-linux-x64.tar.gz" rumb
+      - name: Пакет ставится и запускается до окна
+        working-directory: rumb
+        run: |
+          sudo apt-get install -y ./app-desktop/build/compose/binaries/main/deb/*.deb
+          test -x /opt/rumb/bin/rumb
+          dpkg -L rumb | grep -q '\.desktop$'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rumb-linux
+          path: |
+            rumb/app-desktop/build/compose/binaries/main/deb/*.deb
+            rumb/app-desktop/build/compose/binaries/main/appimage/*.AppImage
+            rumb/app-desktop/build/compose/binaries/main/Rumb-*-linux-x64.tar.gz
+          if-no-files-found: error
+
+  # Windows: переносной zip собирается на Linux (Java для Windows — jlink из jmods JDK Windows той
+  # же версии; ядро OsmAnd — своя сборка из выпуска `deps`)
+  windows:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: rumb
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party
+          path: rumb/third_party
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Ядро OsmAnd для Windows
+        working-directory: rumb
+        run: scripts/third-party.sh core-windows
+      - name: JDK той же версии для Linux (jlink) и для Windows (jmods)
+        working-directory: rumb
+        run: |
+          . scripts/third-party.lock
+          rel=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$WIN_JDK_RELEASE")
+          get() { # os ext dir
+            url="https://api.adoptium.net/v3/binary/version/$rel/$1/x64/jdk/hotspot/normal/eclipse"
+            sum=$(curl -fsSL "https://api.adoptium.net/v3/assets/release_name/eclipse/$rel?architecture=x64&image_type=jdk&os=$1&jvm_impl=hotspot" \
+              | python3 -c "import json,sys; print(json.load(sys.stdin)['binaries'][0]['package']['checksum'])")
+            curl -fsSLo "/tmp/jdk.$2" "$url"
+            echo "$sum  /tmp/jdk.$2" | sha256sum -c
+            mkdir -p "$3"
+            if [ "$2" = zip ]; then unzip -q /tmp/jdk.zip -d "$3"; else tar -xzf /tmp/jdk.tar.gz -C "$3"; fi
+          }
+          get windows zip /tmp/winjdk
+          get linux tar.gz /tmp/linjdk
+          echo "WIN_JDK=$(ls -d /tmp/winjdk/*)" >> "$GITHUB_ENV"
+          echo "JLINK=$(ls -d /tmp/linjdk/*)/bin/jlink" >> "$GITHUB_ENV"
+      - name: Переносная сборка (zip)
+        working-directory: rumb
+        run: scripts/package-windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rumb-windows-zip
+          path: rumb/app-desktop/build/compose/binaries/main/windows/*.zip
+          if-no-files-found: error
+
+  # установщик для Windows (Inno Setup) из zip — на Windows; заодно Java из сборки запускается там
+  windows-installer:
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: rumb-windows-zip
+          path: dist
+      - name: Распаковать, Java из сборки запускается
+        shell: bash
+        run: |
+          cd dist && unzip -q *.zip
+          ./Rumb/runtime/bin/java.exe -version
+          test -f Rumb/resources/osmand-core/OsmAndCoreWithJNI_standalone.dll
+      - name: Установщик
+        shell: bash
+        run: |
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$ISCC" ] || choco install innosetup -y --no-progress
+          VER=$(cat VERSION)
+          MSYS_NO_PATHCONV=1 "$ISCC" /DVersion="$VER" /DSource="$PWD\\dist\\Rumb" /DOutput="$PWD\\dist" packaging\\windows\\rumb.iss
+          ls dist/*setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rumb-windows-setup
+          path: dist/*-setup.exe
+          if-no-files-found: error
+
+  # телефон и магнитола: форк OsmAnd (rumb-osmand, ветка rumb) с ядром из этого коммита,
+  # подписан ключом выпусков (секреты ANDROID_*); без ключа — предупреждение, выпуск без APK
+  android:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE }}
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+    steps:
+      - name: Есть ли ключ выпусков
+        id: key
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::нет секрета ANDROID_KEYSTORE: APK не собирается (docs/release.md, «Секреты»)"
+            echo "have=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v5
+        if: steps.key.outputs.have == 'true'
+        with:
+          path: rumb
+      - uses: actions/checkout@v5
+        if: steps.key.outputs.have == 'true'
+        with:
+          repository: eugene-vereshchagin/rumb-osmand
+          ref: rumb
+          path: rumb-android
+      - name: Место на диске (сборка OsmAnd большая)
+        if: steps.key.outputs.have == 'true'
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/node_modules && df -h /
+      - uses: actions/setup-java@v5
+        if: steps.key.outputs.have == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.key.outputs.have == 'true'
+      - name: APK
+        if: steps.key.outputs.have == 'true'
+        working-directory: rumb-android
+        run: |
+          mkdir -p ~/.config/rumb
+          echo "$KEYSTORE_B64" | base64 -d > ~/.config/rumb/release.jks
+          printf 'storeFile=%s\npassword=%s\nalias=%s\n' "$HOME/.config/rumb/release.jks" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" \
+            > ~/.config/rumb/android-signing.properties
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx6g -x :OsmAnd-java:test :OsmAnd:assembleRumbOpenglArm64Release
+          rm -f ~/.config/rumb/release.jks ~/.config/rumb/android-signing.properties
+          # из какого коммита форка — в текст выпуска
+          git rev-parse HEAD > OsmAnd/build/outputs/apk/rumbOpenglArm64/release/rumb-osmand-commit.txt
+          ls -la OsmAnd/build/outputs/apk/rumbOpenglArm64/release/
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.have == 'true'
+        with:
+          name: rumb-android
+          path: |
+            rumb-android/OsmAnd/build/outputs/apk/rumbOpenglArm64/release/*.apk
+            rumb-android/OsmAnd/build/outputs/apk/rumbOpenglArm64/release/rumb-osmand-commit.txt
+          if-no-files-found: error
+
+  # в VERSION — номер выпуска без тега: когда всё зелёное, тег vX.Y.Z и выпуск на GitHub
+  release:
+    needs: [test, docs, linux, windows, windows-installer, android]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      released: ${{ steps.release.outputs.released }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+          pattern: rumb-*
+      - name: Тег и выпуск
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(cat VERSION)
+          case "$VER" in *-*) echo "версия в работе $VER: выпуска нет"; exit 0;; esac
+          if git rev-parse "v$VER" >/dev/null 2>&1; then echo "v$VER уже есть"; exit 0; fi
+          python3 scripts/check-docs.py --notes "$VER" > notes.md
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git tag -a "v$VER" -m "Rumb $VER"
+          git push origin "v$VER"
+          mkdir out
+          cp built/rumb-linux/deb/*.deb "out/rumb_${VER}_amd64.deb"
+          cp built/rumb-linux/appimage/*.AppImage out/
+          cp built/rumb-linux/Rumb-*-linux-x64.tar.gz out/
+          cp built/rumb-windows-zip/*.zip built/rumb-windows-setup/*.exe out/
+          apk=$(ls built/rumb-android/*.apk 2>/dev/null | head -1 || true)
+          if [ -n "$apk" ]; then
+            cp "$apk" "out/Rumb-$VER-android-arm64.apk"
+            printf '\n\nТелефон собран из [rumb-osmand@%s](https://github.com/eugene-vereshchagin/rumb-osmand/commit/%s) (ветка rumb).\n' \
+              "$(head -c 10 built/rumb-android/rumb-osmand-commit.txt)" "$(cat built/rumb-android/rumb-osmand-commit.txt)" >> notes.md
+          else
+            echo "::warning::выпуск без APK"
+          fi
+          (cd out && sha256sum * > SHA256SUMS)
+          ls -la out
+          gh release create "v$VER" --title "Rumb $VER" --notes-file notes.md --verify-tag out/*
+          echo "released=true" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+  # сайт (позже, свой репозиторий) собирается из документов выпуска: хук и ожидание (site.yml)
+  site:
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    uses: ./.github/workflows/site.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+    secrets: inherit

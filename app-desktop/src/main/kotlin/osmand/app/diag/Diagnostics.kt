@@ -16,7 +16,7 @@ import java.util.zip.ZipOutputStream
  * ([Scrub]): домашняя папка и имя пользователя, токены, почта, координаты (до градусов).
  */
 object Diagnostics {
-    val version: String get() = System.getProperty("jpackage.app-version") ?: Diagnostics::class.java.`package`?.implementationVersion ?: "dev"
+    val version: String get() = Diagnostics::class.java.`package`?.implementationVersion ?: System.getProperty("jpackage.app-version") ?: "dev"
 
     fun system(): String = buildString {
         val rt = Runtime.getRuntime()
