@@ -22,10 +22,9 @@ cp -r "$CORE" "$APP/resources/osmand-core"
 cp -r third_party/osmand-styles "$APP/resources/styles"
 cp -r third_party/osmand-icons "$APP/resources/icons"
 cp LICENSE NOTICE.md "$APP/"
-# значок для ярлыков и установщика (ImageMagick; нет его — без значка)
-if command -v convert >/dev/null; then
-  convert app-desktop/src/main/resources/icon/app.png -define icon:auto-resize=256,64,48,32,16 "$APP/rumb.ico"
-fi
+# значок для ярлыков и установщика; из app.png:
+#   convert app.png -define icon:auto-resize=256,64,48,32,16 packaging/windows/rumb.ico
+cp packaging/windows/rumb.ico "$APP/rumb.ico"
 cat > "$APP/Rumb.bat" <<'B'
 @echo off
 rem Rumb: запуск без окна консоли. Журналы: %LOCALAPPDATA%\rumb\logs
