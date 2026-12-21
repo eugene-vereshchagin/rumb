@@ -2,7 +2,7 @@
 # Сторонние части сборки (не в git) — по закреплённым версиям scripts/third-party.lock:
 #   java          OsmAnd-java + OsmAnd-shared → third_party/osmand-java/*.jar
 #   styles        стили карты и значки       → third_party/osmand-styles, osmand-icons
-#   core-linux    ядро OsmAnd для Linux       → third_party/osmand-core/linux-x64
+#   core-linux    ядро OsmAnd для Linux       → third_party/osmand-core/linux-x64 (из выпуска `deps`)
 #   core-windows  ядро OsmAnd для Windows     → third_party/osmand-core/windows-x64 (из выпуска `deps`)
 #   all           всё, кроме core-windows
 # Клоны OsmAnd и OsmAnd-resources ищутся рядом с репозиторием (../OsmAnd, ../OsmAnd-resources —
@@ -13,6 +13,7 @@ R="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$R"
 . scripts/third-party.lock
 UP="$(cd "$R/.." && pwd)"
+DEPS_URL="https://github.com/${GITHUB_REPOSITORY:-eugene-vereshchagin/rumb}/releases/download/deps"
 
 clone() { # dir url rev sparse-paths...
 	local dir=$1 url=$2 rev=$3; shift 3
@@ -47,12 +48,12 @@ styles() {
 
 core_linux() {
 	local d=third_party/osmand-core/linux-x64
-	mkdir -p "$d"
-	for f in libOsmAndCoreWithJNI_standalone.so libOsmAndCore_ResourcesBundle_shared.so; do
-		[ -f "$d/$f" ] || curl -fsSL --retry 3 -o "$d/$f" "$CORE_LINUX_URL/$f"
-	done
-	# jar на сервере зовётся по примеру, у нас — по сути
-	[ -f "$d/OsmAndCore_jni.jar" ] || curl -fsSL --retry 3 -o "$d/OsmAndCore_jni.jar" "$CORE_LINUX_URL/OsmAndCore_JavaSample1.jar"
+	if [ ! -f "$d/libOsmAndCoreWithJNI_standalone.so" ]; then
+		local z; z=$(mktemp -d)/core.zip
+		curl -fsSL --retry 3 -o "$z" "$DEPS_URL/$CORE_LINUX_ASSET"
+		mkdir -p "$d" && unzip -q -o "$z" -d third_party/osmand-core
+		rm -f "$z"
+	fi
 	(cd "$d" && printf '%s\n' "$CORE_LINUX_SHA256" | sed '/^$/d' | sha256sum -c --quiet) \
 		|| { echo "ядро Linux не совпало с закреплённым (third-party.lock)"; exit 1; }
 }
@@ -61,8 +62,7 @@ core_windows() {
 	local d=third_party/osmand-core
 	if [ -f "$d/windows-x64/OsmAndCoreWithJNI_standalone.dll" ]; then return 0; fi
 	local z; z=$(mktemp -d)/core.zip
-	local repo=${GITHUB_REPOSITORY:-eugene-vereshchagin/rumb}
-	curl -fsSL --retry 3 -o "$z" "https://github.com/$repo/releases/download/deps/$CORE_WINDOWS_ASSET"
+	curl -fsSL --retry 3 -o "$z" "$DEPS_URL/$CORE_WINDOWS_ASSET"
 	echo "$CORE_WINDOWS_SHA256  $z" | sha256sum -c --quiet || { echo "ядро Windows не совпало с закреплённым"; exit 1; }
 	mkdir -p "$d" && unzip -q -o "$z" -d "$d"
 	rm -f "$z"

@@ -97,7 +97,8 @@ macOS — пока нет: готового ядра OsmAnd (OpenGL) под macO
 ## Выпуск `deps`: сторонние части
 
 Не выпуск Rumb, а место для того, что CI не собирает сам: ядро OsmAnd для Windows (своя сборка
-MinGW на Linux, `scripts/build-osmand-core-windows.sh`, часы и ~11 ГБ). Новая сборка ядра →
-`scripts/upload-deps.sh` (печатает имя и sha256) → поправить `CORE_WINDOWS_*` в
-`scripts/third-party.lock`. Остальное закреплено ревизиями и суммами в том же файле;
+MinGW на Linux, `scripts/build-osmand-core-windows.sh`, часы и ~11 ГБ) и для Linux (сборка OsmAnd;
+на их сервере она перезаписывается новой, поэтому проверенная копия — у нас). Новое ядро →
+проверить приложение → поправить `CORE_*` в `scripts/third-party.lock` → `scripts/upload-deps.sh`
+(отправит, только если суммы сошлись). Остальное закреплено ревизиями и суммами в том же файле;
 обновление — поправить lock-файл, `scripts/third-party.sh` локально, проверить приложение.

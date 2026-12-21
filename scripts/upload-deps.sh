@@ -1,18 +1,32 @@
 #!/bin/bash
-# Своё ядро OsmAnd для Windows (scripts/build-osmand-core-windows.sh) → архивом в выпуск `deps`
-# репозитория rumb на GitHub: оттуда его берёт CI (scripts/third-party.sh core-windows).
-# Публикует — запускать только с «да» автора. Нужен gh (gh auth login).
-# После новой сборки ядра: этот скрипт печатает имя и sha256 — их в scripts/third-party.lock.
+# Ядро OsmAnd → архивами в выпуск `deps` репозитория rumb на GitHub: оттуда его берёт CI
+# (scripts/third-party.sh). Публикует — запускать только с «да» автора. Нужен gh (gh auth login).
+#   scripts/upload-deps.sh [linux] [windows]   (без аргументов — оба)
+# linux   — сборка OsmAnd (scripts/fetch-osmand-core.sh); windows — своя (build-osmand-core-windows.sh).
+# Отправляется только то, что совпало с scripts/third-party.lock.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/third-party.lock
-D=third_party/osmand-core/windows-x64
-[ -f "$D/OsmAndCoreWithJNI_standalone.dll" ] || { echo "нет ядра: scripts/build-osmand-core-windows.sh"; exit 1; }
-Z=$(mktemp -d)/$CORE_WINDOWS_ASSET
-(cd third_party/osmand-core && zip -qr -9 -X "$Z" windows-x64)
-SUM=$(sha256sum "$Z" | cut -d' ' -f1)
-echo "$CORE_WINDOWS_ASSET  $SUM"
-[ "$SUM" = "$CORE_WINDOWS_SHA256" ] || echo "ВНИМАНИЕ: sha256 не тот, что в third-party.lock — поправить CORE_WINDOWS_SHA256"
+C=third_party/osmand-core
+T=$(mktemp -d)
+[ $# -gt 0 ] || set -- linux windows
+files=()
+for what in "$@"; do
+	case "$what" in
+		linux)
+			(cd $C/linux-x64 && printf '%s\n' "$CORE_LINUX_SHA256" | sed '/^$/d' | sha256sum -c) \
+				|| { echo "ядро Linux не то, что в third-party.lock — поправить CORE_LINUX_*"; exit 1; }
+			(cd $C && zip -qr -9 -X "$T/$CORE_LINUX_ASSET" linux-x64)
+			files+=("$T/$CORE_LINUX_ASSET") ;;
+		windows)
+			[ -f $C/windows-x64/OsmAndCoreWithJNI_standalone.dll ] || { echo "нет ядра: scripts/build-osmand-core-windows.sh"; exit 1; }
+			(cd $C && zip -qr -9 -X "$T/$CORE_WINDOWS_ASSET" windows-x64)
+			sum=$(sha256sum "$T/$CORE_WINDOWS_ASSET" | cut -d' ' -f1)
+			[ "$sum" = "$CORE_WINDOWS_SHA256" ] || { echo "$CORE_WINDOWS_ASSET: sha256 $sum — не тот, что в third-party.lock (CORE_WINDOWS_SHA256)"; exit 1; }
+			files+=("$T/$CORE_WINDOWS_ASSET") ;;
+		*) echo "не знаю: $what (linux | windows)"; exit 2 ;;
+	esac
+done
 gh release view deps >/dev/null 2>&1 || gh release create deps --title "Сторонние части сборки" --prerelease \
-  --notes "Не выпуск Rumb: то, что CI берёт для сборки (scripts/third-party.lock). Ядро OsmAnd для Windows — своя сборка, scripts/build-osmand-core-windows.sh."
-gh release upload deps "$Z" --clobber
+	--notes "Не выпуск Rumb: то, что CI берёт для сборки (scripts/third-party.lock): ядро OsmAnd для Linux (сборка OsmAnd) и для Windows (своя, scripts/build-osmand-core-windows.sh)."
+gh release upload deps "${files[@]}" --clobber

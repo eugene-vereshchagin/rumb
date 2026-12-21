@@ -6,8 +6,11 @@ OSMAND_REV=c135f251e26f27695a0f73ac1a9aaa95b303eecd
 # OsmAnd-resources (стили, значки, POI, маршрутизация)
 OSMAND_RESOURCES_REV=14b35afb08f0ab38ba4bab9d5234790b92349262
 
-# Ядро OsmAnd (OpenGL) для Linux x64 — готовая сборка OsmAnd, проверяется по sha256
-CORE_LINUX_URL=https://builder.osmand.net/binaries/amd64-linux-clang
+# Ядро OsmAnd (OpenGL) для Linux x64 — сборка OsmAnd от 18.12.2026
+# (https://builder.osmand.net/binaries/amd64-linux-clang). Там её перезаписывают новой, поэтому
+# проверенная копия лежит архивом в выпуске `deps` (scripts/upload-deps.sh); sha256 — файлов внутри.
+# Обновить: scripts/fetch-osmand-core.sh, проверить приложение, поправить имя и суммы, upload-deps.sh
+CORE_LINUX_ASSET=osmand-core-linux-x64-803add50.zip
 CORE_LINUX_SHA256="
 00cbbc07b1d9501af43c8ee169abb1e7ac0417a3d150030423d3d47d67c0b98c  libOsmAndCore_ResourcesBundle_shared.so
 803add50778ecd9819edc68317317a4062bda9cd3823102844077bff077b6e7f  libOsmAndCoreWithJNI_standalone.so
