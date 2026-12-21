@@ -68,7 +68,7 @@ compose.desktop {
         (findProperty("skikoApi") as String?)?.let { jvmArgs += "-Dskiko.renderApi=$it" }
         (findProperty("jvmExtra") as String?)?.let { jvmArgs += it.split(" ") }
         nativeDistributions {
-            // Windows и macOS — когда будет ядро OsmAnd под них (готовое есть только для Linux)
+            // Windows — переносной zip: scripts/package-windows.sh (собирается на Linux); macOS — пока нет ядра
             targetFormats(TargetFormat.Deb)
             packageName = "rumb"
             packageVersion = "0.1.0"
@@ -153,5 +153,18 @@ tasks.matching { it.name == "createDistributableImpl" }.configureEach {
             if (!l.startsWith("app.classpath=")) l
             else if (!put) { put = true; "app.classpath=\$APPDIR${sep}rumb-classpath.jar" } else null
         }.joinToString(System.lineSeparator(), postfix = System.lineSeparator()))
+    }
+}
+
+// Переносная сборка для Windows (собирается на Linux): jar-ы приложения — сюда,
+// остальное (Java для Windows, ядро, ярлык, zip) — scripts/package-windows.sh.
+val windowsLibs by tasks.registering(Sync::class) {
+    from(tasks.named("jar"))
+    from(configurations.named("runtimeClasspath"))
+    into(layout.buildDirectory.dir("windows/lib"))
+    // одинаковые имена у разных групп (runtime-desktop у androidx и compose) — к имени группу из кэша Gradle
+    eachFile {
+        val p = file.invariantSeparatorsPath
+        if ("/files-2.1/" in p) name = p.substringAfter("/files-2.1/").substringBefore("/") + "-" + name
     }
 }

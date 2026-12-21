@@ -1,6 +1,6 @@
 package osmand.app
 
-import osmand.bridge.EglOffscreenContext
+import osmand.bridge.GlContext
 import osmand.bridge.MapRenderSession
 import osmand.bridge.NativeExit
 import osmand.bridge.OsmAndCoreRuntime
@@ -19,7 +19,7 @@ fun main(args: Array<String>) {
     val outDir = File(args.getOrNull(2) ?: "build/bench").apply { mkdirs() }
     val t0 = System.nanoTime()
     OsmAndCoreRuntime.init(OsmAndCoreRuntime.defaultCoreDir())
-    EglOffscreenContext.create().use {
+    GlContext.create().use {
         MapRenderSession(OsmAndCoreRuntime.defaultMapsDir()).use { s ->
             s.resize(w, h)
             println("Инициализация ядра и контекста: %.0f мс, окно %dx%d".format(ms(t0), w, h))

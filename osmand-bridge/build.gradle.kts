@@ -14,8 +14,11 @@ dependencies {
     api("org.lwjgl:lwjgl")
     api("org.lwjgl:lwjgl-egl")
     api("org.lwjgl:lwjgl-opengl")
+    api("org.lwjgl:lwjgl-glfw")
     runtimeOnly("org.lwjgl:lwjgl::$lwjglNatives")
     runtimeOnly("org.lwjgl:lwjgl-opengl::$lwjglNatives")
+    // Windows: контекст OpenGL — скрытое окно GLFW (WGL), см. GlContext
+    for (m in listOf("lwjgl", "lwjgl-opengl", "lwjgl-glfw")) runtimeOnly("org.lwjgl:$m::natives-windows")
 
     // OsmAnd-java и OsmAnd-shared (поиск, позже маршруты): собираются отдельно —
     // scripts/build-osmand-java.sh → third_party/osmand-java. Kotlin и kotlinx берём

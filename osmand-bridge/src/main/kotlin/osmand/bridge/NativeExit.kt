@@ -23,6 +23,14 @@ object NativeExit {
             } catch (_: Throwable) {
             }
         }
+        if (Platform.get() == Platform.WINDOWS) {
+            // TerminateProcess(текущий процесс) — тоже без деструкторов DLL
+            try {
+                val k32 = Library.loadNative(NativeExit::class.java, "org.lwjgl", "kernel32")
+                JNI.invokePI(-1L, code, k32.getFunctionAddress("TerminateProcess"))
+            } catch (_: Throwable) {
+            }
+        }
         Runtime.getRuntime().halt(code)
         error("unreachable")
     }

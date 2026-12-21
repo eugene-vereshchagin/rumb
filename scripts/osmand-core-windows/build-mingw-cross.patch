@@ -1,0 +1,15 @@
+diff --git a/targets/amd64-windows-gcc.cmake b/targets/amd64-windows-gcc.cmake
+index f72af2a..c77d96c 100644
+--- a/targets/amd64-windows-gcc.cmake
++++ b/targets/amd64-windows-gcc.cmake
+@@ -10,8 +10,8 @@ set(CMAKE_COMPILER_FAMILY gcc)
+ set(CMAKE_ASM_FLAGS "-m64")
+ set(CMAKE_C_FLAGS "-m64")
+ set(CMAKE_CXX_FLAGS "-m64")
+-set(CMAKE_SHARED_LINKER_FLAGS "-static-libgcc -static-libstdc++")
+-set(CMAKE_MODULE_LINKER_FLAGS "-static-libgcc -static-libstdc++")
++set(CMAKE_SHARED_LINKER_FLAGS "-static -static-libgcc -static-libstdc++")
++set(CMAKE_MODULE_LINKER_FLAGS "-static -static-libgcc -static-libstdc++")
+ set(CMAKE_EXE_LINKER_FLAGS "-mconsole -static-libgcc -static-libstdc++")
+ 
+ # Finalize settings

@@ -62,7 +62,7 @@ class MapRenderThread(
         val session: MapRenderSession
         try {
             OsmAndCoreRuntime.init(OsmAndCoreRuntime.defaultCoreDir())
-            EglOffscreenContext.create()
+            GlContext.create()
             session = MapRenderSession(mapsDir, look, stylesDir)
             session.setCamera(initialCamera)
             session.resize(16, 16) // initializeRendering — сразу, до окна

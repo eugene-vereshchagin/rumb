@@ -1,7 +1,7 @@
 package osmand.app.dev
 
 import osmand.bridge.Camera
-import osmand.bridge.EglOffscreenContext
+import osmand.bridge.GlContext
 import osmand.bridge.LocationMarker
 import osmand.bridge.MapFrame
 import osmand.bridge.MapRenderSession
@@ -17,7 +17,7 @@ import osmand.bridge.OsmAndCoreRuntime
  */
 fun main() {
     OsmAndCoreRuntime.init(OsmAndCoreRuntime.defaultCoreDir())
-    EglOffscreenContext.create()
+    GlContext.create()
     val s = MapRenderSession(OsmAndCoreRuntime.defaultMapsDir())
     s.setCamera(Camera(41.6941, 44.8015, 14f))
     s.resize(800, 600)

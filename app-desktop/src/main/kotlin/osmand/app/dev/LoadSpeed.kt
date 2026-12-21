@@ -2,7 +2,7 @@ package osmand.app.dev
 
 import osmand.app.Palettes
 import osmand.bridge.Camera
-import osmand.bridge.EglOffscreenContext
+import osmand.bridge.GlContext
 import osmand.bridge.MapLook
 import osmand.bridge.MapRenderSession
 import osmand.bridge.NativeExit
@@ -21,7 +21,7 @@ fun main(args: Array<String>) {
     val mode = args.getOrElse(0) { "paced" }
     val (w, h) = args.getOrElse(1) { "3840x2100" }.split("x").map(String::toInt)
     OsmAndCoreRuntime.init(OsmAndCoreRuntime.defaultCoreDir())
-    EglOffscreenContext.create()
+    GlContext.create()
     val s = MapRenderSession(OsmAndCoreRuntime.defaultMapsDir(), MapLook(), OsmAndCoreRuntime.defaultStylesDir())
     s.setCamera(Camera(40.5263, 45.1570, 11.75f, azimuth = 0f, elevation = 30f))
     s.resize(w, h)
