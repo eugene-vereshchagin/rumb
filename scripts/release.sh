@@ -3,7 +3,7 @@
 #   scripts/release.sh 0.2.0 [--no-tests]
 # На ветке dev, без незакоммиченного: тесты; VERSION = X.Y.Z, «## Что дальше» в CHANGELOG →
 # «## X.Y.Z — дата»; коммит «Выпуск X.Y.Z»; main перематывается на него (fast-forward);
-# на dev — следующая версия в работе (X.Y.Z+1-dev) и новый «## Что дальше» с [skip ci].
+# на dev — следующая версия в работе (X.(Y+1).0-dev) и новый «## Что дальше» с [skip ci].
 # Потом — отправить обе ветки (скрипт напомнит команду): push в main запускает сборки и выпуск.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -27,7 +27,7 @@ git merge-base --is-ancestor main HEAD || { echo "в main есть коммит�
 git branch -f main HEAD
 # следующая — в работе
 IFS=. read -r a b c <<<"$VER"
-echo "$a.$b.$((c + 1))-dev" > VERSION
+echo "$a.$((b + 1)).0-dev" > VERSION
 python3 - <<'PY'
 import re, pathlib
 p = pathlib.Path("CHANGELOG.md"); s = p.read_text(encoding="utf-8")
