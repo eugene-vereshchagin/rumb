@@ -136,6 +136,8 @@ fun main() {
     })
     elevation = ElevationService(maps.heightmapDir)
     routes = osmand.app.route.RouteService(settings.value.mapsDir) { maps.regions.value }
+    // журнал ввода карты (поиск «слишком чувствительной мыши»): ~/.cache/rumb/map-input.log
+    osmand.bridge.MapInputLog.file = java.io.File(AppPaths.cacheDir, "map-input.log")
     val places = PlacesController(settings.value.storeDir, settings.value.syncOnStart)
     places.elevation = elevation
     val search = osmand.app.search.SearchService()

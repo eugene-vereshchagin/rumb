@@ -73,6 +73,7 @@ fun MapView(
                 var lastClickPos = Offset.Zero
                 var grabbed = false
                 var lastMoveTime = 0L
+                var pathPx = 0f; var pressTime = 0L
                 awaitPointerEventScope {
                     while (true) {
                         val e = awaitPointerEvent()
@@ -86,6 +87,7 @@ fun MapView(
                                 dragging = e.buttons.isPrimaryPressed || rotating
                                 moved = false
                                 tracker.resetTracking()
+                                pathPx = 0f; pressTime = ch.uptimeMillis
                                 tracker.addPosition(ch.uptimeMillis, ch.position)
                                 grabbed = !rotating && e.buttons.isPrimaryPressed && grab(ch.position)
                             }
@@ -103,6 +105,7 @@ fun MapView(
                                     map.tiltBy(d.y * 0.25f)
                                 } else {
                                     map.panBy(d.x, d.y)
+                                    pathPx += hypot(d.x, d.y)
                                     tracker.addPosition(ch.uptimeMillis, ch.position)
                                     lastMoveTime = ch.uptimeMillis
                                 }
@@ -123,6 +126,10 @@ fun MapView(
                                     tracker.addPosition(ch.uptimeMillis, ch.position)
                                     val v = tracker.calculateVelocity()
                                     val speed = hypot(v.x, v.y)
+                                    val c = map.camera.value
+                                    osmand.bridge.MapInputLog.log("перетаскивание: путь %.0f px за %d мс, смещение %.0f,%.0f, зум %.2f, наклон %.1f, скорость %.0f px/с, пауза перед отпусканием %d мс%s".format(
+                                        pathPx, ch.uptimeMillis - pressTime, ch.position.x - pressPos.x, ch.position.y - pressPos.y, c.zoom, c.elevation, speed,
+                                        ch.uptimeMillis - lastMoveTime, if (speed > 300f && ch.uptimeMillis - lastMoveTime < 80) " → инерция" else ""))
                                     if (speed > 300f && ch.uptimeMillis - lastMoveTime < 80) {
                                         val k = if (speed > MAX_FLING) MAX_FLING / speed else 1f
                                         inertia = scope.launch { fling(map, v.x * k, v.y * k) }
@@ -143,6 +150,7 @@ fun MapView(
                             PointerEventType.Scroll -> {
                                 inertia?.cancel()
                                 val dy = ch.scrollDelta.y
+                                osmand.bridge.MapInputLog.log("колесо: %.3f (x %.3f), зум %.2f".format(dy, ch.scrollDelta.x, map.camera.value.zoom))
                                 if (abs(dy) > 0f) {
                                     map.zoomAround(-dy * 0.25f, ch.position.x, ch.position.y)
                                     // под мышью теперь другое место — пусть подсказка и координаты обновятся

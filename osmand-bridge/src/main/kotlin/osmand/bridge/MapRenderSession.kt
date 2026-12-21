@@ -545,6 +545,9 @@ class MapRenderSession(
 
     fun panBy(dxPx: Float, dyPx: Float) {
         val upp = unitsPerPixel()
+        val expected = MercatorMath.unitsPerPixel(zoom, tileSizePx) / look.magnifier
+        if (upp / expected !in 0.9..1.1) MapInputLog.anomaly("масштаб: upp=%.0f, расчётный %.0f (×%.2f), зум %.2f, замер при зуме %.2f, наклон %.1f"
+            .format(upp, expected, upp / expected, zoom, measuredZoom, elevation))
         val a = Math.toRadians(azimuth.toDouble())
         val cos = Math.cos(a)
         val sin = Math.sin(a)
