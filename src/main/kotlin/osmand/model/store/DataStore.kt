@@ -164,6 +164,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
             c.removed.forEach { rm.addFilepattern(it) }
             rm.call()
         }
+        diskStamp = stamp()
         if (git.status().call().isClean) return null
         val commit = git.commit().setMessage(message).setAuthor(author()).setCommitter(author()).call()
         return StoreCommit(commit.name, Instant.ofEpochSecond(commit.commitTime.toLong()), commit.fullMessage)
@@ -196,10 +197,33 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
     override fun close() = git.close()
 
     /** Перечитать всё с диска (после получения изменений с сервера). */
+    @Synchronized
     fun reload() {
         points.clear(); groups.clear(); tracks.clear(); visitDecisions = VisitDecisions(); cleanupDecisions = CleanupDecisions()
         load()
     }
+
+    /** Отпечаток файлов записей (имя, размер, время) — какими их прочитали или записали мы. */
+    private var diskStamp = 0L
+
+    private fun stamp(): Long {
+        var h = 1125899906842597L
+        for (sub in STAMPED) {
+            val files = File(dir, sub).listFiles { f -> f.name.endsWith(".json") } ?: continue
+            for (f in files.sortedBy { it.name }) {
+                h = 31 * h + f.name.hashCode(); h = 31 * h + f.length(); h = 31 * h + f.lastModified()
+            }
+        }
+        return h
+    }
+
+    /**
+     * Файлы точек, групп, треков или решений поменял кто-то другой (правка руками, скрипт, git)
+     * после того, как мы их прочитали или записали? Тогда — [reload]. Дёшево: только список
+     * файлов и их размер и время.
+     */
+    @Synchronized
+    fun changedOnDisk(): Boolean = stamp() != diskStamp
 
     private fun load() {
         fun <T> each(sub: String, parse: (String) -> T, put: (T) -> Unit) {
@@ -208,6 +232,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
                     .onFailure { System.err.println("Хранилище: не прочитан ${f.path}: ${it.message}") }
             }
         }
+        diskStamp = stamp()
         each("groups", { json.decodeFromString(Group.serializer(), it) }) { groups[it.id] = it }
         each("points", { json.decodeFromString(Point.serializer(), it) }) { points[it.id] = it }
         each("tracks", { json.decodeFromString(Track.serializer(), it) }) { tracks[it.id] = it }
@@ -222,6 +247,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
     }
 
     companion object {
+        private val STAMPED = listOf("points", "groups", "tracks", "state")
         private const val VISITS = "state/visits.json"
         private const val CLEANUP = "state/cleanup.json"
 
