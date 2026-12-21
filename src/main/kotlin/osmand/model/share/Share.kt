@@ -1,6 +1,7 @@
 package osmand.model.share
 
 import osmand.model.Group
+import osmand.model.cleanup.ImportSort
 import osmand.model.Point
 import osmand.model.Track
 import osmand.model.TrackKind
@@ -102,16 +103,18 @@ data class FriendImportReport(
 )
 
 /**
- * Данные друга — в отдельные группы «<друг>/…» с пометкой [Group.from]; треки — планами в папку
- * «Друзья/<друг>/…». «Был тут?» их не трогает: точки друга — не мои планы, его треки — не мои
- * поездки. Читает GPX (избранное OsmAnd или треки) и OziExplorer (`.plt` — трек, `.wpt` —
- * точки). Папка — целиком, с подпапками: их имена — в имена групп и папок треков. Повторный
- * импорт ничего не удваивает: точки узнаются по месту, имени и времени, треки — по содержимому.
+ * Данные друга — в подпапку импорта «Импорт/<into>/…» (по умолчанию <into> — имя друга): точки —
+ * в группы с пометкой [Group.from], треки — планами в папку с тем же путём и меткой «от: <друг>».
+ * «Был тут?» их не трогает: точки друга — не мои планы, его треки — не мои поездки. Читает GPX
+ * (избранное OsmAnd или треки) и OziExplorer (`.plt` — трек, `.wpt` — точки). Папка — целиком,
+ * с подпапками: их имена — в имена групп и папок треков. Повторный импорт ничего не удваивает:
+ * точки узнаются по месту, имени и времени, треки — по содержимому.
  */
 class FriendImport(private val store: DataStore) {
     /** Файл или папка; [progress] — (сделано, всего, текущий файл). */
-    fun import(src: File, friend: String, progress: ((Int, Int, String) -> Unit)? = null): FriendImportReport {
-        val who = friend.trim().ifEmpty { src.nameWithoutExtension }
+    fun import(src: File, friend: String, progress: ((Int, Int, String) -> Unit)? = null, into: String? = null): FriendImportReport {
+        val who = friend.trim().ifEmpty { ImportSort.suggestSub(src) }
+        val root = ImportSort.folder(into?.takeIf { it.isNotBlank() } ?: who)
         val files = if (src.isDirectory) src.walkTopDown().onEnter { !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }
             .sortedBy { it.path }.toList() else listOf(src)
         var added = 0; var skipped = 0; var groups = 0; var tracks = 0; var tracksSkipped = 0
@@ -139,7 +142,7 @@ class FriendImport(private val store: DataStore) {
                     if (stats.points == 0) return
                     val sha = OsmAndImporter.sha256(gpx)
                     if (!knownTracks.add(sha)) { tracksSkipped++; return }
-                    put(Track(newId(), name, folder = listOf("Друзья", who, sub).filter { it.isNotEmpty() }.joinToString("/"),
+                    put(Track(newId(), name, folder = listOf(root, sub).filter { it.isNotEmpty() }.joinToString("/"),
                         kind = TrackKind.PLAN, tags = listOf("от: $who"), sha256 = sha, sizeBytes = gpx.length(), stats = stats), gpx)
                     tracks++
                 }
@@ -147,7 +150,7 @@ class FriendImport(private val store: DataStore) {
                     progress?.invoke(i, files.size, f.name)
                     // подпапка файла внутри импортируемой папки: «Ladoga2004»
                     val sub = if (src.isDirectory) f.parentFile.relativeTo(src).path.replace(File.separatorChar, '/') else ""
-                    val base = listOf(who, sub).filter { it.isNotEmpty() }.joinToString("/")
+                    val base = listOf(root, sub).filter { it.isNotEmpty() }.joinToString("/")
                     runCatching {
                         when {
                             f.extension.equals("gpx", true) -> {

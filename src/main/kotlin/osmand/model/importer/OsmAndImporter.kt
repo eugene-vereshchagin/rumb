@@ -47,7 +47,13 @@ class OsmAndImporter(
     /** Папки треков, содержимое которых — планы (первый уровень внутри `tracks/`). */
     private val planFolders: Set<String> = setOf("Планирование", "Planning", "Plans"),
 ) {
-    fun import(root: File, progress: ImportProgress = ImportProgress { _, _, _ -> }): ImportReport {
+    /**
+     * [into] — подпапка импорта: группы и папки треков ложатся в «Импорт/<into>/…», чтобы было видно,
+     * что и откуда прилетело; `null` — как в источнике (первичный перенос своих данных).
+     */
+    fun import(root: File, progress: ImportProgress = ImportProgress { _, _, _ -> }, into: String? = null): ImportReport {
+        val base = into?.let { ImportSort.folder(it) }
+        fun under(name: String) = if (base == null) name else listOf(base, name).filter { it.isNotEmpty() }.joinToString("/")
         val favDir = File(root, "favorites").takeIf { it.isDirectory }
         val trackDir = File(root, "tracks").takeIf { it.isDirectory }
         val favFiles = (favDir ?: root.takeIf { trackDir == null })
@@ -82,17 +88,18 @@ class OsmAndImporter(
                     val fav = f.inputStream().buffered().use { GpxReader.readFavorites(it) }
                     val fileGroup = groupNameFromFile(f.name)
                     val described = fav.groups.associateBy { it.name }
-                    fun groupFor(name: String): Group? = if (name.isEmpty()) null else ensureGroup(name, described[name])
+                    fun groupFor(name: String): Group? = if (name.isEmpty()) null
+                        else ensureGroup(name, described[if (base == null) name else name.removePrefix(base).removePrefix("/")])
                     for (w in fav.waypoints) {
                         val key = pointKey(w.lat, w.lon, w.name, w.time)
                         if (take(known, key)) { pSkipped++; continue }
                         // Группа: <type> точки (так пишет OsmAnd), иначе из имени файла
                         val groupName = w.type?.takeIf { it.isNotBlank() } ?: fileGroup
-                        put(toPoint(w, groupFor(groupName)?.id))
+                        put(toPoint(w, groupFor(under(groupName))?.id))
                         pAdded++
                     }
                     // Пустые группы OsmAnd тоже хранит
-                    fav.groups.forEach { groupFor(it.name) }
+                    fav.groups.forEach { groupFor(under(it.name)) }
                 }.onFailure { errors += "${f.name}: ${it.message}" }
                 done++
             }
@@ -110,7 +117,7 @@ class OsmAndImporter(
                     val t = Track(
                         id = newId(),
                         name = f.name.removeSuffix(".gpx"),
-                        folder = folder,
+                        folder = under(folder),
                         kind = if (top in planFolders) TrackKind.PLAN else TrackKind.RECORDED,
                         sha256 = sha,
                         sizeBytes = f.length(),
@@ -122,8 +129,8 @@ class OsmAndImporter(
                     val wpts = f.inputStream().buffered().use { GpxReader.readFavorites(it) }.waypoints
                         .filter { !take(known, pointKey(it.lat, it.lon, it.name, it.time)) }
                     if (wpts.isNotEmpty()) {
-                        val g = ensureGroup(ImportSort.GROUP_NAME, null)
-                        for (p in trackPoints(t, wpts, g.id)) { put(p); pAdded++ }
+                        val g = ensureGroup(base ?: ImportSort.GROUP_NAME, null)
+                        for (p in trackPoints(t, wpts, g.id, folder)) { put(p); pAdded++ }
                     }
                 }.onFailure { errors += "$rel: ${it.message}" }
                 done++
@@ -162,8 +169,8 @@ class OsmAndImporter(
          * Путевые точки трека [t] — точки со ссылкой на него (`source.trackId`) и папкой источника
          * «Трек › <папка трека>»; безымянная точка получает имя трека.
          */
-        fun trackPoints(t: Track, wpts: List<GpxWaypoint>, groupId: String?): List<Point> {
-            val from = listOf("Трек", t.folder).filter { it.isNotEmpty() }.joinToString(ImportSort.SEP)
+        fun trackPoints(t: Track, wpts: List<GpxWaypoint>, groupId: String?, folder: String = t.folder): List<Point> {
+            val from = listOf("Трек", folder).filter { it.isNotEmpty() }.joinToString(ImportSort.SEP)
             return wpts.map { w ->
                 val p = toPoint(w, groupId)
                 p.copy(name = p.name.ifBlank { t.name }, source = PointSource(trackId = t.id, from = from))

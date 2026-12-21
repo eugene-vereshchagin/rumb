@@ -70,8 +70,8 @@ garmin
             assertEquals(1, r.tracks, r.toString()); assertEquals(1, r.tracksSkipped)
             assertEquals(2, r.points); assertEquals(1, r.unsupported.size)
             val t = s.allTracks.single()
-            assertEquals("Друзья/Ралли/Ladoga2004", t.folder); assertEquals(TrackKind.PLAN, t.kind)
-            assertTrue(s.allGroups.any { it.name == "Ралли/Ladoga2004/points" && it.from == "Ралли" })
+            assertEquals("Импорт/Ралли/Ladoga2004", t.folder); assertEquals(TrackKind.PLAN, t.kind)
+            assertTrue(s.allGroups.any { it.name == "Импорт/Ралли/Ladoga2004/points" && it.from == "Ралли" })
             val again = FriendImport(s).import(src, "Ралли")
             assertEquals(0, again.tracks); assertEquals(0, again.points); assertEquals(2, again.skipped)
         }

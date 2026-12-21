@@ -213,8 +213,8 @@ class TracksBridge(
                 }
                 for (t in deleted) put(t.copy(deleted = true, log = t.log + LogEntry(now, "удалён в OsmAnd ($who)")))
                 var importGroup: Group? = null
-                fun importGroup(): Group = importGroup ?: (store.allGroups.firstOrNull { !it.deleted && it.name == ImportSort.GROUP_NAME }
-                    ?: Group(id = newId(), name = ImportSort.GROUP_NAME).also { put(it) }).also { importGroup = it }
+                fun importGroup(): Group = importGroup ?: (store.allGroups.firstOrNull { !it.deleted && it.name == ImportSort.TRACK_POINTS }
+                    ?: Group(id = newId(), name = ImportSort.TRACK_POINTS).also { put(it) }).also { importGroup = it }
                 for ((t, add) in newWpts) {
                     for (p in OsmAndImporter.trackPoints(t, add, importGroup().id))
                         put(p.copy(log = p.log + LogEntry(now, "путевая точка трека «${t.name}», добавлена в OsmAnd ($who)")))

@@ -44,7 +44,7 @@ class ShareTest {
             val r = FriendImport(store).import(f, "Вася")
             assertEquals(2, r.points); assertEquals(2, r.groups); assertEquals(0, r.tracks)
             val names = store.allGroups.map { it.name }.toSet()
-            assertEquals(setOf("Вася/Plans/Сванети", "Вася"), names)
+            assertEquals(setOf("Импорт/Вася/Plans/Сванети", "Импорт/Вася"), names)
             assertTrue(store.allGroups.all { it.from == "Вася" })
             // повторно — без дублей
             assertEquals(2, FriendImport(store).import(f, "Вася").skipped)

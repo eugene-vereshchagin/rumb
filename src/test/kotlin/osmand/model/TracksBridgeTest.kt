@@ -135,7 +135,7 @@ ${if (wpt) """  <wpt lat="1.5" lon="2.5"><name>Родник</name></wpt>
         assertEquals("Запись", t.name); assertEquals("rec", t.folder)
         val pts = store.allPoints.filter { it.source?.trackId == t.id }
         assertEquals(2, pts.size)
-        assertEquals(ImportSort.GROUP_NAME, store.group(pts.first().groupId!!)!!.name)
+        assertEquals(ImportSort.TRACK_POINTS, store.group(pts.first().groupId!!)!!.name)
         assertFalse("<wpt" in File(osm, "rec/Запись.gpx").readText())
         assertTrue("<wpt" in store.trackFile(t.id).readText(), "в хранилище GPX — как был")
         assertTrue(bridge().sync().isEmpty)
@@ -161,7 +161,7 @@ ${if (wpt) """  <wpt lat="1.5" lon="2.5"><name>Родник</name></wpt>
         assertEquals(2, r.trackPoints, r.toString())
         val pa = store.allPoints.single { it.source?.trackId == a.id }
         assertEquals("Скамейка", pa.name); assertEquals(1.7, pa.lat)
-        assertEquals(ImportSort.GROUP_NAME, store.group(pa.groupId!!)?.name)
+        assertEquals(ImportSort.TRACK_POINTS, store.group(pa.groupId!!)?.name)
         assertEquals(3, store.allPoints.count { it.source?.trackId == b.id })
         // в файлах OsmAnd <wpt> больше нет (они теперь избранное), сам трек в хранилище не тронут
         assertFalse("<wpt" in File(osm, "Прогулка.gpx").readText())

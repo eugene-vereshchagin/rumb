@@ -15,6 +15,17 @@ object ImportSort {
     /** Группа, куда попадает импорт до разбора (и её подгруппы). */
     const val GROUP_NAME = "Импорт"
 
+    /** Путевые точки, добавленные в OsmAnd к готовым трекам. */
+    const val TRACK_POINTS = "$GROUP_NAME/Точки из треков"
+
+    /** Папка импорта: «Импорт/<sub>», пустая [sub] — сам «Импорт». */
+    fun folder(sub: String?): String =
+        sub?.trim()?.trim('/')?.takeIf { it.isNotEmpty() }?.let { "$GROUP_NAME/$it" } ?: GROUP_NAME
+
+    /** Подпапка импорта, которую предложить: имя папки или файла источника («Ladoga2004», «favorites»). */
+    fun suggestSub(src: java.io.File): String =
+        (if (src.isDirectory) src.name else src.nameWithoutExtension).trim().replace('/', ' ')
+
     /** Папка источника точки: `source.from`, у старых записей — первая строка описания с « › ». */
     fun sourceOf(p: Point): String? = p.source?.from
         ?: p.description?.lineSequence()?.firstOrNull()?.trim()?.takeIf { SEP in it }

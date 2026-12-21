@@ -39,6 +39,21 @@ class ImporterTest {
     }
 
     @Test
+    fun importIntoSubfolderOfImport() {
+        val root = backup()
+        DataStore.open(Files.createTempDirectory("store").toFile()).use { s ->
+            OsmAndImporter(s).import(root, into = "Телефон Васи")
+            assertEquals("Импорт/Телефон Васи/Plans/Сванети", s.group(s.allPoints.first { it.name == "Ушба. Подход" }.groupId!!)!!.name)
+            val ride = s.allTracks.first { it.name == "2024-01-01 Круг по городу" }
+            assertEquals("Импорт/Телефон Васи/Покатушки", ride.folder)
+            assertEquals(TrackKind.PLAN, s.allTracks.first { it.folder.endsWith("Планирование") }.kind)
+            val spring = s.allPoints.first { it.name == "Родник" }
+            assertEquals("Импорт/Телефон Васи", s.group(spring.groupId!!)!!.name)
+            assertEquals("Трек › Покатушки", spring.source?.from)
+        }
+    }
+
+    @Test
     fun importsFavoritesAndTracksOnce() {
         val root = backup()
         DataStore.open(Files.createTempDirectory("store").toFile()).use { s ->
