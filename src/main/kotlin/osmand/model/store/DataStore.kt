@@ -77,6 +77,30 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
             if (f.isFile && f.delete()) removed += "photos/$pointId/$name"
         }
 
+        /**
+         * Папка настроек устройства `settings/<device>/` целиком: [files] — путь внутри → содержимое;
+         * файлы, которых в [files] нет, убираются (в истории git остаются).
+         */
+        fun putSettings(device: String, files: Map<String, ByteArray>) {
+            require(device.isNotBlank() && '/' !in device && '\\' !in device && device != "." && device != "..") { "имя устройства: $device" }
+            val root = File(dir, "settings/$device")
+            for ((rel, bytes) in files) {
+                require(rel.split('/').none { it == ".." || it.isEmpty() }) { "путь в настройках: $rel" }
+                val f = File(root, rel)
+                if (f.isFile && f.readBytes().contentEquals(bytes)) continue
+                f.parentFile.mkdirs()
+                val tmp = File(f.parentFile, f.name + ".tmp")
+                tmp.writeBytes(bytes)
+                replace(tmp, f)
+                touched += "settings/$device/$rel"
+            }
+            if (root.isDirectory) root.walkBottomUp().forEach { f ->
+                val rel = f.relativeTo(root).path.replace(File.separatorChar, '/')
+                if (f.isFile && rel !in files && f.delete()) removed += "settings/$device/$rel"
+                else if (f.isDirectory && f != root && f.list().isNullOrEmpty()) f.delete()
+            }
+        }
+
         fun put(p: Point) { points[p.id] = p; write("points/${p.id}.json", Point.serializer(), p) }
         fun put(d: VisitDecisions) { visitDecisions = d; write(VISITS, VisitDecisions.serializer(), d) }
         fun put(d: CleanupDecisions) { cleanupDecisions = d; write(CLEANUP, CleanupDecisions.serializer(), d) }
@@ -152,6 +176,18 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
      */
     @Synchronized
     fun refreshIndex() { git.add().addFilepattern(".").call() }
+
+    /** Устройства, чьи настройки есть в хранилище (`settings/<устройство>/`). */
+    fun settingsDevices(): List<String> =
+        File(dir, "settings").listFiles { f -> f.isDirectory && !f.name.startsWith(".") }?.map { it.name }?.sorted().orEmpty()
+
+    /** Файлы настроек устройства: путь внутри папки → содержимое. */
+    fun settingsFiles(device: String): Map<String, ByteArray> {
+        val root = File(dir, "settings/$device")
+        if (!root.isDirectory) return emptyMap()
+        return root.walkTopDown().filter { it.isFile && !it.name.endsWith(".tmp") }
+            .associate { it.relativeTo(root).path.replace(File.separatorChar, '/') to it.readBytes() }
+    }
 
     /** История изменений, новые сверху. */
     fun history(limit: Int = 100): List<StoreCommit> =
