@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.FileDownload
@@ -224,6 +225,7 @@ fun MainScreen(
     // линии объезжаемых дорог (известны для выбранных в этом запуске; прочие — только значок)
     val avoidLines = remember { androidx.compose.runtime.mutableStateMapOf<Long, osmand.bridge.route.RoadRef>() }
     var about by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<MapPick?>(null) }
     var wikiShown by remember { mutableStateOf<osmand.bridge.search.WikiHit?>(null) }
     var grabIndex by remember { mutableStateOf(-1) }
@@ -355,6 +357,13 @@ fun MainScreen(
                         )
                     }
                 }
+                NavigationDrawerItem(
+                    label = { Text(tr("app_report_title")) },
+                    icon = { Icon(Icons.Filled.BugReport, null) },
+                    selected = false,
+                    onClick = { report = true; closeMenu() },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
                 NavigationDrawerItem(
                     label = { Text(tr("shared_string_about")) },
                     icon = { Icon(Icons.Filled.Info, null) },
@@ -1017,6 +1026,7 @@ fun MainScreen(
         }
     }
 
+    if (report) ReportDialog(places, s, onClose = { report = false })
     if (about) {
         TrackPopup()
         AlertDialog(

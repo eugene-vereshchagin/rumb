@@ -96,7 +96,7 @@ class MapsManager(mapsDir: File, private val onMapsChanged: (Set<MapKind>) -> Un
         regionsLang = lang
         scope.launch {
             _regions.value = runCatching { Regions.load(AppPaths.cacheDir, lang) }
-                .onFailure { System.err.println("regions: $it") }.getOrNull()
+                .onFailure { osmand.model.log.Log.e("maps", "регионы не загружены", it) }.getOrNull()
             refreshInstalled()
         }
     }

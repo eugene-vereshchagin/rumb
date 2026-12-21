@@ -632,7 +632,7 @@ object Palettes {
                 if (!f.isFile || !f.readBytes().contentEquals(bytes)) f.writeBytes(bytes)
             }
             d
-        }.onFailure { System.err.println("[rumb] палитры рельефа: $it") }.getOrNull()
+        }.onFailure { osmand.model.log.Log.w("maps", "палитры рельефа: $it") }.getOrNull()
     }
 }
 

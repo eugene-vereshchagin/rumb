@@ -80,5 +80,5 @@ object LegacyMigration {
         log("$from → $to: файлов $n")
     }
 
-    private fun log(s: String) = System.err.println("[rumb] $s")
+    private fun log(s: String) = osmand.model.log.Log.i("migration", s)
 }

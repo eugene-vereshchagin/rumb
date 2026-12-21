@@ -68,9 +68,13 @@ object OpenPopups {
 
 /** Вызывать внутри меню или диалога. */
 @Composable
-fun TrackPopup() = DisposableEffect(Unit) {
-    OpenPopups.count++
-    onDispose { OpenPopups.count-- }
+fun TrackPopup() {
+    val name = androidx.compose.runtime.remember { osmand.app.diag.UiLog.caller() }
+    DisposableEffect(Unit) {
+        OpenPopups.count++
+        osmand.app.diag.UiLog.popup(true, name)
+        onDispose { OpenPopups.count--; osmand.app.diag.UiLog.popup(false, name) }
+    }
 }
 
 @Composable

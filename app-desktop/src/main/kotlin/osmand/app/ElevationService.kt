@@ -16,7 +16,7 @@ class ElevationService(heightmapDir: File) {
     @Volatile private var dir = heightmapDir
     private val elevation: Elevation? by lazy {
         runCatching { Elevation(File(AppPaths.cacheDir, "geotiff")).apply { setDir(dir) } }
-            .onFailure { System.err.println("высоты недоступны: $it") }.getOrNull()
+            .onFailure { osmand.model.log.Log.w("elevation", "высоты недоступны: $it") }.getOrNull()
     }
 
     /** Папка файлов высот сменилась или в ней что-то скачали/удалили. */

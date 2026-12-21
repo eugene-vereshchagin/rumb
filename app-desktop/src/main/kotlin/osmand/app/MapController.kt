@@ -65,7 +65,7 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         onFrame = ::onFrame,
         target = buffers,
         onError = { t ->
-            t.printStackTrace()
+            osmand.model.log.Log.e("map", "ошибка ядра карты", t)
             _error.value = t.message ?: t.toString()
         },
     ).start()
@@ -126,12 +126,12 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     /** Режим 3D (кнопка, как в OsmAnd): плоская карта ↔ наклон 45°. */
     fun toggle3d() = thread.post { setElevationAngle(if (elevation > 80f) 45f else 90f) }
     fun resetNorth() = thread.post { setAzimuth(0f); setElevationAngle(90f) }
-    fun setLook(look: MapLook) = thread.post { setLook(look) }
-    fun setMapsDir(dir: File) = thread.post { setMapsDir(dir) }
+    fun setLook(look: MapLook) { osmand.model.log.Log.i("map", "вид: стиль ${look.style}, увеличение ${look.magnifier}, текст ${look.textScale}, плотность ${look.density}, язык ${look.labels}"); thread.post { setLook(look) } }
+    fun setMapsDir(dir: File) { osmand.model.log.Log.i("map", "папка карт сменена"); thread.post { setMapsDir(dir) } }
     /** Рельеф (объёмный и цветной слой) по файлам высот папки карт. */
-    fun setTerrain(t: osmand.bridge.Terrain) = thread.post { setTerrain(t, File(AppPaths.cacheDir, "geotiff-render")) }
+    fun setTerrain(t: osmand.bridge.Terrain) = osmand.model.log.Log.i("map", "рельеф: $t").let { thread.post { setTerrain(t, File(AppPaths.cacheDir, "geotiff-render")) } }
     /** Онлайн-подложка; тайлы кэшируются в `<cache>/tiles`. */
-    fun setOnline(l: osmand.bridge.OnlineLayer) = thread.post { setOnline(l, File(AppPaths.cacheDir, "tiles")) }
+    fun setOnline(l: osmand.bridge.OnlineLayer) = osmand.model.log.Log.i("map", "онлайн-подложка: $l").let { thread.post { setOnline(l, File(AppPaths.cacheDir, "tiles")) } }
     /** Перечитать папку карт (после скачивания или удаления). */
     fun rescanMaps(obf: Boolean = true, heights: Boolean = true) = thread.post { setMapsDir(mapsDir, force = true, obf = obf, heights = heights) }
     fun goTo(camera: Camera) = jump { setCamera(camera) }

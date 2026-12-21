@@ -74,7 +74,7 @@ fun logCrash(where: String, e: Throwable) {
         val sw = java.io.StringWriter(); e.printStackTrace(java.io.PrintWriter(sw))
         f.appendText("=== ${java.time.LocalDateTime.now().withNano(0)} · $where\n$sw\n")
     }
-    System.err.println("[rumb] ошибка ($where): $e")
+    osmand.model.log.Log.e("crash", where, e)
 }
 
 /**
@@ -104,7 +104,7 @@ private fun teeStderrToLog() = runCatching {
         @Synchronized override fun flush() { orig.flush(); file.flush() }
     }
     System.setErr(java.io.PrintStream(tee, true, Charsets.UTF_8))
-    System.err.println("[rumb] запуск, java ${System.getProperty("java.version")}, ${System.getProperty("os.name")} ${System.getProperty("os.version")}")
+    osmand.app.diag.Diagnostics.startup()
 }
 
 fun main() {
@@ -116,7 +116,8 @@ fun main() {
     // Поэкспериментировать: -Dskiko.renderApi=OPENGL (или ./gradlew :app-desktop:run -PskikoApi=OPENGL).
     if (System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "SOFTWARE")
     // первый запуск под именем Rumb: данные из папок osmand-desktop переезжают
-    runCatching { LegacyMigration.run() }.onFailure { System.err.println("[rumb] переезд не удался: $it") }
+    runCatching { LegacyMigration.run() }.onFailure { osmand.model.log.Log.e("app", "переезд не удался", it) }
+    osmand.app.diag.UiLog.install()
     val settings = MutableStateFlow(AppSettings.load())
     AppProxy.apply(settings.value.proxy)
     val stylesDir = OsmAndCoreRuntime.defaultStylesDir()
@@ -171,6 +172,7 @@ private fun runApp(
     // Выход — только так: Compose после закрытия окна вызвал бы System.exit, а он запускает
     // деструкторы ядра и драйвера NVIDIA — те падают, и система минутами пишет дамп памяти.
     fun quit() {
+        osmand.model.log.Log.i("app", "выход")
         record.close()
         map.stop()
         settings.value.copy(camera = map.camera.value).save()
@@ -307,6 +309,7 @@ private fun runApp(
         CompositionLocalProvider(LocalStrings provides strings, LocalDensity provides density) {
             AppTheme(dark) {
                 MainScreen(map, maps, settings, screen, startError, styles, night, places, search, location, elevation, routes, record)
+                osmand.app.diag.UiStateLog(screen, s)
                 PlacesOnMap(places, map, s, screen)
                 PoiLayerOnMap(search.poi, places, maps, map, s)
                 RecordingOnMap(record, map, s)

@@ -1,5 +1,6 @@
 package osmand.app.places
 
+import osmand.model.log.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -149,7 +150,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
     init {
         scope.launch {
             runCatching { store = DataStore.open(storeDir); publish() }
-                .onSuccess { if (syncOnStart) syncNow() }
+                .onSuccess { runCatching { Log.i("store", "сводка:\n" + store!!.stats().trimEnd()) }; if (syncOnStart) syncNow() }
                 .onFailure { fail("Хранилище ${storeDir.path}: ${it.message}") }
         }
         // файлы хранилища поменял кто-то другой (правка руками, скрипт, git) — перечитать.
@@ -160,7 +161,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
                 val s = store ?: continue
                 if (runCatching { s.changedOnDisk() }.getOrDefault(false)) {
                     runCatching { s.reload(); publish() }
-                        .onSuccess { System.err.println("[rumb] хранилище изменено снаружи — перечитано") }
+                        .onSuccess { Log.i("store", "изменено снаружи — перечитано") }
                         .onFailure { fail("Хранилище: не перечитано: ${it.message}") }
                 }
             }
@@ -171,9 +172,12 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
 
     /** Ошибки — в журнал (stderr → rumb.log): по нему разбирать, что случилось у автора. */
     private fun logSync(what: String, r: osmand.model.store.SyncResult) {
-        if (r is osmand.model.store.SyncResult.Failed) System.err.println("[rumb] синхронизация ($what): ${r.message}${if (r.auth) " [вход]" else ""}")
+        Log.i("sync", "запуск: $what → ${r::class.simpleName}")
     }
-    private fun fail(msg: String) { _error.value = msg; System.err.println("[rumb] $msg") }
+    private fun fail(msg: String) { _error.value = msg; Log.e("places", msg) }
+
+    /** Сводка хранилища для отчёта об ошибке (без имён и координат). */
+    fun storeStats(): String = store?.let { s -> runCatching { s.stats() }.getOrElse { "ошибка сводки: ${it.message}" } } ?: "хранилище не открыто"
 
     private fun publish() {
         val s = store ?: return
