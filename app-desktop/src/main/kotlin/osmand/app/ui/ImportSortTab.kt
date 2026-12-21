@@ -60,9 +60,14 @@ internal class ImportFolder(val source: String, val points: List<Point>)
 /** Точки группы «Импорт» по папкам источника, самые полные — первыми. Без папки — «». */
 internal fun importFolders(data: PlacesData): List<ImportFolder> =
     data.points.filter { !it.deleted && isImportPoint(data, it) }
-        .groupBy { ImportSort.sourceOf(it) ?: "" }
+        .groupBy { ImportSort.sourceOf(it) ?: importSubfolder(data, it) }
         .map { (k, v) -> ImportFolder(k, v.sortedBy { it.name.lowercase() }) }
         .sortedWith(compareByDescending<ImportFolder> { it.points.size }.thenBy { it.source })
+
+/** Без пути источника — подпапка импорта из имени группы: «Импорт/Телефон Васи/Plans» → «Телефон Васи › Plans». */
+private fun importSubfolder(data: PlacesData, p: Point): String =
+    data.group(p)?.name?.removePrefix(IMPORT_GROUP_NAME)?.trim('/')?.split('/')?.filter { it.isNotBlank() }
+        ?.joinToString(ImportSort.SEP).orEmpty()
 
 internal fun isImportPoint(data: PlacesData, p: Point): Boolean {
     val g = data.group(p) ?: return false

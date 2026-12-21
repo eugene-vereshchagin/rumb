@@ -195,13 +195,14 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         if (_visits.value.checked && !_visits.value.running) _visits.value = _visits.value.copy(suggestions = suggestions(s))
     }
 
-    fun importFrom(dir: File) {
+    /** [into] — подпапка «Импорт», куда лягут группы и треки. */
+    fun importFrom(dir: File, into: String) {
         if (_import.value?.let { it.report == null && it.error == null } == true) return
         _import.value = ImportState(0, 0, "")
         scope.launch {
             val s = store ?: run { _import.value = ImportState(0, 0, "", error = _error.value ?: "Хранилище не открыто"); return@launch }
             runCatching {
-                OsmAndImporter(s).import(dir, ImportProgress { d, t, c -> _import.value = ImportState(d, t, c) })
+                OsmAndImporter(s).import(dir, ImportProgress { d, t, c -> _import.value = ImportState(d, t, c) }, into = into)
             }.onSuccess { r ->
                 _import.value = ImportState(r.favoritesFiles + r.tracksSeen, r.favoritesFiles + r.tracksSeen, "", report = r)
                 publish()
@@ -210,12 +211,12 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
     }
 
     /** Данные друга (GPX, OziExplorer; файл или папка) — в отдельные группы (см. [osmand.model.share.FriendImport]). */
-    fun importFriend(file: File, friend: String) {
+    fun importFriend(file: File, friend: String, into: String) {
         if (_import.value?.let { it.report == null && it.error == null } == true) return
         _import.value = ImportState(0, 1, file.name)
         scope.launch {
             val s = store ?: run { _import.value = ImportState(0, 0, "", error = _error.value ?: "Хранилище не открыто"); return@launch }
-            runCatching { osmand.model.share.FriendImport(s).import(file, friend) { d, t, c -> _import.value = ImportState(d, t, c) } }
+            runCatching { osmand.model.share.FriendImport(s).import(file, friend, { d, t, c -> _import.value = ImportState(d, t, c) }, into) }
                 .onSuccess { r ->
                     _import.value = ImportState(1, 1, "", report = ImportReport(pointsAdded = r.points, pointsSkipped = r.skipped,
                         groupsAdded = r.groups, tracksAdded = r.tracks, tracksSkipped = r.tracksSkipped,
