@@ -318,9 +318,9 @@ private fun DupResult(places: PlacesController, data: PlacesData, sel: CleanupSe
     Text(t("app_cleanup_result"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FilterChip(sel.dupGroup != null, onClick = { pick = true },
-            label = { Text(sel.dupGroup?.let { data.groupById[it]?.name }?.let { t("app_cleanup_result_group", it) } ?: t("app_cleanup_result_keep_group"), maxLines = 1) })
+            label = { Text(t("app_cleanup_result_group", sel.dupGroup?.let { data.groupById[it]?.name }?.let { "«$it»" } ?: t("app_cleanup_result_keep_group")), maxLines = 1) })
         androidx.compose.material3.AssistChip(onClick = { create = true }, label = { Text(t("app_folder_new"), maxLines = 1) })
-        if (sel.dupGroup != null) TextButton(onClick = { sel.dupGroup = null }) { Text(t("app_cleanup_result_keep_group")) }
+        if (sel.dupGroup != null) TextButton(onClick = { sel.dupGroup = null }) { Text(t("app_cleanup_result_keep_group").replaceFirstChar { it.uppercase() }) }
     }
     androidx.compose.material3.OutlinedTextField(sel.dupTags, { sel.dupTags = it }, singleLine = true,
         label = { Text(t("app_cleanup_result_tags")) }, supportingText = { Text(t("app_tags_hint")) },

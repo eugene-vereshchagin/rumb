@@ -30,13 +30,29 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import osmand.app.i18n.tr
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.OpenWith
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import kotlin.math.roundToInt
 
 /** Место на карте, по которому щёлкнули; у объекта карты — название и подробности (тег → значение). */
 data class MapPick(val pos: Offset, val lat: Double, val lon: Double, val title: String? = null,
-                   val info: List<Pair<String, String>> = emptyList())
+                   val info: List<Pair<String, String>> = emptyList(),
+                   /** Своя точка: меню точки (как в OsmAnd), а не места на карте. */
+                   val point: osmand.model.Point? = null)
+
+/** Действия со своей точкой из меню на карте. */
+class PointMenuActions(
+    val onEdit: (osmand.model.Point) -> Unit,
+    val onMove: (osmand.model.Point) -> Unit,
+    val onStatus: (osmand.model.Point, osmand.model.PointStatus?) -> Unit,
+    val onAddPhoto: (osmand.model.Point) -> Unit,
+    val onDelete: (osmand.model.Point) -> Unit,
+    val data: osmand.app.places.PlacesData? = null,
+)
 
 /** Меню точки карты: координаты и высота (копировать), новая точка в «Моих местах». */
 @Composable
@@ -51,7 +67,10 @@ fun MapContextMenu(
     onNote: ((MapPick, Boolean) -> Unit)? = null,
     /** Крестик в центре включён — пункт «Убрать крестик». */
     onHideCenter: (() -> Unit)? = null,
+    /** Действия со своей точкой ([MapPick.point]). */
+    pointActions: PointMenuActions? = null,
 ) {
+    val point = pick.point?.takeIf { pointActions != null }
     val coords = format.format(pick.lat, pick.lon)
     // высота: null — ещё считается, NaN — нет файла высот для этого места
     val height by produceState<Float?>(null, pick) { value = elevation.height(pick.lat, pick.lon) ?: Float.NaN }
@@ -94,11 +113,29 @@ fun MapContextMenu(
                         }
                     }
                 }
-                Act(tr("favourites_context_menu_add"), Icons.Filled.StarOutline) { onAddPoint(pick) }
+                if (point != null) Act(tr("shared_string_edit"), Icons.Filled.Edit) { pointActions!!.onEdit(point) }
+                else Act(tr("favourites_context_menu_add"), Icons.Filled.StarOutline) { onAddPoint(pick) }
                 Act(tr("app_route_to_here"), androidx.compose.material.icons.Icons.Filled.Directions) { onRoute(1) }
                 Act(tr("app_target_set"), Icons.Filled.Flag) { onTarget(pick) }
                 Act(tr("app_measure_from_here"), Icons.Filled.Straighten) { onMeasure(pick) }
-                Act(tr("shared_string_copy") + ": " + coords, Icons.Filled.ContentCopy) { copy(coords) }
+                if (point != null) ShareButton(point.lat, point.lon, point.name, coords, point, pointActions!!.data)
+                else Act(tr("shared_string_copy") + ": " + coords, Icons.Filled.ContentCopy) { copy(coords) }
+            }
+            if (point != null) {
+                val a = pointActions!!
+                // статус — одним щелчком, как значок формы в OsmAnd
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 12.dp).widthIn(max = 420.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+                    for (st in listOf<osmand.model.PointStatus?>(null) + osmand.model.PointStatus.entries) {
+                        androidx.compose.material3.FilterChip(point.status == st, onClick = { onDismiss(); a.onStatus(point, st) },
+                            label = { Text(t.statusName(st), style = MaterialTheme.typography.bodySmall) })
+                    }
+                }
+                DropdownMenuItem(text = { Text(tr("app_point_move")) }, leadingIcon = { Icon(Icons.Filled.OpenWith, null) },
+                    onClick = { onDismiss(); a.onMove(point) })
+                DropdownMenuItem(text = { Text(tr("app_photo_add")) }, leadingIcon = { Icon(Icons.Filled.AddAPhoto, null) },
+                    onClick = { onDismiss(); a.onAddPhoto(point) })
+                androidx.compose.material3.HorizontalDivider()
             }
             DropdownMenuItem(
                 text = { Text(coords) },
@@ -131,7 +168,7 @@ fun MapContextMenu(
                 onClick = { onDismiss(); onAvoid(pick) },
             )
             if (onNote != null) {
-                if (pick.title != null || pick.info.isNotEmpty()) DropdownMenuItem(
+                if (point == null && (pick.title != null || pick.info.isNotEmpty())) DropdownMenuItem(
                     text = { Text(tr("app_osm_poi_edit")) },
                     leadingIcon = { Icon(Icons.Filled.EditNote, null) },
                     onClick = { onDismiss(); onNote(pick, true) },
@@ -140,6 +177,14 @@ fun MapContextMenu(
                     text = { Text(tr("app_osm_note_here")) },
                     leadingIcon = { Icon(Icons.Filled.EditNote, null) },
                     onClick = { onDismiss(); onNote(pick, false) },
+                )
+            }
+            if (point != null) {
+                androidx.compose.material3.HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text(tr("shared_string_delete"), color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = { Icon(Icons.Filled.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                    onClick = { onDismiss(); pointActions!!.onDelete(point) },
                 )
             }
             if (onHideCenter != null) DropdownMenuItem(

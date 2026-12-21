@@ -104,6 +104,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import osmand.model.withStatus
 import osmand.app.AppSettings
 import osmand.app.MapController
 import osmand.app.MapsManager
@@ -217,6 +218,22 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     val noRoadText = LocalStrings.current("app_avoid_none")
     val noteQueuedText = LocalStrings.current("app_osm_note_queued")
+    val pointDragHint = LocalStrings.current("app_point_drag_hint")
+    val photoAddTitle = LocalStrings.current("app_photo_add")
+    val photoErrorText = LocalStrings.current("app_photo_error")
+    val strings = LocalStrings.current
+    /** Меню своей точки: шапка — имя, «статус · папка», описание. */
+    fun pointPick(pos: androidx.compose.ui.geometry.Offset, p: osmand.model.Point) = MapPick(pos, p.lat, p.lon,
+        p.name.ifBlank { strings("app_no_name") },
+        listOfNotNull(
+            "type" to listOfNotNull(strings.statusName(p.status), placesData.group(p)?.name).joinToString(" · "),
+            p.description?.trim()?.takeIf { it.isNotEmpty() }?.let { "description" to it.lines().take(3).joinToString(" ").take(200) },
+        ), point = p)
+    fun openPointCard(p: osmand.model.Point) {
+        screen.places.trackId = null; screen.places.draft = null
+        screen.places.pointId = p.id
+        screen.panel = Panel.MY_PLACES
+    }
     val poiEditHeader = LocalStrings.current("app_osm_poi_edit_header")
     // заметки OSM (очередь без сети)
     val osmNotes = remember { osmand.app.osm.OsmNotes(java.io.File(osmand.app.AppPaths.dataDir, "osm-notes.tsv")) }
@@ -227,6 +244,8 @@ fun MainScreen(
     var about by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<MapPick?>(null) }
+    // своя точка, которую удаляют из меню на карте (ждёт подтверждения)
+    var deletePoint by remember { mutableStateOf<osmand.model.Point?>(null) }
     var wikiShown by remember { mutableStateOf<osmand.bridge.search.WikiHit?>(null) }
     var grabIndex by remember { mutableStateOf(-1) }
     var cursor by remember { mutableStateOf<Pair<Double, Double>?>(null) }
@@ -428,8 +447,18 @@ fun MainScreen(
                     map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.route.insertVia(ll) } }
                     return@MapView
                 }
-                map.locate(pos.x, pos.y) { ll, _ ->
-                    if (ll != null) uiScope.launch { pick = MapPick(pos, ll.first, ll.second) }
+                // своя точка под мышью — меню точки (как в OsmAnd), иначе меню места
+                val radius = 18.0 * density.density
+                map.pick(pos.x, pos.y, radius.toInt()) { ll, syms, upp ->
+                    val own = syms.asSequence().filter { !it.mapObject }.firstNotNullOfOrNull { places.pointAt(it.lat, it.lon) }
+                        ?: ll?.let { places.pick(it.first, it.second, upp, radius) }
+                    uiScope.launch {
+                        pick = when {
+                            own != null -> pointPick(pos, own)
+                            ll != null -> MapPick(pos, ll.first, ll.second)
+                            else -> null
+                        }
+                    }
                 }
             }, onTap = { pos ->
                 closeMenu()
@@ -459,11 +488,8 @@ fun MainScreen(
                         search.lines.clear()
                         wikiShown = null
                         when {
-                            own != null -> {
-                                screen.places.trackId = null
-                                screen.places.pointId = own.id
-                                screen.panel = Panel.MY_PLACES
-                            }
+                            // своя точка — её меню (как в OsmAnd): править, маршрут, статус, перенести, удалить
+                            own != null -> pick = pointPick(pos, own)
                             track != null -> {
                                 screen.places.pointId = null
                                 screen.places.draft = null
@@ -522,6 +548,19 @@ fun MainScreen(
             if (wantTip && pick == null && grabIndex < 0) tipShown?.let { id -> placesData.points.firstOrNull { it.id == id } }?.let { p ->
                 PointTip(p, placesData.group(p), tipAt, s, places, elevation)
             }
+            deletePoint?.let { p ->
+                TrackPopup()
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { deletePoint = null },
+                    title = { Text(strings("app_delete_point_title")) },
+                    text = { Text(strings("app_delete_point_text", p.name)) },
+                    confirmButton = { TextButton(onClick = {
+                        if (screen.places.pointId == p.id) screen.places.pointId = null
+                        places.savePoint(p.copy(deleted = true), "Точка «${p.name}»: удалена"); deletePoint = null
+                    }) { Text(strings("shared_string_delete"), color = MaterialTheme.colorScheme.error) } },
+                    dismissButton = { TextButton(onClick = { deletePoint = null }) { Text(strings("shared_string_cancel")) } },
+                )
+            }
             pick?.let { pk ->
                 MapContextMenu(pk, s.coordFormat, s.units, elevation, onDismiss = { pick = null },
                     onHideCenter = if (s.centerMark) { { settings.value = settings.value.copy(centerMark = false) } } else null,
@@ -553,6 +592,19 @@ fun MainScreen(
                         }
                     },
                     onOpenMaps = { screen.panel = Panel.MAPS },
+                    pointActions = PointMenuActions(
+                        onEdit = { p -> openPointCard(p) },
+                        onMove = { p -> openPointCard(p); screen.notice = pointDragHint },
+                        onStatus = { p, st -> places.savePoint(p.withStatus(st), "Точка «${p.name}»: статус") },
+                        onAddPhoto = { p ->
+                            uiScope.launch {
+                                val f = SystemDialogs.openFile(photoAddTitle, "*.jpg *.jpeg *.png *.JPG *.JPEG *.PNG *.webp") ?: return@launch
+                                if (places.addPhoto(p.id, java.io.File(f)) != null) screen.notice = photoErrorText
+                            }
+                        },
+                        onDelete = { p -> deletePoint = p },
+                        data = placesData,
+                    ),
                     onMeasure = { screen.measure.start(it.lat to it.lon) }, onAddPoint = {
                     screen.places.newPoint(it.lat, it.lon, it.title.orEmpty())
                     screen.panel = Panel.MY_PLACES
