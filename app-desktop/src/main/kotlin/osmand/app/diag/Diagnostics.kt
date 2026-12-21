@@ -90,6 +90,22 @@ object Diagnostics {
         }.joinToString("\n")
     }
 
+    /** Куда сообщать об ошибках: задачи публичного репозитория (решение автора 21.12.2026). */
+    const val ISSUES_URL = "https://github.com/eugene-vereshchagin/rumb/issues/new"
+
+    /** Страница новой задачи с готовым текстом: описание, система, сводка; архив прикрепляет человек. */
+    fun issueUrl(comment: String, storeStats: String, archive: File): String {
+        fun enc(s: String) = java.net.URLEncoder.encode(s, Charsets.UTF_8).replace("+", "%20")
+        val title = comment.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(80) ?: "Ошибка в Rumb $version"
+        val body = Scrub.text(buildString {
+            appendLine("### Что случилось"); appendLine(comment.ifBlank { "(опишите)" }); appendLine()
+            appendLine("### Журналы"); appendLine("Перетащите сюда архив `${archive.name}` (папка с ним открыта)."); appendLine()
+            appendLine("### Система"); appendLine("```"); append(system()); appendLine("```")
+            appendLine("### Хранилище"); appendLine("```"); append(storeStats.take(1500)); appendLine("```")
+        }).take(6000)
+        return "$ISSUES_URL?title=${enc(title)}&body=${enc(body)}"
+    }
+
     fun defaultOut(): File {
         val dir = listOf(File(System.getProperty("user.home"), "Downloads"), File(System.getProperty("user.home"), "Загрузки"))
             .firstOrNull { it.isDirectory } ?: File(System.getProperty("user.home"))

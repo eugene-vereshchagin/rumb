@@ -53,7 +53,10 @@ fun ReportDialog(places: PlacesController, settings: AppSettings, onClose: () ->
                 Text(t("app_report_contents", files.joinToString { "${it.first} (${(it.second.length() + 1023) / 1024} КБ)" }),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(t("app_report_privacy"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                saved?.let { Text(t("app_report_saved", it.path), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+                saved?.let {
+                    Text(t("app_report_saved", it.path), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(t("app_report_issue_hint"), style = MaterialTheme.typography.bodySmall)
+                }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -68,10 +71,22 @@ fun ReportDialog(places: PlacesController, settings: AppSettings, onClose: () ->
                         busy = false
                     }
                 }) { Text(t("app_report_make")) }
-                else OutlinedButton(onClick = { openFolder(f.parentFile) }) { Text(t("app_report_open_folder")) }
+                else {
+                    OutlinedButton(onClick = { openFolder(f.parentFile) }) { Text(t("app_report_open_folder")) }
+                    Button(onClick = {
+                        openFolder(f.parentFile)
+                        browse(Diagnostics.issueUrl(comment, places.storeStats(), f))
+                    }) { Text(t("app_report_issue")) }
+                }
             }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onClose) { Text(t("shared_string_close")) } })
+}
+
+private fun browse(url: String) {
+    osmand.model.log.Log.i("app", "отчёт: открыта страница задачи")
+    runCatching { ProcessBuilder("xdg-open", url).start() }
+        .recoverCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
 }
 
 private fun openFolder(dir: File) {

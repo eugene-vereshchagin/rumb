@@ -21,4 +21,13 @@ class ScrubTest {
         assertFalse("GH_TOKEN" in r); assertTrue("A" in r && "B" in r)
         assertEquals(1, Regex("убрано").findAll(r).count())
     }
+
+    @Test fun issueUrlIsShortAndClean() {
+        val u = Diagnostics.issueUrl("Карта улетела\nподробно", "точек: 5", java.io.File("/var/x/rumb-report-1.zip"))
+        assertTrue(u.startsWith(Diagnostics.ISSUES_URL + "?title="), u)
+        assertTrue(u.length < 20_000)
+        val body = java.net.URLDecoder.decode(u.substringAfter("&body="), Charsets.UTF_8)
+        assertTrue("rumb-report-1.zip" in body && "Карта улетела" in body, body)
+        assertFalse(System.getProperty("user.home") in body)
+    }
 }
