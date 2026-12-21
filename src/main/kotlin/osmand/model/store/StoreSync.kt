@@ -32,10 +32,21 @@ sealed class SyncResult {
     data class Ok(val received: Int, val sent: Int) : SyncResult()
     /** Одни и те же файлы поменяли и здесь, и на сервере: ничего не тронуто, нужен выбор. */
     data class Conflict(val files: List<String>) : SyncResult()
-    /** [auth] — сервер не пустил: нужен (другой) вход. */
-    data class Failed(val message: String, val auth: Boolean = false) : SyncResult()
+    /**
+     * [auth] — сервер не пустил: нужен (другой) вход. [held] — входящее удаляет больше, чем
+     * позволяет [DeleteGuard]: слияние отменено, ничего не отправлено, решает человек.
+     */
+    data class Failed(val message: String, val auth: Boolean = false, val held: Deletes? = null) : SyncResult()
     /** [Failed] как исключение (для Result). */
     class FailedException(val failed: Failed) : Exception(failed.message)
+}
+
+/** Сколько живых точек и треков входящее помечает удалёнными (или убирает). */
+data class Deletes(val points: Int, val tracks: Int)
+
+/** Предел удалений во входящем: больше — не принимать без человека (README, «Автосинхронизация»). */
+data class DeleteGuard(val maxPoints: Int = 20, val maxTracks: Int = 0) {
+    fun exceeded(d: Deletes) = d.points > maxPoints || d.tracks > maxTracks
 }
 
 /** Чья версия побеждает при конфликте. */
@@ -103,7 +114,7 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
      * не решать, а вернуть [SyncResult.Conflict]. Служебные файлы (README, .gitignore) при
      * конфликте всегда берутся свои.
      */
-    fun sync(send: Boolean = true, prefer: Prefer? = null): SyncResult = git { g ->
+    fun sync(send: Boolean = true, prefer: Prefer? = null, guard: DeleteGuard? = null): SyncResult = git { g ->
         val remote = g.repository.config.getString("remote", "origin", "url") ?: return@git SyncResult.Failed("сервер не задан")
         if (remote.startsWith("git@") || remote.startsWith("ssh://")) return@git SyncResult.Failed("адрес SSH не поддерживается: нужен https://")
         if (g.status().call().uncommittedChanges.any { !it.endsWith(".tmp") }) return@git SyncResult.Failed("в хранилище несохранённые изменения")
@@ -113,6 +124,7 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
         } catch (e: Exception) { return@git SyncResult.Failed("не удалось получить: " + message(e), isAuth(e)) }
         var received = 0
         val rem = g.repository.resolve(remoteRef)
+        val before = g.repository.resolve(Constants.HEAD)
         if (rem != null) {
             received = count(g, rem, g.repository.resolve(Constants.HEAD))
             if (received > 0) {
@@ -135,6 +147,13 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
                 }
             }
         }
+        if (guard != null && received > 0 && before != null) {
+            val d = incomingDeletes(g, before, g.repository.resolve(Constants.HEAD))
+            if (guard.exceeded(d)) {
+                g.reset().setMode(ResetCommand.ResetType.HARD).setRef(before.name).call()
+                return@git SyncResult.Failed("с сервера пришло удаление: точек ${d.points}, треков ${d.tracks} — нужно решение", held = d)
+            }
+        }
         var sent = 0
         if (send) {
             val head = g.repository.resolve(Constants.HEAD)
@@ -153,6 +172,34 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
             }
         }
         SyncResult.Ok(received, sent)
+    }
+
+    /** Сколько живых точек и треков в [from] стали удалёнными (или пропали) в [to]. */
+    private fun incomingDeletes(g: Git, from: ObjectId, to: ObjectId): Deletes {
+        var points = 0; var tracks = 0
+        val repo = g.repository
+        RevWalk(repo).use { w ->
+            org.eclipse.jgit.treewalk.TreeWalk(repo).use { tw ->
+                tw.addTree(w.parseCommit(from).tree); tw.addTree(w.parseCommit(to).tree)
+                tw.isRecursive = true
+                tw.filter = org.eclipse.jgit.treewalk.filter.AndTreeFilter.create(
+                    org.eclipse.jgit.treewalk.filter.TreeFilter.ANY_DIFF,
+                    org.eclipse.jgit.treewalk.filter.PathFilterGroup.createFromStrings("points", "tracks"))
+                fun deleted(id: ObjectId): Boolean = runCatching {
+                    val o = DataStore.json.parseToJsonElement(String(repo.open(id).bytes, Charsets.UTF_8))
+                    (o as kotlinx.serialization.json.JsonObject)["deleted"]?.let { (it as kotlinx.serialization.json.JsonPrimitive).content == "true" } == true
+                }.getOrDefault(false)
+                while (tw.next()) {
+                    val path = tw.pathString
+                    if (!path.endsWith(".json")) continue
+                    val old = tw.getObjectId(0).takeIf { tw.getRawMode(0) != 0 } ?: continue
+                    if (deleted(old)) continue
+                    val gone = tw.getRawMode(1) == 0 || deleted(tw.getObjectId(1))
+                    if (gone) if (path.startsWith("points/")) points++ else tracks++
+                }
+            }
+        }
+        return Deletes(points, tracks)
     }
 
     companion object {

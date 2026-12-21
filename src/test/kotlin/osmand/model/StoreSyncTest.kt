@@ -1,6 +1,8 @@
 package osmand.model
 
 import osmand.model.store.DataStore
+import osmand.model.store.DeleteGuard
+import osmand.model.store.Deletes
 import osmand.model.store.Prefer
 import osmand.model.store.StoreSync
 import osmand.model.store.SyncResult
@@ -66,6 +68,39 @@ class StoreSyncTest {
             assertEquals(server.absolutePath, StoreSync(File(root, "b")).remote())
             StoreSync.clone(server.absolutePath, File(root, "c"), keepRemote = false)
             assertEquals(null, StoreSync(File(root, "c")).remote())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun incomingDeletesAreHeld() {
+        val root = Files.createTempDirectory(File("build").toPath(), "guard").toFile()
+        try {
+            val server = File(root, "server.git").apply { mkdirs() }
+            StoreSync.initBare(server)
+            val a = File(root, "a"); val b = File(root, "b")
+            DataStore.open(a).use { s -> s.change("точки") { (1..25).forEach { put(Point("p$it", 1.0 + it, 2.0, "Т$it")) } } }
+            StoreSync(a).apply { setRemote(server.absolutePath); assertIs<SyncResult.Ok>(sync()) }
+            StoreSync.clone(server.absolutePath, b)
+            val guard = DeleteGuard(maxPoints = 20, maxTracks = 0)
+            // 3 удаления — проходят
+            DataStore.open(a).use { s -> s.change("удалить 3") { (1..3).forEach { put(s.point("p$it")!!.copy(deleted = true)) } } }
+            assertIs<SyncResult.Ok>(StoreSync(a).sync())
+            assertIs<SyncResult.Ok>(StoreSync(b).sync(guard = guard))
+            // ещё 21 — стоп: у Б всё как было, ничего не отправлено, своя правка Б цела
+            DataStore.open(a).use { s -> s.change("удалить 21") { (4..24).forEach { put(s.point("p$it")!!.copy(deleted = true)) } } }
+            assertIs<SyncResult.Ok>(StoreSync(a).sync())
+            DataStore.open(b).use { s -> s.change("Б правит") { put(s.point("p25")!!.copy(name = "Б")) } }
+            val head = org.eclipse.jgit.api.Git.open(b).use { it.repository.resolve("HEAD") }
+            val r = StoreSync(b).sync(guard = guard)
+            assertIs<SyncResult.Failed>(r, r.toString())
+            assertEquals(Deletes(21, 0), r.held)
+            assertEquals(head, org.eclipse.jgit.api.Git.open(b).use { it.repository.resolve("HEAD") })
+            DataStore.open(b).use { s -> assertEquals(22, s.allPoints.count { !it.deleted }); assertEquals("Б", s.point("p25")!!.name) }
+            // человек согласился — без предела
+            assertIs<SyncResult.Ok>(StoreSync(b).sync())
+            DataStore.open(b).use { s -> assertEquals(1, s.allPoints.count { !it.deleted }) }
         } finally {
             root.deleteRecursively()
         }
