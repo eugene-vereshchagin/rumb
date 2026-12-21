@@ -37,10 +37,10 @@ tasks.test {
 
     useJUnitPlatform()
     maxHeapSize = "1g"
-    // Опытный импорт настоящего архива: ./gradlew :model:test -PrefImport=<папка OSM> (данные — в tmp/)
+    // Опытный импорт настоящего архива: ./gradlew -p core test -PrefImport=<папка OSM> (данные — в tmp/)
     (findProperty("refImport") as String?)?.let {
         systemProperty("osmand.refImport", it)
-        systemProperty("osmand.refImportOut", "${rootDir}/../tmp/ref-import")
+        systemProperty("osmand.refImportOut", "${rootDir}/../../tmp/ref-import")
         outputs.upToDateWhen { false }
     }
 }
