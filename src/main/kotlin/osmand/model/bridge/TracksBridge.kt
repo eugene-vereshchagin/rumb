@@ -1,5 +1,7 @@
 package osmand.model.bridge
 
+import osmand.model.gpx.GpxWaypoint
+import kotlin.math.abs
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -80,12 +82,15 @@ class TracksBridge(
         val errors: List<String> = emptyList(),
         /** id новых треков из OsmAnd (записанных на этом устройстве или подложенных) — для «Был тут?». */
         val newTracks: List<String> = emptyList(),
+        /** Путевых точек, добавленных в OsmAnd в готовые треки, — стали точками. */
+        val trackPoints: Int = 0,
     ) {
-        val isEmpty get() = written + moved + removed + storeNew + storeRenamed + storeContent + storeDeleted == 0 && tooManyDeletes == 0
+        val isEmpty get() = written + moved + removed + storeNew + storeRenamed + storeContent + storeDeleted + trackPoints == 0 && tooManyDeletes == 0
         override fun toString() =
             if (tooManyDeletes > 0) "остановлено: из OsmAnd пропало треков $tooManyDeletes"
             else "в OsmAnd: записано $written, перенесено $moved, удалено $removed; в хранилище: " +
                 "новых $storeNew, переименовано $storeRenamed, содержимое $storeContent, удалено $storeDeleted" +
+                (if (trackPoints > 0) ", точек из треков $trackPoints" else "") +
                 if (errors.isEmpty()) "" else "; ошибки: ${errors.joinToString("; ")}"
     }
 
@@ -119,6 +124,7 @@ class TracksBridge(
         val renamed = ArrayList<Track>()
         val content = ArrayList<Pair<Track, String>>()
         val deleted = ArrayList<Track>()
+        val wptEdits = ArrayList<Pair<Track, String>>()   // пройденный трек изменён в OsmAnd: искать новые <wpt>
 
         for ((id, e) in base) {
             val t = store.track(id)?.takeUnless { it.deleted }
@@ -135,7 +141,11 @@ class TracksBridge(
             val movedInOsmAnd = path != e.path
             val storeMoved = !fits(t, e.path)
             when {
-                storeChanged -> writes += t to path
+                storeChanged -> {
+                    // файл правили и в OsmAnd: новые путевые точки из него забрать до перезаписи
+                    if (t.kind != TrackKind.PLAN && runCatching { sha(path, e) != e.fileSha }.getOrDefault(false)) wptEdits += t to path
+                    writes += t to path
+                }
                 movedInOsmAnd && !storeMoved -> {
                     renamed += fromPath(t, path)
                     newBase[id] = e.copy(path = path).fresh(path, e)
@@ -144,7 +154,10 @@ class TracksBridge(
                 else -> {
                     val now = runCatching { sha(path, e) }.getOrElse { errors += "$path: ${it.message}"; e.fileSha }
                     if (now != e.fileSha && t.kind == TrackKind.PLAN) content += t to path
-                    else newBase[id] = Entry(path, e.storeSha, now, File(dir, path).length(), File(dir, path).lastModified())
+                    else {
+                        if (now != e.fileSha) wptEdits += t to path
+                        newBase[id] = Entry(path, e.storeSha, now, File(dir, path).length(), File(dir, path).lastModified())
+                    }
                 }
             }
         }
@@ -164,12 +177,28 @@ class TracksBridge(
         // файлы, которых не знает никто, — новые треки из OsmAnd
         val fresh = onDisk.keys.filter { it !in owner }.sorted()
 
+        // путевые точки, добавленные в OsmAnd в готовый трек: в файле есть, а среди точек трека
+        // (и в его GPX в хранилище) нет — они станут точками, как у записанного трека
+        val newWpts = ArrayList<Pair<Track, List<GpxWaypoint>>>()
+        for ((t, path) in wptEdits) runCatching {
+            val inFile = File(dir, path).inputStream().buffered().use { GpxReader.readFavorites(it) }.waypoints
+            if (inFile.isEmpty()) return@runCatching
+            val inStore = store.trackFile(t.id).inputStream().buffered().use { GpxReader.readFavorites(it) }.waypoints
+            val known = store.allPoints.filter { it.source?.trackId == t.id }.map { Triple(it.lat, it.lon, it.name) } +
+                inStore.map { Triple(it.lat, it.lon, it.name) }
+            fun same(w: GpxWaypoint, k: Triple<Double, Double, String>) =
+                abs(w.lat - k.first) < 1e-6 && abs(w.lon - k.second) < 1e-6 && (w.name.isBlank() || k.third.isBlank() || w.name == k.third || k.third == t.name)
+            val add = inFile.filter { w -> known.none { same(w, it) } }
+            if (add.isNotEmpty()) newWpts += t to add
+        }.onFailure { errors += "$path: ${it.message}" }
+
         // --- хранилище: одним коммитом
         val now = Instant.now().toString()
         val imported = ArrayList<Track>()
-        if (renamed.isNotEmpty() || content.isNotEmpty() || deleted.isNotEmpty() || fresh.isNotEmpty()) {
+        if (renamed.isNotEmpty() || content.isNotEmpty() || deleted.isNotEmpty() || fresh.isNotEmpty() || newWpts.isNotEmpty()) {
             val parts = listOfNotNull(
                 fresh.size.takeIf { it > 0 }?.let { "новых треков $it" },
+                newWpts.sumOf { it.second.size }.takeIf { it > 0 }?.let { "новых точек в треках $it" },
                 renamed.size.takeIf { it > 0 }?.let { "переименовано $it" },
                 content.size.takeIf { it > 0 }?.let { "изменено планов $it" },
                 deleted.size.takeIf { it > 0 }?.let { "удалено $it" },
@@ -184,6 +213,15 @@ class TracksBridge(
                 }
                 for (t in deleted) put(t.copy(deleted = true, log = t.log + LogEntry(now, "удалён в OsmAnd ($who)")))
                 var importGroup: Group? = null
+                fun importGroup(): Group = importGroup ?: (store.allGroups.firstOrNull { !it.deleted && it.name == ImportSort.GROUP_NAME }
+                    ?: Group(id = newId(), name = ImportSort.GROUP_NAME).also { put(it) }).also { importGroup = it }
+                for ((t, add) in newWpts) {
+                    for (p in OsmAndImporter.trackPoints(t, add, importGroup().id))
+                        put(p.copy(log = p.log + LogEntry(now, "путевая точка трека «${t.name}», добавлена в OsmAnd ($who)")))
+                    withPoints += t.id
+                    // файл — заново, без <wpt>: они теперь избранное (иначе на карте двойные)
+                    if (writes.none { it.first.id == t.id }) writes += t to cur.getValue(t.id)
+                }
                 for (path in fresh) runCatching {
                     val f = File(dir, path)
                     val s = sha256(f)
@@ -197,8 +235,7 @@ class TracksBridge(
                     put(t, gpx = f)
                     val wpts = f.inputStream().buffered().use { GpxReader.readFavorites(it) }.waypoints
                     if (wpts.isNotEmpty()) {
-                        val g = importGroup ?: (store.allGroups.firstOrNull { !it.deleted && it.name == ImportSort.GROUP_NAME }
-                            ?: Group(id = newId(), name = ImportSort.GROUP_NAME).also { put(it) }).also { importGroup = it }
+                        val g = importGroup()
                         for (p in OsmAndImporter.trackPoints(t, wpts, g.id)) put(p)
                         withPoints += t.id
                         writes += t to path            // без <wpt>: они теперь избранное
@@ -243,7 +280,7 @@ class TracksBridge(
         }.onFailure { errors += "${t0.name}: ${it.message}" }
 
         saveBase(baseFile, newBase)
-        return Report(nWritten, nMoved, nRemoved, imported.size, renamed.size, content.size, deleted.size, 0, errors, imported.map { it.id })
+        return Report(nWritten, nMoved, nRemoved, imported.size, renamed.size, content.size, deleted.size, 0, errors, imported.map { it.id }, newWpts.sumOf { it.second.size })
     }
 
     /** Все GPX в папке: путь от [dir] через «/»; скрытые и [skipFolders] — мимо. */

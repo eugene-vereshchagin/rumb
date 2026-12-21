@@ -141,6 +141,40 @@ ${if (wpt) """  <wpt lat="1.5" lon="2.5"><name>Родник</name></wpt>
         assertTrue(bridge().sync().isEmpty)
     }
 
+    @Test fun waypointAddedInOsmAndToFinishedTrackBecomesPoint() {
+        // трек без точек: в OsmAnd добавили путевую точку
+        val a = addTrack("Прогулка", n = 2)
+        // трек с точкой (в файле OsmAnd <wpt> нет): добавили ещё одну
+        val b = addTrack("С родником", n = 3, wpt = true)
+        store.change("точки") {
+            put(Point(id = newId(), lat = 1.5, lon = 2.5, name = "Родник", source = PointSource(trackId = b.id)))
+            put(Point(id = newId(), lat = 1.6, lon = 2.6, name = "С родником", source = PointSource(trackId = b.id)))
+        }
+        bridge().sync()
+        fun addWpt(path: String, lat: String, name: String) {
+            val f = File(osm, path)
+            f.writeText(f.readText().replace("  <trk>", "  <wpt lat=\"$lat\" lon=\"3.0\"><name>$name</name></wpt>\n  <trk>"))
+        }
+        addWpt("Прогулка.gpx", "1.7", "Скамейка")
+        addWpt("С родником.gpx", "1.8", "Мостик")
+        val r = bridge().sync()
+        assertEquals(2, r.trackPoints, r.toString())
+        val pa = store.allPoints.single { it.source?.trackId == a.id }
+        assertEquals("Скамейка", pa.name); assertEquals(1.7, pa.lat)
+        assertEquals(ImportSort.GROUP_NAME, store.group(pa.groupId!!)?.name)
+        assertEquals(3, store.allPoints.count { it.source?.trackId == b.id })
+        // в файлах OsmAnd <wpt> больше нет (они теперь избранное), сам трек в хранилище не тронут
+        assertFalse("<wpt" in File(osm, "Прогулка.gpx").readText())
+        assertFalse("<wpt" in File(osm, "С родником.gpx").readText())
+        assertFalse("Скамейка" in store.trackFile(a.id).readText())
+        assertTrue(bridge().sync().isEmpty)
+        // правка без новых точек (OsmAnd дописал оформление) — ничего
+        File(osm, "Прогулка.gpx").appendText("<!-- osmand -->\n")
+        val r2 = bridge().sync()
+        assertEquals(0, r2.trackPoints, r2.toString())
+        assertEquals(1, store.allPoints.count { it.source?.trackId == a.id })
+    }
+
     @Test fun sameNameGetsSuffixAndStaysStable() {
         addTrack("Двойник", n = 1); addTrack("Двойник", n = 2)
         bridge().sync()
