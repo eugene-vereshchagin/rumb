@@ -263,6 +263,9 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
         if: steps.key.outputs.have == 'true'
+      - name: OsmAnd-resources (стили, значки, POI) рядом с форком
+        if: steps.key.outputs.have == 'true'
+        run: rumb/scripts/third-party.sh resources
       - name: APK
         if: steps.key.outputs.have == 'true'
         working-directory: rumb-android

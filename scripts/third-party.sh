@@ -4,6 +4,7 @@
 #   styles        стили карты и значки       → third_party/osmand-styles, osmand-icons
 #   core-linux    ядро OsmAnd для Linux       → third_party/osmand-core/linux-x64 (из выпуска `deps`)
 #   core-windows  ядро OsmAnd для Windows     → third_party/osmand-core/windows-x64 (из выпуска `deps`)
+#   resources     клон OsmAnd-resources рядом с репозиторием и ссылка ../resources — для сборки форка
 #   all           всё, кроме core-windows
 # Клоны OsmAnd и OsmAnd-resources ищутся рядом с репозиторием (../OsmAnd, ../OsmAnd-resources —
 # так их ждёт osmand-java/); нет — неглубокие sparse-клоны нужной ревизии там же. Готовый клон
@@ -32,7 +33,9 @@ clone() { # dir url rev sparse-paths...
 
 resources() {
 	clone "$UP/OsmAnd-resources" https://github.com/osmandapp/OsmAnd-resources.git "$OSMAND_RESOURCES_REV" \
-		poi abbr routing obf_creation rendering_styles
+		poi abbr routing obf_creation rendering_styles color-palette
+	# сборка форка (rumb-android) ждёт их под именем resources
+	[ -e "$UP/resources" ] || ln -s OsmAnd-resources "$UP/resources"
 }
 
 java_jars() {
@@ -73,9 +76,10 @@ for what in "$@"; do
 	case "$what" in
 		java) java_jars ;;
 		styles) styles ;;
+		resources) resources ;;
 		core-linux) core_linux ;;
 		core-windows) core_windows ;;
 		all) java_jars; styles; core_linux ;;
-		*) echo "не знаю: $what (java | styles | core-linux | core-windows | all)"; exit 2 ;;
+		*) echo "не знаю: $what (java | styles | resources | core-linux | core-windows | all)"; exit 2 ;;
 	esac
 done
