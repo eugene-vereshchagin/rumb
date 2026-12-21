@@ -190,6 +190,8 @@ class FriendImport(private val store: DataStore) {
                 progress?.invoke(files.size, files.size, "")
             }
         } finally { tmp.delete() }
+        osmand.model.log.Log.i("import", "файлы друга: файлов ${files.size}, точек +$added (повторов $skipped), групп +$groups, треков +$tracks (повторов $tracksSkipped), не прочитано ${unsupported.size}")
+        unsupported.take(10).forEach { osmand.model.log.Log.w("import", "не прочитан: $it") }
         return FriendImportReport(added, skipped, groups, tracks, tracksSkipped, unsupported)
     }
 }

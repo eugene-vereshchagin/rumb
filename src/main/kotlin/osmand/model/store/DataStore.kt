@@ -167,6 +167,9 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
         diskStamp = stamp()
         if (git.status().call().isClean) return null
         val commit = git.commit().setMessage(message).setAuthor(author()).setCommitter(author()).call()
+        // имена в «…» — личное: в журнал не идут
+        osmand.model.log.Log.i("store", "правка: ${message.lineSequence().first().replace(Regex("«[^»]*»"), "«…»").take(120)} " +
+            "(файлов ${c.touched.size + c.removed.size}, ${commit.name.take(8)})")
         return StoreCommit(commit.name, Instant.ofEpochSecond(commit.commitTime.toLong()), commit.fullMessage)
     }
 
@@ -188,6 +191,30 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
         if (!root.isDirectory) return emptyMap()
         return root.walkTopDown().filter { it.isFile && !it.name.endsWith(".tmp") }
             .associate { it.relativeTo(root).path.replace(File.separatorChar, '/') to it.readBytes() }
+    }
+
+    /**
+     * Сводка для отчёта об ошибке — без имён и координат: сколько чего, по статусам и видам,
+     * размер, число коммитов, сервер (только хост).
+     */
+    @Synchronized
+    fun stats(): String {
+        val live = points.values.filter { !it.deleted }
+        val liveTracks = tracks.values.filter { !it.deleted }
+        fun size(sub: String) = File(dir, sub).walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1_000_000
+        val commits = runCatching { git.log().call().count() }.getOrDefault(-1)
+        val host = runCatching { git.repository.config.getString("remote", "origin", "url")?.let { java.net.URI(it).host } }.getOrNull()
+        return buildString {
+            appendLine("точек: ${live.size} (удалённых ${points.size - live.size}), с фото ${live.count { it.photos.isNotEmpty() }}, без группы ${live.count { it.groupId == null }}")
+            appendLine("  по статусам: " + live.groupingBy { it.status?.name ?: "нет" }.eachCount().entries.sortedByDescending { it.value }.joinToString { "${it.key} ${it.value}" })
+            appendLine("  с метками: ${live.count { it.tags.isNotEmpty() }}, разных меток ${live.flatMap { it.tags }.distinct().size}")
+            appendLine("групп: ${groups.values.count { !it.deleted }} (чужих ${groups.values.count { !it.deleted && it.from != null }}, импорт ${groups.values.count { !it.deleted && it.name.startsWith("Импорт") }})")
+            appendLine("треков: ${liveTracks.size} (удалённых ${tracks.size - liveTracks.size}), по видам: " +
+                liveTracks.groupingBy { it.kind.name }.eachCount().entries.joinToString { "${it.key} ${it.value}" } +
+                ", точек в треках ${liveTracks.sumOf { it.stats.points.toLong() }}, повреждённых ${liveTracks.count { it.stats.damaged }}")
+            appendLine("размер: точки ${size("points")} МБ, треки ${size("tracks")} МБ, фото ${size("photos")} МБ, история .git ${size(".git")} МБ")
+            appendLine("коммитов: $commits, сервер: ${host ?: "не задан"}, устройств с настройками: ${settingsDevices().size}")
+        }
     }
 
     /** История изменений, новые сверху. */
@@ -229,7 +256,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
         fun <T> each(sub: String, parse: (String) -> T, put: (T) -> Unit) {
             File(dir, sub).listFiles { f -> f.name.endsWith(".json") }?.sortedBy { it.name }?.forEach { f ->
                 runCatching { put(parse(f.readText())) }
-                    .onFailure { System.err.println("Хранилище: не прочитан ${f.path}: ${it.message}") }
+                    .onFailure { osmand.model.log.Log.w("store", "не прочитан ${f.relativeTo(dir)}: ${it.message}") }
             }
         }
         diskStamp = stamp()
@@ -238,11 +265,11 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
         each("tracks", { json.decodeFromString(Track.serializer(), it) }) { tracks[it.id] = it }
         File(dir, VISITS).takeIf { it.isFile }?.let { f ->
             runCatching { visitDecisions = json.decodeFromString(VisitDecisions.serializer(), f.readText()) }
-                .onFailure { System.err.println("Хранилище: не прочитан ${f.path}: ${it.message}") }
+                .onFailure { osmand.model.log.Log.w("store", "не прочитан ${f.relativeTo(dir)}: ${it.message}") }
         }
         File(dir, CLEANUP).takeIf { it.isFile }?.let { f ->
             runCatching { cleanupDecisions = json.decodeFromString(CleanupDecisions.serializer(), f.readText()) }
-                .onFailure { System.err.println("Хранилище: не прочитан ${f.path}: ${it.message}") }
+                .onFailure { osmand.model.log.Log.w("store", "не прочитан ${f.relativeTo(dir)}: ${it.message}") }
         }
     }
 
@@ -282,7 +309,10 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
                 git.add().addFilepattern("README.md").addFilepattern(".gitignore").call()
                 git.commit().setMessage("Новое хранилище").setAuthor(store.author()).setCommitter(store.author()).call()
             }
+            val t0 = System.nanoTime()
             store.load()
+            osmand.model.log.Log.i("store", "открыто: точек ${store.points.size}, групп ${store.groups.size}, треков ${store.tracks.size}, %.0f мс"
+                .format((System.nanoTime() - t0) / 1e6))
             return store
         }
 

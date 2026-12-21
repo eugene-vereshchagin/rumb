@@ -95,6 +95,18 @@ class TracksBridge(
     }
 
     fun sync(): Report {
+        val t0 = System.nanoTime()
+        val r = runCatching { syncImpl() }.getOrElse { osmand.model.log.Log.e("tracks", "сверка треков с OsmAnd: сбой", it); throw it }
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        val any = r.written + r.moved + r.removed + r.storeNew + r.storeRenamed + r.storeContent + r.storeDeleted + r.tooManyDeletes + r.errors.size
+        if (any > 0) osmand.model.log.Log.i("tracks", "сверка с OsmAnd за $ms мс: в OsmAnd записано ${r.written}, перенесено ${r.moved}, убрано ${r.removed}; " +
+            "в хранилище новых ${r.storeNew}, переименовано ${r.storeRenamed}, изменено ${r.storeContent}, удалено ${r.storeDeleted}" +
+            (if (r.tooManyDeletes > 0) "; ОСТАНОВЛЕНО: пропало ${r.tooManyDeletes}" else "") + (if (r.errors.isNotEmpty()) "; ошибок ${r.errors.size}" else ""))
+        r.errors.take(5).forEach { osmand.model.log.Log.w("tracks", it) }
+        return r
+    }
+
+    private fun syncImpl(): Report {
         val base = loadBase(baseFile)
         val onDisk = scan()
         val errors = ArrayList<String>()

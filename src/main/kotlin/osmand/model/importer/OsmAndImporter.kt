@@ -138,6 +138,8 @@ class OsmAndImporter(
             progress.update(done, total, "")
         }
         if (commit == null && (pAdded + tAdded + gAdded) > 0) errors += "Изменения не закоммичены"
+        osmand.model.log.Log.i("import", "OsmAnd: файлов избранного ${favFiles.size}, треков ${trackFiles.size}; точек +$pAdded (повторов $pSkipped), групп +$gAdded, треков +$tAdded (повторов $tSkipped), ошибок ${errors.size}")
+        errors.take(10).forEach { osmand.model.log.Log.w("import", it) }
         return ImportReport(pAdded, pSkipped, gAdded, tAdded, tSkipped, favFiles.size, errors)
     }
 

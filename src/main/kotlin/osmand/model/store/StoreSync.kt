@@ -114,7 +114,20 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
      * не решать, а вернуть [SyncResult.Conflict]. Служебные файлы (README, .gitignore) при
      * конфликте всегда берутся свои.
      */
-    fun sync(send: Boolean = true, prefer: Prefer? = null, guard: DeleteGuard? = null): SyncResult = git { g ->
+    fun sync(send: Boolean = true, prefer: Prefer? = null, guard: DeleteGuard? = null): SyncResult {
+        val t0 = System.nanoTime()
+        val r = runCatching { syncImpl(send, prefer, guard) }
+            .getOrElse { osmand.model.log.Log.e("sync", "сбой синхронизации", it); throw it }
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        when (r) {
+            is SyncResult.Ok -> osmand.model.log.Log.i("sync", "готово за $ms мс: получено ${r.received}, отправлено ${r.sent}${if (!send) " (без отправки)" else ""}")
+            is SyncResult.Conflict -> osmand.model.log.Log.w("sync", "конфликт за $ms мс: файлов ${r.files.size}, решение ${prefer ?: "нужно"}")
+            is SyncResult.Failed -> osmand.model.log.Log.w("sync", "не удалось за $ms мс: ${r.message}${if (r.auth) " [вход]" else ""}${r.held?.let { " [удаления задержаны]" } ?: ""}")
+        }
+        return r
+    }
+
+    private fun syncImpl(send: Boolean, prefer: Prefer?, guard: DeleteGuard?): SyncResult = git { g ->
         val remote = g.repository.config.getString("remote", "origin", "url") ?: return@git SyncResult.Failed("сервер не задан")
         if (remote.startsWith("git@") || remote.startsWith("ssh://")) return@git SyncResult.Failed("адрес SSH не поддерживается: нужен https://")
         if (g.status().call().uncommittedChanges.any { !it.endsWith(".tmp") }) return@git SyncResult.Failed("в хранилище несохранённые изменения")
