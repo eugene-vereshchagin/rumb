@@ -152,6 +152,19 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
                 .onSuccess { if (syncOnStart) syncNow() }
                 .onFailure { fail("Хранилище ${storeDir.path}: ${it.message}") }
         }
+        // файлы хранилища поменял кто-то другой (правка руками, скрипт, git) — перечитать.
+        // В том же потоке, что и вся работа с хранилищем: своих записей не спутать с чужими.
+        scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(2000)
+                val s = store ?: continue
+                if (runCatching { s.changedOnDisk() }.getOrDefault(false)) {
+                    runCatching { s.reload(); publish() }
+                        .onSuccess { System.err.println("[rumb] хранилище изменено снаружи — перечитано") }
+                        .onFailure { fail("Хранилище: не перечитано: ${it.message}") }
+                }
+            }
+        }
     }
 
     val storePath: String = storeDir.absolutePath
