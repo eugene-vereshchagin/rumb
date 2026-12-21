@@ -88,8 +88,11 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(friendFile, { friendFile = it }, singleLine = true, label = { Text(t("app_path")) }, modifier = Modifier.weight(1f))
                         OutlinedButton(onClick = {
-                            scope.launch { SystemDialogs.openFile(t("app_import_friend"), "*.gpx")?.let { friendFile = it; if (friend.isBlank()) friend = File(it).nameWithoutExtension } }
+                            scope.launch { SystemDialogs.openFile(t("app_import_friend"), "*.gpx *.plt *.wpt *.GPX *.PLT *.WPT")?.let { friendFile = it; if (friend.isBlank()) friend = File(it).nameWithoutExtension } }
                         }, modifier = Modifier.padding(top = 8.dp)) { Text(t("app_browse")) }
+                        OutlinedButton(onClick = {
+                            scope.launch { SystemDialogs.folder(t("app_import_friend"))?.let { friendFile = it; if (friend.isBlank()) friend = File(it).name } }
+                        }, modifier = Modifier.padding(top = 8.dp)) { Text(t("app_import_friend_folder")) }
                     }
                     OutlinedTextField(friend, { friend = it }, singleLine = true, label = { Text(t("app_import_friend_name")) }, modifier = Modifier.fillMaxWidth())
                 } else if (s == null) {
@@ -116,7 +119,7 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
             if (s?.report != null || s?.error != null) {
                 Button(onClick = { places.dismissImport(); onClose() }) { Text(t("shared_string_close")) }
             } else if (!running && friendMode) {
-                Button(onClick = { places.importFriend(File(friendFile.trim()), friend) }, enabled = File(friendFile.trim()).isFile) { Text(t("shared_string_import")) }
+                Button(onClick = { places.importFriend(File(friendFile.trim()), friend) }, enabled = File(friendFile.trim()).exists()) { Text(t("shared_string_import")) }
             } else if (!running) {
                 Button(onClick = { places.importFrom(dir) }, enabled = dir.isDirectory) { Text(t("shared_string_import")) }
             }

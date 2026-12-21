@@ -209,16 +209,17 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         }
     }
 
-    /** Данные друга из GPX — в отдельные группы (см. [osmand.model.share.FriendImport]). */
+    /** Данные друга (GPX, OziExplorer; файл или папка) — в отдельные группы (см. [osmand.model.share.FriendImport]). */
     fun importFriend(file: File, friend: String) {
         if (_import.value?.let { it.report == null && it.error == null } == true) return
         _import.value = ImportState(0, 1, file.name)
         scope.launch {
             val s = store ?: run { _import.value = ImportState(0, 0, "", error = _error.value ?: "Хранилище не открыто"); return@launch }
-            runCatching { osmand.model.share.FriendImport(s).import(file, friend) }
+            runCatching { osmand.model.share.FriendImport(s).import(file, friend) { d, t, c -> _import.value = ImportState(d, t, c) } }
                 .onSuccess { r ->
                     _import.value = ImportState(1, 1, "", report = ImportReport(pointsAdded = r.points, pointsSkipped = r.skipped,
-                        groupsAdded = r.groups, tracksAdded = r.tracks))
+                        groupsAdded = r.groups, tracksAdded = r.tracks, tracksSkipped = r.tracksSkipped,
+                        errors = r.unsupported.map { "не прочитан: $it" }))
                     publish()
                 }.onFailure { _import.value = ImportState(0, 0, "", error = it.message ?: it.toString()) }
         }
