@@ -846,7 +846,7 @@ private fun PointCard(
             ColorRow(t("shared_string_color"), color, g?.color, data) { color = it }
             ChoiceRow(t("shared_string_status"), listOf(Choice<PointStatus?>(null, t.statusName(null))) +
                 PointStatus.entries.map { Choice<PointStatus?>(it, t.statusName(it)) }, status) { status = it }
-            GroupPicker(data, groupId, sel) { groupId = it }
+            GroupPicker(data, groupId, sel, places) { groupId = it }
             OutlinedTextField(tags, { tags = it }, label = { Text(t("app_tags")) }, singleLine = true,
                 supportingText = { Text(t("app_tags_hint")) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             OutlinedTextField(desc, { desc = it }, label = { Text(t("shared_string_description")) }, minLines = 2,
@@ -961,6 +961,11 @@ private fun TrackCard(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             val folders = data.tracks.map { it.folder }.distinct().sorted()
             ChoiceRow(t("app_folder"), folders.map { Choice(it, it.ifEmpty { t("app_root_folder") }) }, folder) { folder = it }
+            var newFolder by remember(tr.id) { mutableStateOf(false) }
+            TextButton(onClick = { newFolder = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Icon(Icons.Filled.CreateNewFolder, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(t("app_folder_new"), maxLines = 1)
+            }
+            if (newFolder) NewTrackFolderDialog(folder.trim().trim('/'), onDismiss = { newFolder = false }) { folder = it; newFolder = false }
             OutlinedTextField(folder, { folder = it }, label = { Text(t("app_folder_path")) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             ChoiceRow(t("app_track_kind"), listOf(Choice(TrackKind.RECORDED, t("app_kind_recorded")), Choice(TrackKind.PLAN, t("app_kind_plan"))), kind) {
@@ -1065,7 +1070,7 @@ fun <T> AutoSave(key: Any, value: T, saved: T, enabled: Boolean, delayMs: Long =
  * (до 10); остальные — «Все группы…» (окно с поиском).
  */
 @Composable
-fun GroupPicker(data: PlacesData, groupId: String?, sel: PlacesSelection, onPick: (String?) -> Unit) {
+fun GroupPicker(data: PlacesData, groupId: String?, sel: PlacesSelection, places: PlacesController? = null, onPick: (String?) -> Unit) {
     val t = LocalStrings.current
     val counts = remember(data.points) { data.points.groupingBy { it.groupId }.eachCount() }
     val live = data.groups.filter { !it.deleted }
@@ -1073,6 +1078,7 @@ fun GroupPicker(data: PlacesData, groupId: String?, sel: PlacesSelection, onPick
     val shown = (listOfNotNull(groupId) + sel.recentGroups + live.sortedByDescending { counts[it.id] ?: 0 }.map { it.id })
         .distinct().filter { it in byId }.take(10)
     var all by remember { mutableStateOf(false) }
+    var create by remember { mutableStateOf(false) }
     fun pick(id: String?) { onPick(id); if (id != null) sel.recentGroups = (listOf(id) + sel.recentGroups).distinct().take(5) }
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)) {
         Text(t("shared_string_group"), style = MaterialTheme.typography.bodyLarge)
@@ -1085,8 +1091,40 @@ fun GroupPicker(data: PlacesData, groupId: String?, sel: PlacesSelection, onPick
                         MarkerIcons.parseColor(g.color) ?: MarkerIcons.DEFAULT_COLOR))) })
             }
             if (live.size > shown.size) androidx.compose.material3.AssistChip(onClick = { all = true }, label = { Text(t("app_all_groups", live.size), maxLines = 1) })
+            if (places != null) androidx.compose.material3.AssistChip(onClick = { create = true }, label = { Text(t("app_folder_new"), maxLines = 1) },
+                leadingIcon = { Icon(Icons.Filled.CreateNewFolder, null, Modifier.size(16.dp)) })
         }
+    }
+    // новая папка — рядом с текущей (не внутри «Импорт»: туда своё не кладут); сразу выбрана
+    if (create && places != null) {
+        val cur = groupId?.let { byId[it] }?.takeIf { it.from == null && !it.name.startsWith(IMPORT_GROUP_NAME) }
+        GroupDialog(null, cur?.name?.substringBeforeLast('/', "").orEmpty(), data, places, onDismiss = { create = false }) { g -> create = false; pick(g.id) }
     }
     if (all) ChoiceDialog(t("shared_string_group"), listOf(Choice<String?>(null, t("app_no_group"))) +
         live.sortedBy { it.name.lowercase() }.map { Choice<String?>(it.id, it.name) }, groupId, onDismiss = { all = false }) { all = false; pick(it) }
+}
+
+/** Новая папка трека: название — внутри [parent] (галочкой) или в корне; результат — полный путь. */
+@Composable
+private fun NewTrackFolderDialog(parent: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    val t = LocalStrings.current
+    var name by remember { mutableStateOf("") }
+    var inside by remember { mutableStateOf(parent.isNotEmpty() && !parent.startsWith(IMPORT_GROUP_NAME)) }
+    val full = listOf(if (inside) parent else "", name.trim().replace("/", "-")).filter { it.isNotEmpty() }.joinToString("/")
+    AlertDialog(onDismissRequest = onDismiss,
+        title = { Text(t("app_folder_new")) },
+        text = {
+            Column {
+                val focus = remember { FocusRequester() }
+                OutlinedTextField(name, { name = it }, label = { Text(t("shared_string_name")) }, singleLine = true,
+                    supportingText = { Text(full) }, modifier = Modifier.fillMaxWidth().focusRequester(focus))
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                if (parent.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(inside, { inside = it })
+                    Text(t("app_folder_new_inside") + " «$parent»")
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onDone(full) }) { Text(t("shared_string_ok")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(t("shared_string_cancel")) } })
 }
