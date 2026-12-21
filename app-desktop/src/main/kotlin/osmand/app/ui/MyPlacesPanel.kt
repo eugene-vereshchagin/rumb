@@ -864,6 +864,9 @@ private fun PointCard(
                 color = if (movedM > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
             InfoLine(t("shared_string_location"), coords.format(pos.first, pos.second))
+            val sun = remember(pos) { osmand.app.SunPosition.day(pos.first, pos.second) }
+            InfoLine(t("app_sun_today"), if (sun.rise == null && sun.set == null) t(if (sun.polarDay) "app_sun_polar_day" else "app_sun_polar_night")
+                else "↑ " + (sun.rise?.let { timeOf(t, it) } ?: "—") + "   ↓ " + (sun.set?.let { timeOf(t, it) } ?: "—"))
             p.ele?.let { InfoLine(t("app_elevation"), "%.0f %s".format(Locale.ROOT, it, t("m"))) }
             p.address?.takeIf { it.isNotBlank() }?.let { InfoLine(t("shared_string_address"), it) }
             date(t, p.time)?.let { InfoLine(t("shared_string_time"), it) }

@@ -272,6 +272,8 @@ private fun runApp(
                 e.key == Key.Escape && screen.menuOpen && !settings.value.menuPinned -> { screen.menuOpen = false; true }
                 // линейка: Esc — закрыть, Backspace / Ctrl+Z — убрать последнюю точку
                 e.key == Key.Escape && screen.areaSelect -> { screen.areaSelect = false; true }
+                e.key == Key.Escape && screen.pointMove.active -> { screen.cancelPointMove(); true }
+                (e.key == Key.Enter || e.key == Key.NumPadEnter) && screen.pointMove.active && screen.panel == null && OpenPopups.count == 0 -> { screen.applyPointMove(places, map); true }
                 e.key == Key.Escape && screen.measure.active -> { screen.measure.close(); true }
                 screen.measure.active && (e.key == Key.Backspace || e.isCtrlPressed && e.key == Key.Z) -> { screen.measure.undo(); true }
                 screen.panel == Panel.ROUTE && e.isCtrlPressed && e.key == Key.Z -> { screen.route.undo(); true }

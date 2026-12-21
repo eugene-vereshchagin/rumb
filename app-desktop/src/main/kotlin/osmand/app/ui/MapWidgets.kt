@@ -286,7 +286,7 @@ private fun readBattery(): Battery? = runCatching {
     Battery(pct, status == "Charging" || status == "Full")
 }.getOrNull()
 
-private fun timeOf(t: Strings, at: Instant): String =
+internal fun timeOf(t: Strings, at: Instant): String =
     DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(t.locale).format(at.atZone(ZoneId.systemDefault()))
 
 private fun durationOf(t: Strings, d: Duration): String {

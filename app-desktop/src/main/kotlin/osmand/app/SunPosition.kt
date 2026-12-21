@@ -52,5 +52,18 @@ object SunPosition {
         return null
     }
 
+    /** Восход и закат одного дня; оба null — полярный день ([polarDay]) или полярная ночь. */
+    data class Day(val rise: Instant?, val set: Instant?, val polarDay: Boolean)
+
+    /** Солнце в месте за сутки по местному солнечному времени (от солнечной полуночи), в которые попадает [at]. */
+    fun day(lat: Double, lon: Double, at: Instant = Instant.now()): Day {
+        val dayMs = 86_400_000L
+        val shift = (lon / 360 * dayMs).toLong()
+        val midnight = Instant.ofEpochMilli(Math.floorDiv(at.toEpochMilli() + shift, dayMs) * dayMs - shift)
+        val end = midnight.plusMillis(dayMs)
+        fun cross(rising: Boolean) = nextCrossing(lat, lon, rising, midnight)?.takeIf { it < end }
+        return Day(cross(true), cross(false), polarDay = !isNight(lat, lon, midnight.plusMillis(dayMs / 2)))
+    }
+
     private const val HORIZON = -0.833
 }

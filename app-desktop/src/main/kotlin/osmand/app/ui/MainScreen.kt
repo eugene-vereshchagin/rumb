@@ -156,6 +156,8 @@ class ScreenState {
     var importOpen by mutableStateOf(false)
     /** Линейка (измерение расстояния). */
     val measure = MeasureState()
+    /** Перенос своей точки: крестик в центре, «Применить». */
+    val pointMove = PointMoveState()
     val route = RoutePlanState()
     /** Панель быстрых кнопок открыта. */
     var quickOpen by mutableStateOf(false)
@@ -167,6 +169,20 @@ class ScreenState {
     var openGroups by mutableStateOf(setOf(MenuGroup.DATA))
     /** Короткое уведомление внизу экрана (само исчезает). */
     var notice by mutableStateOf<String?>(null)
+
+    fun cancelPointMove() { val back = pointMove.finish(); if (panel == null) panel = back }
+
+    /** Поставить переносимую точку под крестик (центр карты) и сохранить. */
+    fun applyPointMove(controller: PlacesController, map: MapController) {
+        val id = pointMove.point?.id ?: return
+        val cam = map.camera.value
+        // точку могли изменить или удалить, пока её двигали (синхронизация) — берём нынешнюю
+        val now = controller.data.value.points.firstOrNull { it.id == id }
+        now?.let { PointMoveState.movedTo(it, cam.lat, cam.lon) }?.let { p ->
+            controller.savePoint(p, "Точка «${p.name}»: перемещена на %.0f м".format(java.util.Locale.ROOT, distanceMeters(now.lat to now.lon, p.lat to p.lon)))
+        }
+        cancelPointMove()
+    }
 }
 
 @Composable
@@ -218,7 +234,6 @@ fun MainScreen(
     val scope = rememberCoroutineScope()
     val noRoadText = LocalStrings.current("app_avoid_none")
     val noteQueuedText = LocalStrings.current("app_osm_note_queued")
-    val pointDragHint = LocalStrings.current("app_point_drag_hint")
     val photoAddTitle = LocalStrings.current("app_photo_add")
     val photoErrorText = LocalStrings.current("app_photo_error")
     val strings = LocalStrings.current
@@ -442,6 +457,7 @@ fun MainScreen(
             }, onContextTap = { pos ->
                 // в линейке правый щелчок убирает последнюю точку
                 if (screen.measure.active) { screen.measure.undo(); return@MapView }
+                if (screen.pointMove.active) return@MapView
                 // в маршруте — точка «через» в ближайший участок
                 if (screen.panel == Panel.ROUTE) {
                     map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.route.insertVia(ll) } }
@@ -463,6 +479,11 @@ fun MainScreen(
             }, onTap = { pos ->
                 closeMenu()
                 tipId = null
+                // при переносе точки щелчок ставит это место под крестик
+                if (screen.pointMove.active) {
+                    map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) map.showPoint(ll.first, ll.second, 0f) }
+                    return@MapView
+                }
                 // в линейке щелчок ставит точку
                 if (screen.measure.active) {
                     map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.measure.add(ll.first, ll.second) } }
@@ -594,7 +615,12 @@ fun MainScreen(
                     onOpenMaps = { screen.panel = Panel.MAPS },
                     pointActions = PointMenuActions(
                         onEdit = { p -> openPointCard(p) },
-                        onMove = { p -> openPointCard(p); screen.notice = pointDragHint },
+                        onMove = { p ->
+                            screen.following = false
+                            screen.measure.close()
+                            screen.pointMove.start(p, screen.panel)
+                            screen.panel = null
+                        },
                         onStatus = { p, st -> places.savePoint(p.withStatus(st), "Точка «${p.name}»: статус") },
                         onAddPhoto = { p ->
                             uiScope.launch {
@@ -839,7 +865,7 @@ fun MainScreen(
             val wd = WidgetData(camera, cursor, loc, centerHeight,
                 onToggleCenterMark = { settings.value = settings.value.copy(centerMark = !settings.value.centerMark) })
             // отметка центра карты: крестик (центр окна карты — точка, куда смотрит камера)
-            if (s.centerMark) CenterMark(night, Modifier.align(Alignment.Center))
+            if (s.centerMark || screen.pointMove.active) CenterMark(night, Modifier.align(Alignment.Center))
             if (screen.areaSelect) AreaSelectOverlay(
                 onCancel = { screen.areaSelect = false },
                 onArea = { a, b ->
@@ -925,6 +951,21 @@ fun MainScreen(
                     style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
             }
 
+            // перенос своей точки: плашка и пунктир от старого места до крестика
+            val moving = screen.pointMove.point
+            LaunchedEffect(moving?.id) { if (moving != null) map.showPoint(moving.lat, moving.lon, 0f) }
+            LaunchedEffect(moving, if (moving != null) camera.lat to camera.lon else null) {
+                if (moving != null) delay(80)
+                map.setLayer("point-move-center", if (moving == null) emptyList() else listOf(osmand.bridge.MapTrackLine(995001,
+                    intArrayOf(osmand.bridge.MercatorMath.x31(moving.lon), osmand.bridge.MercatorMath.x31(camera.lon)),
+                    intArrayOf(osmand.bridge.MercatorMath.y31(moving.lat), osmand.bridge.MercatorMath.y31(camera.lat)),
+                    0xE02E6B4F.toInt(), 3f * tgDensity, dashPx = doubleArrayOf(8.0 * tgDensity, 6.0 * tgDensity))),
+                    emptyList(), osmand.bridge.LayerOrder.TARGETS)
+            }
+            if (moving != null) PointMoveBar(moving, camera.lat, camera.lon, s,
+                onCancel = { screen.cancelPointMove() }, onApply = { screen.applyPointMove(places, map) },
+                Modifier.align(Alignment.BottomCenter).padding(start = inset).padding(bottom = 64.dp))
+
             // плашка линейки — над нижней панелью виджетов
             if (screen.measure.active) MeasureBar(screen.measure, s, elevation,
                 Modifier.align(Alignment.BottomCenter).padding(start = inset).padding(bottom = 64.dp))
@@ -940,7 +981,7 @@ fun MainScreen(
             WarmupNotice(map, Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 64.dp))
 
             // Нет карт — подсказка
-            if (installed.isEmpty() && screen.panel == null) {
+            if (installed.isEmpty() && screen.panel == null && !screen.pointMove.active) {
                 Surface(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp),
                     shape = RoundedCornerShape(16.dp),

@@ -32,4 +32,19 @@ class SunPositionTest {
         // полярный день: восхода нет
         kotlin.test.assertNull(SunPosition.nextCrossing(69.0, 33.0, rising = true, from = Instant.parse("2026-06-21T00:00:00Z")))
     }
+
+    @Test
+    fun dayAtPlace() {
+        // день места, а не компьютера: Владивосток и Анкоридж — восход раньше заката, между ними меньше суток
+        for ((la, lo) in listOf(41.69 to 44.80, 43.1 to 131.9, 61.2 to -149.9)) for (h in 0..23 step 5) {
+            val at = Instant.parse("2026-12-22T00:00:00Z").plusSeconds(h * 3600L)
+            val d = SunPosition.day(la, lo, at)
+            assertTrue(d.rise!! < d.set!!, "$la,$lo $at: $d")
+            assertTrue(kotlin.math.abs(java.time.Duration.between(at, d.rise).toHours()) < 24)
+        }
+        val summer = SunPosition.day(69.0, 33.0, Instant.parse("2026-06-21T12:00:00Z"))
+        assertTrue(summer.rise == null && summer.set == null && summer.polarDay)
+        val winter = SunPosition.day(69.0, 33.0, Instant.parse("2026-12-21T12:00:00Z"))
+        assertTrue(winter.rise == null && winter.set == null && !winter.polarDay)
+    }
 }
