@@ -1,4 +1,4 @@
-rootProject.name = "rumb-desktop"
+rootProject.name = "rumb"
 
 pluginManagement {
     repositories {
@@ -15,7 +15,7 @@ dependencyResolutionManagement {
     }
 }
 
-// Формат данных и синхронизации, общий с rumb-android, — соседняя папка ../rumb-core
-includeBuild("../rumb-core")
+// Ядро: формат данных и синхронизации, общее с Android-форком (он подключает ту же папку core/)
+includeBuild("core")
 
 include(":osmand-bridge", ":app-desktop")
