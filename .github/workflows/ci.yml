@@ -128,9 +128,11 @@ jobs:
       - name: Пакет ставится и запускается до окна
         working-directory: rumb
         run: |
+          # на сервере нет папок меню рабочего стола — без них xdg-desktop-menu в postinst падает
+          sudo mkdir -p /usr/share/desktop-directories /usr/share/applications /etc/xdg/menus
           sudo apt-get install -y ./app-desktop/build/compose/binaries/main/deb/*.deb
           test -x /opt/rumb/bin/rumb
-          dpkg -L rumb | grep -q '\.desktop$'
+          dpkg -L rumb | grep '\.desktop$'
       - uses: actions/upload-artifact@v4
         with:
           name: rumb-linux
@@ -202,7 +204,7 @@ jobs:
       - name: Распаковать, Java из сборки запускается
         shell: bash
         run: |
-          cd dist && unzip -q *.zip
+          cd dist && 7z x -y -bso0 -bsp0 *.zip   # unzip в Git Bash нет
           ./Rumb/runtime/bin/java.exe -version
           test -f Rumb/resources/osmand-core/OsmAndCoreWithJNI_standalone.dll
       - name: Установщик
@@ -211,7 +213,8 @@ jobs:
           ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
           [ -f "$ISCC" ] || choco install innosetup -y --no-progress
           VER=$(cat VERSION)
-          MSYS_NO_PATHCONV=1 "$ISCC" /DVersion="$VER" /DSource="$PWD\\dist\\Rumb" /DOutput="$PWD\\dist" packaging\\windows\\rumb.iss
+          W=$(cygpath -w "$PWD")   # Inno Setup ждёт пути Windows, а не /d/a/…
+          MSYS_NO_PATHCONV=1 "$ISCC" "/DVersion=$VER" "/DSource=$W\\dist\\Rumb" "/DOutput=$W\\dist" "$W\\packaging\\windows\\rumb.iss"
           ls dist/*setup.exe
       - uses: actions/upload-artifact@v4
         with:
