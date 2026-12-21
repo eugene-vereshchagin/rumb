@@ -1,6 +1,5 @@
 package osmand.app.places
 
-import osmand.model.tags.AutoTags
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,20 +32,9 @@ data class PlacesData(
     val groups: List<Group> = emptyList(),
     val tracks: List<Track> = emptyList(),
     val revision: Int = 0,
-    /** Страна по координатам: id точки или «t:»+id трека → название (регионы OsmAnd). */
-    val countries: Map<String, String> = emptyMap(),
 ) {
     val groupById: Map<String, Group> by lazy { groups.associateBy { it.id } }
     fun group(p: Point) = p.groupId?.let { groupById[it] }
-    /** Метки, которые точка получает сама: из папки [groupId] и страна (см. [AutoTags]). */
-    fun autoTags(p: Point, groupId: String? = p.groupId): List<String> =
-        AutoTags.merge(emptyList(), AutoTags.ofFolder(groupId?.let { groupById[it] }?.name), countries[p.id])
-    fun autoTags(t: Track, folder: String = t.folder): List<String> =
-        AutoTags.merge(emptyList(), AutoTags.ofFolder(folder), countries["t:" + t.id])
-    /** Все метки точки: свои, из папки, страна. */
-    fun tags(p: Point): List<String> = AutoTags.merge(p.tags, autoTags(p), null)
-    /** Все метки трека: свои, из папки, страна. */
-    fun tags(t: Track): List<String> = AutoTags.merge(t.tags, autoTags(t), null)
 }
 
 /** «Был тут»: ход проверки треков, предложения и последнее применение (для отмены). */
@@ -187,36 +175,6 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
     }
     private fun fail(msg: String) { _error.value = msg; System.err.println("[rumb] $msg") }
 
-    /** Страна по координатам (регионы OsmAnd), когда они загружены. */
-    @Volatile private var countryAt: ((Double, Double) -> String?)? = null
-    private val countryCache = HashMap<Long, String?>()
-
-    /** Регионы загрузились — метки стран у точек и треков. */
-    fun setRegions(r: osmand.bridge.maps.Regions?) = scope.launch {
-        countryAt = r?.let { reg -> { la: Double, lo: Double -> reg.countryAt(la, lo)?.name } }
-        countryCache.clear()
-        publish()
-    }
-
-    /** Страна в точке; сетка ~1 км, чтобы не спрашивать регионы о каждой точке. */
-    private fun country(lat: Double, lon: Double): String? {
-        val f = countryAt ?: return null
-        val key = (Math.round(lat * 100) shl 32) xor (Math.round(lon * 100) and 0xffffffffL)
-        return countryCache.getOrPut(key) { runCatching { f(lat, lon) }.getOrNull() }
-    }
-
-    private fun countries(points: List<Point>, tracks: List<Track>): Map<String, String> {
-        if (countryAt == null) return emptyMap()
-        val out = HashMap<String, String>(points.size + tracks.size)
-        for (p in points) country(p.lat, p.lon)?.let { out[p.id] = it }
-        for (t in tracks) {
-            val st = t.stats
-            val la1 = st.minLat; val la2 = st.maxLat; val lo1 = st.minLon; val lo2 = st.maxLon
-            if (la1 != null && la2 != null && lo1 != null && lo2 != null) country((la1 + la2) / 2, (lo1 + lo2) / 2)?.let { out["t:" + t.id] = it }
-        }
-        return out
-    }
-
     private fun publish() {
         val s = store ?: return
         val sp = ArrayList<Point>(); val sg = ArrayList<Group>(); val st = ArrayList<Track>()
@@ -227,13 +185,11 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
             ss.allPoints.filter { !it.deleted }.forEach { p -> sp += p.copy(id = SharedIds.wrap(repo, p.id), groupId = SharedIds.wrap(repo, p.groupId ?: "")) }
             ss.allTracks.filter { !it.deleted }.forEach { t -> st += t.copy(id = SharedIds.wrap(repo, t.id), folder = if (t.folder.isEmpty()) name else "$name/${t.folder}") }
         }
-        val points = s.allPoints.filter { !it.deleted } + sp
-        val groups = (s.allGroups.filter { !it.deleted } + sg).sortedBy { it.name.lowercase() }
-        val tracks = s.allTracks.filter { !it.deleted } + st
         _data.value = PlacesData(
-            points = points, groups = groups, tracks = tracks,
+            points = s.allPoints.filter { !it.deleted } + sp,
+            groups = (s.allGroups.filter { !it.deleted } + sg).sortedBy { it.name.lowercase() },
+            tracks = s.allTracks.filter { !it.deleted } + st,
             revision = _data.value.revision + 1,
-            countries = countries(points, tracks),
         )
         // статус точки поменяли руками — предложения пересчитать
         if (_visits.value.checked && !_visits.value.running) _visits.value = _visits.value.copy(suggestions = suggestions(s))

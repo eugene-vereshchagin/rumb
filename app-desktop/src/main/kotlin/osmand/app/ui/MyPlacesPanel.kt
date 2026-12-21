@@ -1,6 +1,6 @@
 package osmand.app.ui
 
-import osmand.model.tags.AutoTags
+import osmand.model.tags.TagFilter
 import androidx.compose.material.icons.filled.FileUpload
 
 import androidx.compose.foundation.Image
@@ -315,7 +315,7 @@ private fun FiltersRow(data: PlacesData, sel: PlacesSelection) {
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         val tags = remember(data.revision, points) {
-            (if (points) data.points.flatMap { data.tags(it) } else data.tracks.flatMap { data.tags(it) })
+            (if (points) data.points.flatMap { it.tags } else data.tracks.flatMap { it.tags })
                 .groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() })
                 .map { it.key to it.value }
         }
@@ -385,11 +385,11 @@ private fun PointsList(
     val qk = Translit.key(q)
     val filtered = data.points.filter { p ->
         (sel.status == null || p.status == sel.status) &&
-            AutoTags.matches(data.tags(p), sel.tags, sel.tagsAll) &&
+            TagFilter.matches(p.tags, sel.tags, sel.tagsAll) &&
             periodMatches(sel.period, p.time) &&
             (!sel.inArea || area?.contains(p.lat, p.lon) == true) &&
             (q.isEmpty() || Translit.matches(p.name, q, qk) || p.description?.let { Translit.matches(it, q, qk) } == true ||
-                p.address?.let { Translit.matches(it, q, qk) } == true || data.tags(p).any { Translit.matches(it, q, qk) })
+                p.address?.let { Translit.matches(it, q, qk) } == true || p.tags.any { Translit.matches(it, q, qk) })
     }
     FoundLine(sel, filtered.size)
     sel.found = filtered
@@ -415,7 +415,7 @@ private fun PointsList(
             items(filtered.sortedByDescending { it.time ?: "" }, key = { it.id }) { p -> PointRow(p, data, iconPx, t, sel, withDate = true) { open(p) } }
         } else if (sel.byTags) {
             // ветки меток: точка с несколькими метками — в каждой; без меток — в конце
-            val byTag = filtered.flatMap { p -> data.tags(p).map { it to p } }.groupBy({ it.first }, { it.second })
+            val byTag = filtered.flatMap { p -> p.tags.map { it to p } }.groupBy({ it.first }, { it.second })
             for (tag in byTag.keys.sortedBy { it.lowercase() }) {
                 val pts = byTag.getValue(tag).sortedBy { it.name.lowercase() }
                 val isOpen = tag in sel.openTags || narrowed
@@ -425,7 +425,7 @@ private fun PointsList(
                 }
                 if (isOpen) items(pts, key = { "t-$tag-${it.id}" }) { p -> PointRow(p, data, iconPx, t, sel, withGroup = true) { open(p) } }
             }
-            val untagged = filtered.filter { data.tags(it).isEmpty() }.sortedBy { it.name.lowercase() }
+            val untagged = filtered.filter { it.tags.isEmpty() }.sortedBy { it.name.lowercase() }
             if (untagged.isNotEmpty()) {
                 val isOpen = "" in sel.openTags || narrowed
                 item(key = "t-none") {
@@ -628,11 +628,11 @@ private fun TracksList(
     val filtered = data.tracks.filter { tr ->
         val st = tr.stats
         (sel.trackFilter?.matches(tr) ?: true) &&
-            AutoTags.matches(data.tags(tr), sel.tags, sel.tagsAll) &&
+            TagFilter.matches(tr.tags, sel.tags, sel.tagsAll) &&
             periodMatches(sel.period, st.start ?: st.end) &&
             (!sel.inArea || (area != null && st.minLat != null && st.minLon != null && st.maxLat != null && st.maxLon != null &&
                 area.intersects(st.minLat!!, st.minLon!!, st.maxLat!!, st.maxLon!!))) &&
-            (q.isEmpty() || Translit.matches(tr.name, q, qk) || Translit.matches(tr.folder, q, qk) || data.tags(tr).any { Translit.matches(it, q, qk) })
+            (q.isEmpty() || Translit.matches(tr.name, q, qk) || Translit.matches(tr.folder, q, qk) || tr.tags.any { Translit.matches(it, q, qk) })
     }
     FoundLine(sel, filtered.size)
     val narrowed = sel.filtering()
@@ -850,7 +850,7 @@ private fun PointCard(
                 PointStatus.entries.map { Choice<PointStatus?>(it, t.statusName(it)) }, status) { status = it }
             GroupPicker(data, groupId, sel, places) { groupId = it }
             OutlinedTextField(tags, { tags = it }, label = { Text(t("app_tags")) }, singleLine = true,
-                supportingText = { Text(autoTagsHint(t, data.autoTags(p, groupId))) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                supportingText = { Text(t("app_tags_hint")) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             OutlinedTextField(desc, { desc = it }, label = { Text(t("shared_string_description")) }, minLines = 2,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             Spacer(Modifier.height(8.dp))
@@ -981,7 +981,7 @@ private fun TrackCard(
                 Choice<TrackStatus?>(TrackStatus.NEEDS_SCOUTING, t("app_status_scouting")),
             ), status) { status = it }
             OutlinedTextField(tags, { tags = it }, label = { Text(t("app_tags")) }, singleLine = true,
-                supportingText = { Text(autoTagsHint(t, data.autoTags(tr, folder.trim().trim('/')))) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                supportingText = { Text(t("app_tags_hint")) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             Spacer(Modifier.height(8.dp))
             date(t, st.start)?.let { s -> InfoLine(t("app_track_start"), s + (date(t, st.end)?.takeIf { it != s }?.let { " — $it" } ?: "")) }
             if (st.lengthMeters > 0) InfoLine(t("app_track_length"), formatLength(t, st.lengthMeters, settings.units))
@@ -1131,13 +1131,9 @@ private fun NewTrackFolderDialog(parent: String, onDismiss: () -> Unit, onDone: 
         dismissButton = { TextButton(onClick = onDismiss) { Text(t("shared_string_cancel")) } })
 }
 
-/** Подсказка под метками: как писать и какие метки есть и так (из папки, страна). */
-private fun autoTagsHint(t: osmand.app.i18n.Strings, auto: List<String>): String =
-    t("app_tags_hint") + if (auto.isEmpty()) "" else ". " + t("app_tags_auto", auto.joinToString(", "))
-
 /**
  * Фильтр по меткам: можно выбрать несколько; «все сразу» — точка с каждой из меток (рыбалка И
- * Карелия), «любая» — хотя бы с одной (пещеры ИЛИ вулканы). Метки из папок и страны — тоже.
+ * Карелия), «любая» — хотя бы с одной (пещеры ИЛИ вулканы).
  */
 @Composable
 private fun TagFilterChip(sel: PlacesSelection, tags: List<Pair<String, Int>>) {
