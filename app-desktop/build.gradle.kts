@@ -1,4 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.util.jar.Attributes
+import java.util.jar.JarOutputStream
+import java.util.jar.Manifest
 
 plugins {
     kotlin("jvm")
@@ -41,22 +44,46 @@ val benchMapsDir = System.getProperty("user.home") + "/.local/share/rumb/maps"
 val stylesDir = "${rootDir}/third_party/osmand-styles"
 val iconsDir = "${rootDir}/third_party/osmand-icons"
 
+// В установленное приложение: ядро OsmAnd (под ОС), стили и значки — ресурсами Compose
+// (приложение находит их по compose.application.resources.dir, и при run — тоже).
+val distResources = layout.buildDirectory.dir("dist-resources")
+val prepareDistResources by tasks.registering(Sync::class) {
+    into(distResources)
+    from(coreDir) { into("linux-x64/osmand-core"); exclude("*.jar") }
+    from(stylesDir) { into("common/styles") }
+    from(iconsDir) { into("common/icons") }
+    from("${rootDir}/NOTICE.md") { into("common") }
+}
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(prepareDistResources) }
+
 compose.desktop {
     application {
         mainClass = "osmand.app.MainKt"
-        // падение ядра (native): отчёт JVM — в ~/.local/state/rumb, рядом с crash.log
-        val stateDir = (System.getenv("XDG_STATE_HOME") ?: (System.getProperty("user.home") + "/.local/state")) + "/rumb"
-        jvmArgs += listOf("-XX:ErrorFile=$stateDir/hs_err_pid%p.log")
-        jvmArgs += listOf("-Xmx2g", "-Dosmand.coreDir=$coreDir", "-Dosmand.stylesDir=$stylesDir",
-            "-Dosmand.iconsDir=$iconsDir")
+        // падение ядра (native): отчёт JVM. Путь — на машине пользователя, а не сборки: каталог
+        // временных файлов, оттуда его забирает Diagnostics. На Windows — по умолчанию (рабочая папка).
+        if (!System.getProperty("os.name").startsWith("Windows"))
+            jvmArgs += listOf("-XX:ErrorFile=" + "/" + "tmp/rumb-hs_err_pid%p.log")
+        jvmArgs += listOf("-Xmx2g")
         if (mapsDir != null) jvmArgs += "-Dosmand.initialMapsDir=$mapsDir"
         (findProperty("skikoApi") as String?)?.let { jvmArgs += "-Dskiko.renderApi=$it" }
         (findProperty("jvmExtra") as String?)?.let { jvmArgs += it.split(" ") }
         nativeDistributions {
-            targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Dmg)
+            // Windows и macOS — когда будет ядро OsmAnd под них (готовое есть только для Linux)
+            targetFormats(TargetFormat.Deb)
             packageName = "rumb"
             packageVersion = "0.1.0"
-            linux { iconFile.set(project.file("src/main/resources/icon/app.png")) }
+            description = "Rumb — свои точки и треки на офлайн-картах OsmAnd"
+            vendor = "Rumb"
+            licenseFile.set(project.file("../LICENSE"))
+            appResourcesRootDir.set(distResources)
+            modules("java.instrument", "java.management", "java.naming", "java.net.http", "java.sql", "jdk.unsupported", "java.security.jgss", "jdk.crypto.ec")
+            linux {
+                iconFile.set(project.file("src/main/resources/icon/app.png"))
+                shortcut = true
+                menuGroup = "Education;Geography;"
+                appCategory = "misc"
+                debMaintainer = "rumb@users.noreply.github.com"
+            }
         }
     }
 }
@@ -101,5 +128,30 @@ tasks.withType<JavaExec>().matching { it.name == "run" }.configureEach {
         classpath = files(classpath.files.map { f ->
             if (f.startsWith(projectDir) && f.path.contains("/build/libs/")) f.copyTo(File(dir, f.name)) else f
         })
+    }
+}
+
+// Запускатель jpackage (JDK 21) падает при старте (SIGSEGV в setenv), если в rumb.cfg длинный
+// список app.classpath (у нас ~100 jar, ~8.6 КБ). Обход: один jar с Class-Path в манифесте.
+tasks.matching { it.name == "createDistributableImpl" }.configureEach {
+    doLast {
+        val app = layout.buildDirectory.dir("compose/binaries/main/app").get().asFile
+            .listFiles()?.firstOrNull { it.isDirectory } ?: error("нет образа приложения")
+        val appDir = listOf(File(app, "lib/app"), File(app, "app"), File(app, "Contents/app")).first { it.isDirectory }
+        val cfg = appDir.listFiles { f -> f.name.endsWith(".cfg") }!!.single()
+        val lines = cfg.readLines()
+        val cp = lines.filter { it.startsWith("app.classpath=") }.map { it.substringAfter("=").substringAfter("\$APPDIR").trimStart('/', '\\') }
+        if (cp.size <= 1) return@doLast
+        val mf = Manifest().apply {
+            mainAttributes[Attributes.Name.MANIFEST_VERSION] = "1.0"
+            mainAttributes[Attributes.Name.CLASS_PATH] = cp.joinToString(" ") { it.replace('\\', '/').replace(" ", "%20") }
+        }
+        JarOutputStream(File(appDir, "rumb-classpath.jar").outputStream(), mf).close()
+        val sep = if (File(app, "lib/app").isDirectory) "/" else "\\"
+        var put = false
+        cfg.writeText(lines.mapNotNull { l ->
+            if (!l.startsWith("app.classpath=")) l
+            else if (!put) { put = true; "app.classpath=\$APPDIR${sep}rumb-classpath.jar" } else null
+        }.joinToString(System.lineSeparator(), postfix = System.lineSeparator()))
     }
 }

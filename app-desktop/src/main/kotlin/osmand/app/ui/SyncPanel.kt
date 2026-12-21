@@ -48,6 +48,12 @@ fun openInBrowser(url: String) {
         .onFailure { runCatching { ProcessBuilder("xdg-open", url).start() } }
 }
 
+/** Открыть папку в файловом менеджере системы. */
+fun openFolderInSystem(dir: java.io.File) {
+    runCatching { java.awt.Desktop.getDesktop().open(dir) }
+        .onFailure { runCatching { ProcessBuilder("xdg-open", dir.path).start() } }
+}
+
 /**
  * Синхронизация хранилища с git-сервером по HTTPS — git внутри приложения, без SSH и
  * системного git: адрес, вход (по коду GitHub, токеном или логином и паролем), создание

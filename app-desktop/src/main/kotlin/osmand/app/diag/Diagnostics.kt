@@ -42,6 +42,10 @@ object Diagnostics {
     /** Файлы, что войдут в архив: имя в архиве → файл. */
     fun files(): List<Pair<String, File>> {
         val state = AppPaths.stateDir
+        // отчёты JVM установленного приложения пишутся во временную папку (см. app-desktop/build.gradle.kts) — забрать
+        File(System.getProperty("java.io.tmpdir")).listFiles { f -> f.name.startsWith("rumb-hs_err") }?.forEach { f ->
+            runCatching { state.mkdirs(); f.copyTo(File(state, f.name.removePrefix("rumb-")), overwrite = true); f.delete() }
+        }
         val list = ArrayList<Pair<String, File>>()
         for (n in listOf("rumb.log", "rumb.log.1", "crash.log")) File(state, n).takeIf { it.isFile }?.let { list += n to it }
         File(AppPaths.cacheDir, "map-input.log").takeIf { it.isFile }?.let { list += "map-input.log" to it }

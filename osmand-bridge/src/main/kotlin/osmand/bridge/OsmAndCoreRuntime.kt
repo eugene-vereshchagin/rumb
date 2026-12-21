@@ -22,10 +22,17 @@ object OsmAndCoreRuntime {
         Runtime.getRuntime().addShutdownHook(Thread({ NativeExit.now(0) }, "osmand-exit"))
     }
 
-    fun defaultCoreDir(): File = File(System.getProperty("osmand.coreDir") ?: "third_party/osmand-core/linux-x64")
+    /** Ресурсы установленного приложения: Compose кладёт туда ядро, стили и значки (см. app-desktop). */
+    val appResources: File? get() = System.getProperty("compose.application.resources.dir")?.let(::File)?.takeIf { it.isDirectory }
+
+    /** Ядро: свойство `osmand.coreDir` (разработка), иначе — из ресурсов приложения. */
+    fun defaultCoreDir(): File = System.getProperty("osmand.coreDir")?.let(::File)
+        ?: appResources?.let { File(it, "osmand-core") }?.takeIf { it.isDirectory }
+        ?: File("third_party/osmand-core/linux-x64")
     fun defaultMapsDir(): File = File(System.getProperty("osmand.mapsDir") ?: "maps")
 
     /** Папка стилей OsmAnd: свойство `osmand.stylesDir` или `styles` рядом с ядром (в установленном приложении). */
     fun defaultStylesDir(): File? =
-        (System.getProperty("osmand.stylesDir")?.let(::File) ?: File(defaultCoreDir(), "styles")).takeIf { it.isDirectory }
+        (System.getProperty("osmand.stylesDir")?.let(::File) ?: appResources?.let { File(it, "styles") }?.takeIf { it.isDirectory }
+            ?: File(defaultCoreDir(), "styles")).takeIf { it.isDirectory }
 }

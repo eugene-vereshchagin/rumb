@@ -32,7 +32,8 @@ object MarkerIcons {
     const val DEFAULT_COLOR = 0xFFEECC22.toInt()
 
     private val iconsDir: File? by lazy {
-        System.getProperty("osmand.iconsDir")?.let(::File)?.takeIf { it.isDirectory }
+        (System.getProperty("osmand.iconsDir")?.let(::File) ?: osmand.bridge.OsmAndCoreRuntime.appResources?.let { File(it, "icons") })
+            ?.takeIf { it.isDirectory }
     }
     /** Пустой массив — значка нет (ConcurrentHashMap не хранит null). */
     private val svgCache = ConcurrentHashMap<String, ByteArray>()

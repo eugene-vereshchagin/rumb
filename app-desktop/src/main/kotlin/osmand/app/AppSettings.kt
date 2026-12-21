@@ -8,7 +8,11 @@ import osmand.bridge.style.styleSettingsFor
 import java.io.File
 import java.util.Properties
 
-/** Папки приложения по XDG (Linux): `~/.config/rumb`, `~/.local/share/rumb`, `~/.cache/rumb`. Для Windows/macOS — потом. */
+/**
+ * Папки приложения. Linux — по XDG: `~/.config/rumb`, `~/.local/share/rumb`, `~/.cache/rumb`.
+ * Windows — настройки и данные в `%APPDATA%\rumb`, кэш и журналы в `%LOCALAPPDATA%\rumb`
+ * (переменные XDG_* и там главнее — так работают тесты).
+ */
 object AppPaths {
     /** Имя приложения в путях (проект называется Rumb / Румб). */
     const val NAME = "rumb"
@@ -16,8 +20,22 @@ object AppPaths {
     const val LEGACY_NAME = "osmand-desktop"
 
     private val home = File(System.getProperty("user.home"))
-    private fun xdg(env: String, fallback: String, name: String = NAME) =
-        File(System.getenv(env)?.takeIf { it.isNotBlank() } ?: File(home, fallback).path, name)
+    val isWindows = System.getProperty("os.name").startsWith("Windows")
+    private fun winBase(env: String) = System.getenv(env)?.takeIf { it.isNotBlank() }
+    private fun xdg(env: String, fallback: String, name: String = NAME): File {
+        System.getenv(env)?.takeIf { it.isNotBlank() }?.let { return File(it, name) }
+        if (isWindows) {
+            val roaming = winBase("APPDATA") ?: File(home, "AppData/Roaming").path
+            val local = winBase("LOCALAPPDATA") ?: File(home, "AppData/Local").path
+            return when (env) {
+                "XDG_CACHE_HOME" -> File(local, "$name/cache")
+                "XDG_STATE_HOME" -> File(local, "$name/logs")
+                "XDG_CONFIG_HOME" -> File(roaming, "$name/config")
+                else -> File(roaming, name)
+            }
+        }
+        return File(File(home, fallback), name)
+    }
 
     val configDir: File get() = xdg("XDG_CONFIG_HOME", ".config")
     val dataDir: File get() = xdg("XDG_DATA_HOME", ".local/share")

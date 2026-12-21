@@ -85,11 +85,7 @@ fun ReportDialog(places: PlacesController, settings: AppSettings, onClose: () ->
 
 private fun browse(url: String) {
     osmand.model.log.Log.i("app", "отчёт: открыта страница задачи")
-    runCatching { ProcessBuilder("xdg-open", url).start() }
-        .recoverCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+    openInBrowser(url)
 }
 
-private fun openFolder(dir: File) {
-    runCatching { ProcessBuilder("xdg-open", dir.path).start() }
-        .recoverCatching { java.awt.Desktop.getDesktop().open(dir) }
-}
+private fun openFolder(dir: File) = openFolderInSystem(dir)
