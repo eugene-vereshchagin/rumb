@@ -679,6 +679,6 @@ class MapRenderSession(
         private val EMPTY = ByteArray(0)
         const val MIN_ZOOM = 2f
         const val MAX_ZOOM = 21.9f
-        const val MIN_ELEVATION = 30f
+        const val MIN_ELEVATION = 20f
     }
 }
