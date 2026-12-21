@@ -37,5 +37,6 @@ class RegionsTest {
         assertEquals("armenia_asia", regions.countryAt(40.18, 44.51)?.id)
         assertEquals("germany_europe", regions.countryAt(48.14, 11.58)?.id)
         assertEquals("Армения", regions.byId("armenia_asia")?.name)
+        assertEquals("Россия", regions.countryAt(55.75, 37.6)?.name)
     }
 }

@@ -1,5 +1,6 @@
 package osmand.app.ui
 
+import osmand.model.tags.AutoTags
 import androidx.compose.material.icons.filled.FileUpload
 
 import androidx.compose.foundation.Image
@@ -130,7 +131,9 @@ class PlacesSelection {
     var query by mutableStateOf("")
     var status by mutableStateOf<PointStatus?>(null)
     var trackFilter by mutableStateOf<TrackFilter?>(null)
-    var tag by mutableStateOf<String?>(null)
+    /** Выбранные метки фильтра и как их сочетать: все сразу ([tagsAll]) или хотя бы одна. */
+    var tags by mutableStateOf<Set<String>>(emptySet())
+    var tagsAll by mutableStateOf(true)
     /** Период: [PERIOD_ALL], «30d», «365d» или «y2023». */
     var period by mutableStateOf(PERIOD_ALL)
     var inArea by mutableStateOf(false)
@@ -168,11 +171,11 @@ class PlacesSelection {
     }
 
     /** Что-то сужает список (кроме сортировки). */
-    fun filtering(): Boolean = query.isNotBlank() || tag != null || period != PERIOD_ALL || inArea ||
+    fun filtering(): Boolean = query.isNotBlank() || tags.isNotEmpty() || period != PERIOD_ALL || inArea ||
         (if (tab == 0) status != null else trackFilter != null)
 
     fun resetFilters() {
-        query = ""; status = null; trackFilter = null; tag = null; period = PERIOD_ALL; inArea = false
+        query = ""; status = null; trackFilter = null; tags = emptySet(); period = PERIOD_ALL; inArea = false
     }
 
     companion object {
@@ -311,13 +314,12 @@ private fun FiltersRow(data: PlacesData, sel: PlacesSelection) {
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        val tags = (if (points) data.points.flatMap { it.tags } else data.tracks.flatMap { it.tags })
-            .groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() })
-        if (tags.isNotEmpty() || sel.tag != null) {
-            MenuChip(sel.tag ?: t("app_tag"), sel.tag != null,
-                listOf(Choice<String?>(null, t("shared_string_all"))) + tags.map { Choice<String?>(it.key, "${it.key}  (${it.value})") },
-                sel.tag) { sel.tag = it }
+        val tags = remember(data.revision, points) {
+            (if (points) data.points.flatMap { data.tags(it) } else data.tracks.flatMap { data.tags(it) })
+                .groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() })
+                .map { it.key to it.value }
         }
+        if (tags.isNotEmpty() || sel.tags.isNotEmpty()) TagFilterChip(sel, tags)
         val years = (if (points) data.points.map { yearOf(it.time) } else data.tracks.map { yearOf(it.stats.start ?: it.stats.end) })
             .filterNotNull().distinct().sortedDescending()
         val periods = listOf(
@@ -383,11 +385,11 @@ private fun PointsList(
     val qk = Translit.key(q)
     val filtered = data.points.filter { p ->
         (sel.status == null || p.status == sel.status) &&
-            (sel.tag == null || sel.tag in p.tags) &&
+            AutoTags.matches(data.tags(p), sel.tags, sel.tagsAll) &&
             periodMatches(sel.period, p.time) &&
             (!sel.inArea || area?.contains(p.lat, p.lon) == true) &&
             (q.isEmpty() || Translit.matches(p.name, q, qk) || p.description?.let { Translit.matches(it, q, qk) } == true ||
-                p.address?.let { Translit.matches(it, q, qk) } == true || p.tags.any { Translit.matches(it, q, qk) })
+                p.address?.let { Translit.matches(it, q, qk) } == true || data.tags(p).any { Translit.matches(it, q, qk) })
     }
     FoundLine(sel, filtered.size)
     sel.found = filtered
@@ -413,7 +415,7 @@ private fun PointsList(
             items(filtered.sortedByDescending { it.time ?: "" }, key = { it.id }) { p -> PointRow(p, data, iconPx, t, sel, withDate = true) { open(p) } }
         } else if (sel.byTags) {
             // ветки меток: точка с несколькими метками — в каждой; без меток — в конце
-            val byTag = filtered.flatMap { p -> p.tags.map { it to p } }.groupBy({ it.first }, { it.second })
+            val byTag = filtered.flatMap { p -> data.tags(p).map { it to p } }.groupBy({ it.first }, { it.second })
             for (tag in byTag.keys.sortedBy { it.lowercase() }) {
                 val pts = byTag.getValue(tag).sortedBy { it.name.lowercase() }
                 val isOpen = tag in sel.openTags || narrowed
@@ -423,7 +425,7 @@ private fun PointsList(
                 }
                 if (isOpen) items(pts, key = { "t-$tag-${it.id}" }) { p -> PointRow(p, data, iconPx, t, sel, withGroup = true) { open(p) } }
             }
-            val untagged = filtered.filter { it.tags.isEmpty() }.sortedBy { it.name.lowercase() }
+            val untagged = filtered.filter { data.tags(it).isEmpty() }.sortedBy { it.name.lowercase() }
             if (untagged.isNotEmpty()) {
                 val isOpen = "" in sel.openTags || narrowed
                 item(key = "t-none") {
@@ -626,11 +628,11 @@ private fun TracksList(
     val filtered = data.tracks.filter { tr ->
         val st = tr.stats
         (sel.trackFilter?.matches(tr) ?: true) &&
-            (sel.tag == null || sel.tag in tr.tags) &&
+            AutoTags.matches(data.tags(tr), sel.tags, sel.tagsAll) &&
             periodMatches(sel.period, st.start ?: st.end) &&
             (!sel.inArea || (area != null && st.minLat != null && st.minLon != null && st.maxLat != null && st.maxLon != null &&
                 area.intersects(st.minLat!!, st.minLon!!, st.maxLat!!, st.maxLon!!))) &&
-            (q.isEmpty() || Translit.matches(tr.name, q, qk) || Translit.matches(tr.folder, q, qk) || tr.tags.any { Translit.matches(it, q, qk) })
+            (q.isEmpty() || Translit.matches(tr.name, q, qk) || Translit.matches(tr.folder, q, qk) || data.tags(tr).any { Translit.matches(it, q, qk) })
     }
     FoundLine(sel, filtered.size)
     val narrowed = sel.filtering()
@@ -848,7 +850,7 @@ private fun PointCard(
                 PointStatus.entries.map { Choice<PointStatus?>(it, t.statusName(it)) }, status) { status = it }
             GroupPicker(data, groupId, sel, places) { groupId = it }
             OutlinedTextField(tags, { tags = it }, label = { Text(t("app_tags")) }, singleLine = true,
-                supportingText = { Text(t("app_tags_hint")) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                supportingText = { Text(autoTagsHint(t, data.autoTags(p, groupId))) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             OutlinedTextField(desc, { desc = it }, label = { Text(t("shared_string_description")) }, minLines = 2,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             Spacer(Modifier.height(8.dp))
@@ -979,7 +981,7 @@ private fun TrackCard(
                 Choice<TrackStatus?>(TrackStatus.NEEDS_SCOUTING, t("app_status_scouting")),
             ), status) { status = it }
             OutlinedTextField(tags, { tags = it }, label = { Text(t("app_tags")) }, singleLine = true,
-                supportingText = { Text(t("app_tags_hint")) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                supportingText = { Text(autoTagsHint(t, data.autoTags(tr, folder.trim().trim('/')))) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             Spacer(Modifier.height(8.dp))
             date(t, st.start)?.let { s -> InfoLine(t("app_track_start"), s + (date(t, st.end)?.takeIf { it != s }?.let { " — $it" } ?: "")) }
             if (st.lengthMeters > 0) InfoLine(t("app_track_length"), formatLength(t, st.lengthMeters, settings.units))
@@ -1127,4 +1129,57 @@ private fun NewTrackFolderDialog(parent: String, onDismiss: () -> Unit, onDone: 
         },
         confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onDone(full) }) { Text(t("shared_string_ok")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(t("shared_string_cancel")) } })
+}
+
+/** Подсказка под метками: как писать и какие метки есть и так (из папки, страна). */
+private fun autoTagsHint(t: osmand.app.i18n.Strings, auto: List<String>): String =
+    t("app_tags_hint") + if (auto.isEmpty()) "" else ". " + t("app_tags_auto", auto.joinToString(", "))
+
+/**
+ * Фильтр по меткам: можно выбрать несколько; «все сразу» — точка с каждой из меток (рыбалка И
+ * Карелия), «любая» — хотя бы с одной (пещеры ИЛИ вулканы). Метки из папок и страны — тоже.
+ */
+@Composable
+private fun TagFilterChip(sel: PlacesSelection, tags: List<Pair<String, Int>>) {
+    val t = LocalStrings.current
+    var open by remember { mutableStateOf(false) }
+    val chosen = sel.tags
+    val label = if (chosen.isEmpty()) t("app_tag") else chosen.joinToString(if (sel.tagsAll) " + " else " / ")
+    FilterChip(chosen.isNotEmpty(), onClick = { open = true },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp)) },
+        trailingIcon = {
+            if (chosen.isNotEmpty()) Icon(Icons.Filled.Close, t("shared_string_clear"), Modifier.size(16.dp).clickable { sel.tags = emptySet() })
+            else Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp))
+        })
+    if (!open) return
+    var q by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = { open = false }, modifier = Modifier.width(420.dp),
+        title = { Text(t("app_tags")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(sel.tagsAll, onClick = { sel.tagsAll = true }, label = { Text(t("app_tags_all")) })
+                    FilterChip(!sel.tagsAll, onClick = { sel.tagsAll = false }, label = { Text(t("app_tags_any")) })
+                }
+                Text(t(if (sel.tagsAll) "app_tags_all_hint" else "app_tags_any_hint"), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(q, { q = it }, singleLine = true, label = { Text(t("shared_string_search")) }, modifier = Modifier.fillMaxWidth())
+                val qk = Translit.key(q.trim())
+                val list = tags.filter { (k, _) -> q.isBlank() || k in chosen || Translit.matches(k, q.trim(), qk) }
+                    .sortedByDescending { it.first in chosen }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(list, key = { it.first }) { (k, n) ->
+                        val on = k in chosen
+                        Row(Modifier.fillMaxWidth().clickable { sel.tags = if (on) chosen - k else chosen + k }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(on, { sel.tags = if (on) chosen - k else chosen + k })
+                            Text(k, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("$n", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text(t("shared_string_close")) } },
+        dismissButton = { if (chosen.isNotEmpty()) TextButton(onClick = { sel.tags = emptySet() }) { Text(t("shared_string_clear")) } })
 }

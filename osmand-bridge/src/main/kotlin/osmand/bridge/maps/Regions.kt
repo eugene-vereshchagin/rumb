@@ -68,6 +68,9 @@ class Regions private constructor(internal val osm: OsmandRegions, val world: Re
 
     companion object {
         /** Части света в дереве OsmAnd (id). */
+        /** Названия, которых нет в regions.ocbf: язык → id → название. */
+        private val NAMES = mapOf("ru" to mapOf("russia" to "Россия"))
+
         val CONTINENTS = setOf("africa", "asia", "australia-oceania", "centralamerica", "europe", "northamerica", "southamerica", "antarctica")
 
         /** Читает файл регионов из OsmAnd-java (копия — в [cacheDir]); [lang] — язык названий. */
@@ -87,7 +90,10 @@ class Regions private constructor(internal val osm: OsmandRegions, val world: Re
             val byDownload = HashMap<String, Region>()
             fun conv(w: WorldRegion, parent: Region?): Region {
                 val dn = w.regionDownloadNameLC
-                val r = Region(dn ?: w.regionId.lowercase(), dn, w.localeName, (w.regionSearchText ?: "") + " " + w.localeName.lowercase(),
+                val id = dn ?: w.regionId.lowercase()
+                // у России в regions.ocbf нет русского названия
+                val name = NAMES[lang]?.get(id) ?: w.localeName
+                val r = Region(id, dn, name, (w.regionSearchText ?: "") + " " + name.lowercase(),
                     if (w.hasBoundaries()) w.polygons else emptyList())
                 r.parent = parent
                 if (dn != null) byDownload[dn] = r

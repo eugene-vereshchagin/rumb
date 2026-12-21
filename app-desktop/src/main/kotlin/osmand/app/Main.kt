@@ -200,6 +200,7 @@ private fun runApp(
     }
     val regionsLoaded by maps.regions.collectAsState()
     LaunchedEffect(regionsLoaded) { withContext(Dispatchers.Default) { map.camera.value.let { maps.updateCenter(it.lat, it.lon) } } }
+    LaunchedEffect(regionsLoaded) { places.setRegions(regionsLoaded) }
     val chain by maps.currentChain.collectAsState()
     val labelsNow = s.labelsFor(chain)
     LaunchedEffect(s, night, labelsNow) { map.setLook(s.copy(labels = labelsNow).mapLook(styles, night)) }
