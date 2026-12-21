@@ -76,4 +76,20 @@ garmin
             assertEquals(0, again.tracks); assertEquals(0, again.points); assertEquals(2, again.skipped)
         }
     }
+
+    @Test fun garminGdbThroughGpsBabel() {
+        val exe = osmand.model.importer.GpsBabel.path ?: return   // нет GPSBabel — нечего проверять
+        val gpx = File(root, "in.gpx").apply { writeText("""<?xml version="1.0"?><gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1">
+<wpt lat="60.5" lon="30.25"><name>Брод</name></wpt>
+<trk><name>T</name><trkseg><trkpt lat="60.5" lon="30.25"><time>2008-06-01T10:00:00Z</time></trkpt><trkpt lat="60.51" lon="30.26"><time>2008-06-01T10:05:00Z</time></trkpt></trkseg></trk></gpx>""") }
+        val src = File(root, "garmin").apply { mkdirs() }
+        val gdb = File(src, "Open-All.gdb")
+        assertEquals(0, ProcessBuilder(exe, "-i", "gpx", "-f", gpx.path, "-o", "gdb,ver=3", "-F", gdb.path).inheritIO().start().waitFor())
+        DataStore.open(File(root, "store")).use { s ->
+            val r = FriendImport(s).import(src, "Ралли")
+            assertEquals(emptyList(), r.unsupported); assertEquals(1, r.points); assertEquals(1, r.tracks)
+            assertEquals("Импорт/Ралли/Open-All", s.group(s.allPoints.single().groupId!!)!!.name)
+            assertEquals("Open-All", s.allTracks.single().name)
+        }
+    }
 }

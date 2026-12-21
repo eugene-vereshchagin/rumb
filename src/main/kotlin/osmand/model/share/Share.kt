@@ -6,6 +6,7 @@ import osmand.model.Point
 import osmand.model.Track
 import osmand.model.TrackKind
 import osmand.model.gpx.GpxReader
+import osmand.model.importer.GpsBabel
 import osmand.model.importer.OsmAndImporter
 import osmand.model.importer.OziExplorer
 import osmand.model.newId
@@ -106,7 +107,8 @@ data class FriendImportReport(
  * Данные друга — в подпапку импорта «Импорт/<into>/…» (по умолчанию <into> — имя друга): точки —
  * в группы с пометкой [Group.from], треки — планами в папку с тем же путём и меткой «от: <друг>».
  * «Был тут?» их не трогает: точки друга — не мои планы, его треки — не мои поездки. Читает GPX
- * (избранное OsmAnd или треки) и OziExplorer (`.plt` — трек, `.wpt` — точки). Папка — целиком,
+ * (избранное OsmAnd или треки), OziExplorer (`.plt` — трек, `.wpt` — точки) и через GPSBabel —
+ * Garmin (`.gdb`, `.fit`, `.tcx`). Папка — целиком,
  * с подпапками: их имена — в имена групп и папок треков. Повторный импорт ничего не удваивает:
  * точки узнаются по месту, имени и времени, треки — по содержимому.
  */
@@ -124,6 +126,9 @@ class FriendImport(private val store: DataStore) {
             store.change("Данные друга: $who (${src.name})") {
                 val byName = store.allGroups.filter { !it.deleted }.associateBy { it.name }.toMutableMap()
                 val known = store.allPoints.filter { !it.deleted }.map { OsmAndImporter.pointKey(it.lat, it.lon, it.name, it.time) }.toMutableSet()
+                // та же точка из другого формата (.gdb рядом с .wpt) — без времени: имя и место до ~1 м
+                fun loose(lat: Double, lon: Double, name: String) = String.format(java.util.Locale.ROOT, "%.5f,%.5f|%s", lat, lon, name.trim())
+                val knownLoose = store.allPoints.filter { !it.deleted }.mapTo(HashSet()) { loose(it.lat, it.lon, it.name) }
                 val knownTracks = store.allTracks.filter { !it.deleted }.mapTo(HashSet()) { it.sha256 }
                 fun groupFor(name: String, d: osmand.model.gpx.GpxPointsGroup? = null): Group {
                     byName[name]?.let { return it }
@@ -133,7 +138,8 @@ class FriendImport(private val store: DataStore) {
                 }
                 fun points(wpts: List<osmand.model.gpx.GpxWaypoint>, group: (osmand.model.gpx.GpxWaypoint) -> Group) {
                     for (w in wpts) {
-                        if (!known.add(OsmAndImporter.pointKey(w.lat, w.lon, w.name, w.time))) { skipped++; continue }
+                        val strictNew = known.add(OsmAndImporter.pointKey(w.lat, w.lon, w.name, w.time))
+                        if (!knownLoose.add(loose(w.lat, w.lon, w.name)) || !strictNew) { skipped++; continue }
                         put(OsmAndImporter.toPoint(w, group(w).id)); added++
                     }
                 }
@@ -146,6 +152,12 @@ class FriendImport(private val store: DataStore) {
                         kind = TrackKind.PLAN, tags = listOf("от: $who"), sha256 = sha, sizeBytes = gpx.length(), stats = stats), gpx)
                     tracks++
                 }
+                fun gpx(f: File, name: String, base: String, sub: String) {
+                    val fav = f.inputStream().buffered().use { GpxReader.readFavorites(it) }
+                    val described = fav.groups.associateBy { it.name }
+                    points(fav.waypoints) { w -> groupFor(if (w.type.isNullOrBlank()) base else "$base/${w.type}", w.type?.let { described[it] }) }
+                    track(f, name, sub)
+                }
                 files.forEachIndexed { i, f ->
                     progress?.invoke(i, files.size, f.name)
                     // подпапка файла внутри импортируемой папки: «Ladoga2004»
@@ -153,11 +165,11 @@ class FriendImport(private val store: DataStore) {
                     val base = listOf(root, sub).filter { it.isNotEmpty() }.joinToString("/")
                     runCatching {
                         when {
-                            f.extension.equals("gpx", true) -> {
-                                val fav = f.inputStream().buffered().use { GpxReader.readFavorites(it) }
-                                val described = fav.groups.associateBy { it.name }
-                                points(fav.waypoints) { w -> groupFor(if (w.type.isNullOrBlank()) base else "$base/${w.type}", w.type?.let { described[it] }) }
-                                track(f, f.nameWithoutExtension, sub)
+                            f.extension.equals("gpx", true) -> gpx(f, f.nameWithoutExtension, base, sub)
+                            GpsBabel.canRead(f) -> {
+                                GpsBabel.toGpx(f, tmp)
+                                // точки — в группу по имени файла, как у .wpt
+                                gpx(tmp, f.nameWithoutExtension, "$base/${f.nameWithoutExtension}", sub)
                             }
                             OziExplorer.isPlt(f) -> {
                                 val t = OziExplorer.readPlt(f)
@@ -171,8 +183,7 @@ class FriendImport(private val store: DataStore) {
                                 val g = "$base/${f.nameWithoutExtension}"
                                 points(OziExplorer.readWpt(f)) { groupFor(g) }
                             }
-                            else -> unsupported += f.relativeTo(if (src.isDirectory) src else f.parentFile).path +
-                                if (f.extension.equals("gdb", true)) " (Garmin MapSource: сохранить как GPX)" else ""
+                            else -> unsupported += f.relativeTo(if (src.isDirectory) src else f.parentFile).path
                         }
                     }.onFailure { unsupported += "${f.name}: ${it.message}" }
                 }
