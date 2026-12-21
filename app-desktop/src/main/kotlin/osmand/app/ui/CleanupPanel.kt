@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -72,6 +73,10 @@ class CleanupSelection {
     /** Пара на карте: обе точки рисуются поверх всего (даже из скрытых групп); [dupFocus] — обведена кольцом. */
     var dupShown by mutableStateOf<Pair<Point, Point>?>(null)
     var dupFocus by mutableStateOf<String?>(null)
+    /** Итог разбора пары: группа (null — не менять) и метки через запятую — точке, что останется. */
+    var dupGroup by mutableStateOf<String?>(null)
+    var dupTags by mutableStateOf("")
+    var dupTyping = false
     /** Разбор импорта: открытая папка, выбранная точка и её место; недавние группы. */
     var impSource by mutableStateOf<String?>(null)
     var impPointId by mutableStateOf<String?>(null)
@@ -169,14 +174,17 @@ private fun DuplicatesTab(places: PlacesController, map: MapController, s: AppSe
         else map.showArea(minOf(a.lat, b.lat), minOf(a.lon, b.lon), maxOf(a.lat, b.lat), maxOf(a.lon, b.lon))
         runCatching { focus.requestFocus() }
     }
-    fun done() { sel.dupKey = null }
-    fun mergeLeft(p: DuplicatePair) { done(); places.mergePoints(p.a.id, p.b.id) }
-    fun mergeRight(p: DuplicatePair) { done(); places.mergePoints(p.b.id, p.a.id) }
+    fun done() { sel.dupKey = null; sel.dupGroup = null; sel.dupTags = "" }
+    fun resultTags() = sel.dupTags.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    fun mergeLeft(p: DuplicatePair) { val g = sel.dupGroup; val tg = resultTags(); done(); places.mergePoints(p.a.id, p.b.id, g, tg) }
+    fun mergeRight(p: DuplicatePair) { val g = sel.dupGroup; val tg = resultTags(); done(); places.mergePoints(p.b.id, p.a.id, g, tg) }
+    fun deleteOne(drop: Point, keep: Point) { val g = sel.dupGroup; val tg = resultTags(); done(); places.deletePointUndoable(drop.id, keep.id, g, tg) }
     fun distinct(p: DuplicatePair) { done(); places.markDistinct(p.a.id, p.b.id, "«${p.a.name}» и «${p.b.name}»") }
 
     Column(Modifier.fillMaxSize().focusRequester(focus).focusable().onPreviewKeyEvent { e ->
         val p = current
-        if (e.type != KeyEventType.KeyDown || p == null) return@onPreviewKeyEvent false
+        // в поле меток цифры — текст, а не «слить»
+        if (e.type != KeyEventType.KeyDown || p == null || sel.dupTyping) return@onPreviewKeyEvent false
         when (e.key) {
             Key.One, Key.NumPad1 -> { mergeLeft(p); true }
             Key.Two, Key.NumPad2 -> { mergeRight(p); true }
@@ -204,7 +212,8 @@ private fun DuplicatesTab(places: PlacesController, map: MapController, s: AppSe
             items(pairs, key = { it.key }) { pr ->
                 if (pr.key == current?.key) {
                     PairCard(pr, data, s, onShow = { p -> sel.dupFocus = p.id; map.showPoint(p.lat, p.lon, 18f); runCatching { focus.requestFocus() } }, onMergeLeft = { mergeLeft(pr) }, onMergeRight = { mergeRight(pr) }, onDistinct = { distinct(pr) },
-                        onDeleteLeft = { done(); places.deletePointUndoable(pr.a.id) }, onDeleteRight = { done(); places.deletePointUndoable(pr.b.id) })
+                        onDeleteLeft = { deleteOne(pr.a, pr.b) }, onDeleteRight = { deleteOne(pr.b, pr.a) },
+                        result = { DupResult(places, data, sel) })
                 } else {
                     Row(Modifier.fillMaxWidth().clickable { sel.dupKey = pr.key }.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -227,6 +236,7 @@ private fun DuplicatesTab(places: PlacesController, map: MapController, s: AppSe
 private fun PairCard(
     pr: DuplicatePair, data: PlacesData, s: AppSettings, onShow: (Point) -> Unit,
     onMergeLeft: () -> Unit, onMergeRight: () -> Unit, onDistinct: () -> Unit, onDeleteLeft: () -> Unit, onDeleteRight: () -> Unit,
+    result: @Composable () -> Unit = {},
 ) {
     val t = LocalStrings.current
     val (a, b) = pr.a to pr.b
@@ -267,6 +277,7 @@ private fun PairCard(
             }
         }
         Spacer(Modifier.padding(4.dp))
+        result()
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onMergeLeft) { Text("1 · " + t("app_cleanup_merge_left")) }
             FilledTonalButton(onClick = onMergeRight) { Text("2 · " + t("app_cleanup_merge_right")) }
@@ -296,3 +307,25 @@ private fun PointTitle(p: Point, data: PlacesData, modifier: Modifier) {
 private fun dateOnly(t: Strings, iso: String): String = runCatching {
     DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(t.locale).format(Instant.parse(iso).atZone(ZoneId.systemDefault()))
 }.getOrDefault(iso)
+
+/** Итог разбора пары: в какую группу положить оставшуюся точку и какие метки ей добавить. */
+@Composable
+private fun DupResult(places: PlacesController, data: PlacesData, sel: CleanupSelection) {
+    val t = LocalStrings.current
+    var pick by remember { mutableStateOf(false) }
+    var create by remember { mutableStateOf(false) }
+    val live = data.groups.filter { !it.deleted && it.from == null }
+    Text(t("app_cleanup_result"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(sel.dupGroup != null, onClick = { pick = true },
+            label = { Text(sel.dupGroup?.let { data.groupById[it]?.name }?.let { t("app_cleanup_result_group", it) } ?: t("app_cleanup_result_keep_group"), maxLines = 1) })
+        androidx.compose.material3.AssistChip(onClick = { create = true }, label = { Text(t("app_folder_new"), maxLines = 1) })
+        if (sel.dupGroup != null) TextButton(onClick = { sel.dupGroup = null }) { Text(t("app_cleanup_result_keep_group")) }
+    }
+    androidx.compose.material3.OutlinedTextField(sel.dupTags, { sel.dupTags = it }, singleLine = true,
+        label = { Text(t("app_cleanup_result_tags")) }, supportingText = { Text(t("app_tags_hint")) },
+        modifier = Modifier.fillMaxWidth().onFocusChanged { sel.dupTyping = it.isFocused })
+    if (pick) ChoiceDialog(t("shared_string_group"), live.sortedBy { it.name.lowercase() }.map { Choice<String?>(it.id, it.name) }, sel.dupGroup,
+        onDismiss = { pick = false }) { pick = false; sel.dupGroup = it }
+    if (create) GroupDialog(null, "", data, places, onDismiss = { create = false }) { g -> create = false; sel.dupGroup = g.id }
+}

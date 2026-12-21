@@ -713,12 +713,14 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
      * Слить [dropId] в [keepId] одним коммитом: поля по [osmand.model.cleanup.Duplicates.merge], фото
      * второй — в первую (пока есть место), вторая помечается удалённой. Только свои точки.
      */
-    fun mergePoints(keepId: String, dropId: String) = scope.launch {
+    /** [groupId] и [addTags] — итог разбора: группа и метки точки, что остаётся. */
+    fun mergePoints(keepId: String, dropId: String, groupId: String? = null, addTags: List<String> = emptyList()) = scope.launch {
         val s = store ?: return@launch
         val keep = s.point(keepId) ?: return@launch
         val drop = s.point(dropId) ?: return@launch
         val now = java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
         var merged = osmand.model.cleanup.Duplicates.merge(keep, drop, drop.groupId?.let { s.group(it)?.name }, now)
+            .let { withResult(it, groupId, addTags) }
         val added = ArrayList<String>()
         val label = "Чистка: «${drop.name}» слита в «${keep.name}»"
         s.change(label) {
@@ -748,13 +750,21 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
     }
 
     /** Пометить точку удалённой (без слияния). */
-    fun deletePointUndoable(id: String) = scope.launch {
+    /** Удалить точку [id]; [keepId] — вторая из пары дублей: ей итог разбора ([groupId], [addTags]). */
+    fun deletePointUndoable(id: String, keepId: String? = null, groupId: String? = null, addTags: List<String> = emptyList()) = scope.launch {
         val s = store ?: return@launch
         val p = s.point(id) ?: return@launch
+        val keep = keepId?.let { s.point(it) }
+        val kept = keep?.let { withResult(it, groupId, addTags) }?.takeIf { it != keep }
         val label = "Чистка: удалена «${p.name}»"
-        s.change(label) { put(p.copy(deleted = true)) }
+        s.change(label) { put(p.copy(deleted = true)); kept?.let { put(it) } }
         publish()
-        _cleanupUndo.value = CleanupUndo(label, before = listOf(p))
+        _cleanupUndo.value = CleanupUndo(label, before = listOfNotNull(p, keep.takeIf { kept != null }))
+    }
+
+    private fun withResult(p: Point, groupId: String?, addTags: List<String>): Point {
+        val seen = p.tags.mapTo(HashSet()) { it.lowercase() }
+        return p.copy(groupId = groupId ?: p.groupId, tags = p.tags + addTags.filter { it.isNotBlank() && seen.add(it.lowercase()) })
     }
 
     /** Запомненные группы папок импорта: «Яндекс › Еда» → id группы. */
