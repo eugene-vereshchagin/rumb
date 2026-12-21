@@ -6,6 +6,7 @@ import osmand.model.Track
 import osmand.model.TrackKind
 import osmand.model.gpx.GpxReader
 import osmand.model.importer.OsmAndImporter
+import osmand.model.importer.OziExplorer
 import osmand.model.newId
 import osmand.model.shape
 import osmand.model.store.DataStore
@@ -94,43 +95,87 @@ object Share {
     }
 }
 
-/** Итог загрузки данных друга. */
-data class FriendImportReport(val points: Int, val skipped: Int, val groups: Int, val tracks: Int)
+/** Итог загрузки данных друга. [unsupported] — файлы, которые не прочитаны (формат, ошибка). */
+data class FriendImportReport(
+    val points: Int, val skipped: Int, val groups: Int, val tracks: Int,
+    val tracksSkipped: Int = 0, val unsupported: List<String> = emptyList(),
+)
 
 /**
- * Данные друга (GPX: избранное OsmAnd или треки) — в отдельные группы «<друг>/<группа>» с
- * пометкой [Group.from]; треки — планами в папку «Друзья/<друг>». «Был тут?» их не трогает:
- * точки друга — не мои планы, его треки — не мои поездки.
+ * Данные друга — в отдельные группы «<друг>/…» с пометкой [Group.from]; треки — планами в папку
+ * «Друзья/<друг>/…». «Был тут?» их не трогает: точки друга — не мои планы, его треки — не мои
+ * поездки. Читает GPX (избранное OsmAnd или треки) и OziExplorer (`.plt` — трек, `.wpt` —
+ * точки). Папка — целиком, с подпапками: их имена — в имена групп и папок треков. Повторный
+ * импорт ничего не удваивает: точки узнаются по месту, имени и времени, треки — по содержимому.
  */
 class FriendImport(private val store: DataStore) {
-    fun import(file: File, friend: String): FriendImportReport {
-        val who = friend.trim().ifEmpty { file.nameWithoutExtension }
-        val fav = file.inputStream().buffered().use { GpxReader.readFavorites(it) }
-        val stats = file.inputStream().buffered().use { GpxReader.readTrackStats(it) }
-        var added = 0; var skipped = 0; var groups = 0; var tracks = 0
-        store.change("Данные друга: $who (${file.name})") {
-            val byName = store.allGroups.filter { !it.deleted }.associateBy { it.name }.toMutableMap()
-            val known = store.allPoints.filter { !it.deleted }.map { OsmAndImporter.pointKey(it.lat, it.lon, it.name, it.time) }.toMutableSet()
-            val described = fav.groups.associateBy { it.name }
-            fun groupFor(name: String?): Group {
-                val full = if (name.isNullOrBlank()) who else "$who/$name"
-                byName[full]?.let { return it }
-                val d = name?.let { described[it] }
-                val g = Group(newId(), full, d?.color, d?.icon, d?.background, from = who)
-                put(g); byName[full] = g; groups++
-                return g
+    /** Файл или папка; [progress] — (сделано, всего, текущий файл). */
+    fun import(src: File, friend: String, progress: ((Int, Int, String) -> Unit)? = null): FriendImportReport {
+        val who = friend.trim().ifEmpty { src.nameWithoutExtension }
+        val files = if (src.isDirectory) src.walkTopDown().onEnter { !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }
+            .sortedBy { it.path }.toList() else listOf(src)
+        var added = 0; var skipped = 0; var groups = 0; var tracks = 0; var tracksSkipped = 0
+        val unsupported = ArrayList<String>()
+        val tmp = File.createTempFile("rumb-friend", ".gpx")
+        try {
+            store.change("Данные друга: $who (${src.name})") {
+                val byName = store.allGroups.filter { !it.deleted }.associateBy { it.name }.toMutableMap()
+                val known = store.allPoints.filter { !it.deleted }.map { OsmAndImporter.pointKey(it.lat, it.lon, it.name, it.time) }.toMutableSet()
+                val knownTracks = store.allTracks.filter { !it.deleted }.mapTo(HashSet()) { it.sha256 }
+                fun groupFor(name: String, d: osmand.model.gpx.GpxPointsGroup? = null): Group {
+                    byName[name]?.let { return it }
+                    val g = Group(newId(), name, d?.color, d?.icon, d?.background, from = who)
+                    put(g); byName[name] = g; groups++
+                    return g
+                }
+                fun points(wpts: List<osmand.model.gpx.GpxWaypoint>, group: (osmand.model.gpx.GpxWaypoint) -> Group) {
+                    for (w in wpts) {
+                        if (!known.add(OsmAndImporter.pointKey(w.lat, w.lon, w.name, w.time))) { skipped++; continue }
+                        put(OsmAndImporter.toPoint(w, group(w).id)); added++
+                    }
+                }
+                fun track(gpx: File, name: String, sub: String) {
+                    val stats = gpx.inputStream().buffered().use { GpxReader.readTrackStats(it) }
+                    if (stats.points == 0) return
+                    val sha = OsmAndImporter.sha256(gpx)
+                    if (!knownTracks.add(sha)) { tracksSkipped++; return }
+                    put(Track(newId(), name, folder = listOf("Друзья", who, sub).filter { it.isNotEmpty() }.joinToString("/"),
+                        kind = TrackKind.PLAN, tags = listOf("от: $who"), sha256 = sha, sizeBytes = gpx.length(), stats = stats), gpx)
+                    tracks++
+                }
+                files.forEachIndexed { i, f ->
+                    progress?.invoke(i, files.size, f.name)
+                    // подпапка файла внутри импортируемой папки: «Ladoga2004»
+                    val sub = if (src.isDirectory) f.parentFile.relativeTo(src).path.replace(File.separatorChar, '/') else ""
+                    val base = listOf(who, sub).filter { it.isNotEmpty() }.joinToString("/")
+                    runCatching {
+                        when {
+                            f.extension.equals("gpx", true) -> {
+                                val fav = f.inputStream().buffered().use { GpxReader.readFavorites(it) }
+                                val described = fav.groups.associateBy { it.name }
+                                points(fav.waypoints) { w -> groupFor(if (w.type.isNullOrBlank()) base else "$base/${w.type}", w.type?.let { described[it] }) }
+                                track(f, f.nameWithoutExtension, sub)
+                            }
+                            OziExplorer.isPlt(f) -> {
+                                val t = OziExplorer.readPlt(f)
+                                if (t.points > 0) {
+                                    tmp.writeText(OziExplorer.toGpx(t))
+                                    // имя файла понятнее имени внутри («ACTIVE LOG», дата)
+                                    track(tmp, f.nameWithoutExtension, sub)
+                                }
+                            }
+                            OziExplorer.isWpt(f) -> {
+                                val g = "$base/${f.nameWithoutExtension}"
+                                points(OziExplorer.readWpt(f)) { groupFor(g) }
+                            }
+                            else -> unsupported += f.relativeTo(if (src.isDirectory) src else f.parentFile).path +
+                                if (f.extension.equals("gdb", true)) " (Garmin MapSource: сохранить как GPX)" else ""
+                        }
+                    }.onFailure { unsupported += "${f.name}: ${it.message}" }
+                }
+                progress?.invoke(files.size, files.size, "")
             }
-            for (w in fav.waypoints) {
-                val key = OsmAndImporter.pointKey(w.lat, w.lon, w.name, w.time)
-                if (!known.add(key)) { skipped++; continue }
-                put(OsmAndImporter.toPoint(w, groupFor(w.type).id)); added++
-            }
-            if (stats.points > 0) {
-                val t = Track(newId(), file.nameWithoutExtension, folder = "Друзья/$who", kind = TrackKind.PLAN,
-                    tags = listOf("от: $who"), sha256 = OsmAndImporter.sha256(file), sizeBytes = file.length(), stats = stats)
-                put(t, file); tracks++
-            }
-        }
-        return FriendImportReport(added, skipped, groups, tracks)
+        } finally { tmp.delete() }
+        return FriendImportReport(added, skipped, groups, tracks, tracksSkipped, unsupported)
     }
 }
