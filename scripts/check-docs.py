@@ -3,11 +3,15 @@
 - каждое задание .github/workflows/*.yml описано в docs/release.md (как `имя`);
 - VERSION: «X.Y.Z-dev» — в работе, тогда в CHANGELOG.md первым идёт «## Что дальше»;
   «X.Y.Z» — выпуск, тогда в CHANGELOG.md есть «## X.Y.Z — <дата>» и он не пустой.
+- мануал: scripts/manual.py (страницы на двух языках, строки интерфейса, запросы, метки CHANGELOG).
 --notes X.Y.Z печатает раздел CHANGELOG этого выпуска (текст выпуска на GitHub).
 """
 import pathlib
 import re
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import manual  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NEXT = "Что дальше"
@@ -27,7 +31,8 @@ def jobs(workflow: pathlib.Path) -> list[str]:
 def main() -> int:
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     if len(sys.argv) == 3 and sys.argv[1] == "--notes":
-        print(section(changelog, sys.argv[2]) or f"Rumb {sys.argv[2]}")
+        # метки мануала — не для читателя выпуска
+        print(re.sub(r"[ \t]*<!--.*?-->", "", section(changelog, sys.argv[2]) or f"Rumb {sys.argv[2]}"))
         return 0
     errors = []
     release_doc = (ROOT / "docs" / "release.md").read_text(encoding="utf-8")
@@ -50,6 +55,7 @@ def main() -> int:
             errors.append(f"CHANGELOG.md: раздел {version} пустой")
         if re.search(rf"^## {NEXT}", changelog, re.M):
             errors.append(f"CHANGELOG.md: в выпуске {version} остался раздел «{NEXT}»")
+    errors += manual.check()
     for e in errors:
         print(f"::error::{e}" if "GITHUB_ACTIONS" in __import__("os").environ else e)
     if not errors:

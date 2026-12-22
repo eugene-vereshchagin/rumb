@@ -1,0 +1,60 @@
+---
+title: "The map on the desktop"
+description: "How the map works in Rumb: the mouse, tilt and 3D, the right-click menu, your point's menu, the main menu and keys."
+weight: 20
+---
+
+The map is the OsmAnd engine and the same offline `.obf` maps as on the phone. Everything the map can do (styles, terrain, icons) comes from OsmAnd. Rumb added mouse and keyboard control.
+
+{{< shot file="map-terrain" title="The main screen" >}}The map across the screen, your points and a track on top, widgets along the edges.{{< /shot >}}
+
+## Mouse {#mouse}
+
+- **Dragging** with the left button pans the map. The wheel zooms, a double click zooms in.
+- **Right button, up and down** tilts, left and right rotates. The “3D” button on the map (on a tilted map it reads “2D”) switches between a 45° tilt and the flat map. Tilt goes down to 20° above the horizon.
+- **A click on your point** opens its card at the side; if the point would end up under the card, the map shifts. While the card is open, you can drag the point to a new spot with the mouse.
+- **A right click on your point** opens the point menu, as in OsmAnd (below).
+- **A right click on an empty spot** opens the place menu: icon buttons at the top — {ui:favourites_context_menu_add}, {ui:app_route_to_here}, {ui:app_target_set}, {ui:app_measure_from_here}, {ui:shared_string_copy} (coordinates); below them the coordinates, the elevation from height files, {ui:app_route_from_here}, {ui:app_route_via}, {ui:app_avoid_road} (not with the “Straight line” route), {ui:app_osm_note_here}.
+- **A click on a map icon** (a café, a peak, a town) shows the name, type and details: elevation, opening hours, phone, website. {ui:favourites_context_menu_add} takes the name; there is also {ui:app_osm_poi_edit}.
+- **A click on a river, road or trail** highlights it whole, with its length and surface. The line can be saved as a plan.
+- **A click on a track** opens its card; the selected track is drawn thicker.
+
+## Your point's menu {#point-menu}
+
+The author's request (22.12.2026): “clicking a point gives no menu for edits, only photos”. Now a right click on your point gives a menu, as in OsmAnd:
+
+{{< shot file="point-menu" title="The point menu" >}}A header with the name, status and folder; a row of buttons; the status in one click.{{< /shot >}}
+
+- header: name, “status · folder” (the short folder name), description;
+- buttons: Edit, Route to here, Set as target, Measure distance from here, Share;
+- status — in one click;
+- Move: a cross in the centre, the map moves under it (or click the new spot), Enter applies, Esc cancels;
+- Add photo, coordinates, elevation, route from here and via, avoid, OSM note, Delete — with confirmation.
+
+## Main menu {#menu}
+
+The menu button in the top left corner or F10. The menu pushes the left panel aside; it can be pinned. When not pinned, it closes when you pick an item, click the map or press Esc. Items: the {ui:app_my_data} group (points and tracks, big cleanup, shared with friends, OSM notes, import from OsmAnd), {ui:app_route}, {ui:app_kind_maps}, the {ui:shared_string_settings} group ({ui:app_cfg_map}, {ui:app_cfg_screen}, {ui:app_cfg_points}, {ui:app_sync}, {ui:app_cfg_app}), and at the bottom {ui:app_report_title} and {ui:shared_string_about}.
+
+{{< shot file="main-menu" title="The main menu" >}}{{< /shot >}}
+
+## Keys {#keys}
+
+| Key | What it does |
+|---|---|
+| F10 | Open or close the menu |
+| Ctrl+F | Search |
+| Ctrl+P | Next profile |
+| Ctrl+L | Quick buttons: what the map shows, map look |
+| Ctrl+M | Ruler |
+| Ctrl+, | App settings |
+| + / − | Zoom the map (when the panel is closed) |
+| N | North up |
+| Backspace, Ctrl+Z | Remove the last ruler point; in a route Ctrl+Z — undo |
+| Enter | Apply a point move |
+| Ctrl+= / Ctrl+− / Ctrl+0 | Larger, smaller, normal interface size |
+| Ctrl+Q | Quit |
+| Esc | Close the menu, ruler, point move, panel; in a card — back to the list |
+
+The side panel stretches by its right edge (up to 960 points); a double click on the edge restores the normal width.
+
+{{< see-also "features#desktop" "docs/points" "docs/screen-and-buttons" "docs/routes-and-measuring" >}}

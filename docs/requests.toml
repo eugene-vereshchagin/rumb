@@ -1,0 +1,131 @@
+# Запросы (фичреквесты) — источник для мануала и сайта, docs/manual.md.
+#   status = "open"  → в «Чего пока нет» на странице «Что сделано»
+#   status = "done"  → блоком «Запрос» вверху страницы page
+# Сделали — поменять status в том же коммите. page — страница docs/manual, можно с #разделом.
+# Файл публичный: без личных данных.
+
+[[request]]
+page = "android"
+status = "done"
+ru = "Магнитола как полноценный участник: принимает точки и отдаёт записанные треки. На телефоне — форк OsmAnd с минимальными изменениями: свой обмен вместо OsmAnd Cloud, остальное как в OsmAnd (18–21.12.2026)."
+en = "The head unit as a full participant: it receives points and sends recorded tracks. On the phone — an OsmAnd fork with minimal changes: its own exchange instead of OsmAnd Cloud, everything else as in OsmAnd (18–21.12.2026)."
+
+[[request]]
+page = "big-cleanup"
+status = "done"
+ru = "Два способа работы с данными: по одному, как в OsmAnd, и массовая быстрая обработка архива — действие в одно нажатие, разобранное уходит из списка, последнее можно отменить (20.12.2026)."
+en = "Two ways to work with data: one at a time, as in OsmAnd, and fast bulk processing of the archive — one keypress per action, sorted items leave the list, the last one can be undone (20.12.2026)."
+
+[[request]]
+page = "driving"
+status = "done"
+ru = "«Хотя бы два профиля: просмотр и в движении, чтобы ноут в дороге использовать» (18.12.2026)."
+en = "“At least two profiles: browsing and moving, so the laptop can be used on the road” (18.12.2026)."
+
+[[request]]
+page = "import-export"
+status = "done"
+ru = "Импорт идёт через само приложение, его собственным импортом, и не смешивается со своими точками (18 и 21.12.2026)."
+en = "Import goes through the app itself, with its own import, and doesn't mix with your own points (18 and 21.12.2026)."
+
+[[request]]
+page = "map-basics"
+status = "done"
+ru = "Нужен настоящий OsmAnd на ПК, без эмулятора и браузера, и чтобы было похоже на телефон — без переучивания (18.12.2026)."
+en = "A real OsmAnd on the PC, without an emulator or a browser, and similar to the phone — nothing to relearn (18.12.2026)."
+
+[[request]]
+page = "map-settings"
+status = "done"
+ru = "Подписи на карте — только на местном языке: в Грузии, Армении, Турции ничего не прочитать и не найти, «даже английский или транслит не включается» (18.12.2026)."
+en = "Map labels are only in the local language: in Georgia, Armenia or Turkey you can't read or find anything, and “not even English or transliteration can be turned on” (18.12.2026)."
+
+[[request]]
+page = "maps-download"
+status = "done"
+ru = "Удобное скачивание: найти регион по названию, скачать всё нужное одной кнопкой, не выбирая файлы по одному (18.12.2026)."
+en = "Convenient downloading: find a region by name and download everything needed with one button, without picking files one by one (18.12.2026)."
+
+[[request]]
+page = "points"
+status = "done"
+ru = "В OsmAnd группы точек — файлы, метки живут в префиксе имени, статус кодируется формой значка вручную. Нужны папки, метки, статусы и правка мышью на большом экране (18–21.12.2026)."
+en = "In OsmAnd, groups of points are files, tags live in a name prefix, and the status is encoded by hand in the icon shape. Needed: folders, tags, statuses and mouse editing on a big screen (18–21.12.2026)."
+
+[[request]]
+page = "routes-and-measuring"
+status = "done"
+ru = "Мерить расстояния и строить план поездки мышью, план — в хранилище (18.12.2026)."
+en = "Measure distances and build a trip plan with the mouse, with the plan kept in the store (18.12.2026)."
+
+[[request]]
+page = "screen-and-buttons"
+status = "done"
+ru = "Меньше щелчков: убрать выпадающие меню, где выбор короткий, и дать быстрые кнопки прямо на карте (18–19.12.2026)."
+en = "Fewer clicks: remove drop-down menus where the choice is short, and put quick buttons right on the map (18–19.12.2026)."
+
+[[request]]
+page = "search"
+status = "done"
+ru = "Искать по названиям, записанным грузинским, армянским, турецким алфавитом, не зная языка (18.12.2026)."
+en = "Search for names written in the Georgian, Armenian or Turkish alphabet without knowing the language (18.12.2026)."
+
+[[request]]
+page = "shared-with-friends"
+status = "done"
+ru = "Обмен с друзьями отдельными репозиториями: каждый — своя папка, например на одну поездку; туда уходят только выбранные точки и треки, свои секретные места не попадают (18.12.2026)."
+en = "Exchange with friends through separate repositories: each one its own folder, for example for one trip; only chosen points and tracks go there, your secret places don't get in (18.12.2026)."
+
+[[request]]
+page = "sync"
+status = "done"
+ru = "«Синхронизация, которая просто работает» между ноутбуком, телефоном и магнитолой: правка на любом устройстве, слияние без потерь, понятно, что синхронизировалось, — никаких тихих отказов. OsmAnd Cloud платный и портит данные, Syncthing перестал подхватываться (18.12.2026)."
+en = "“Sync that just works” between the laptop, the phone and the head unit: edit on any device, merge without losses, clear what has synced — no silent failures. OsmAnd Cloud is paid and corrupts data, Syncthing stopped being picked up (18.12.2026)."
+
+[[request]]
+page = "tracks"
+status = "done"
+ru = "Треки живут своей жизнью: свои имена и папки, удаление дублей и битых. OsmAnd даёт им свои имена и потом правит их (18.12.2026)."
+en = "Tracks live their own life: their own names and folders, removing duplicates and broken ones. OsmAnd gives them its own names and then changes them (18.12.2026)."
+
+[[request]]
+page = "android#sync"
+status = "open"
+ru = "Язык подписей по странам на телефоне: там один язык на всю карту."
+en = "Label language by country on the phone: there it is one language for the whole map."
+
+[[request]]
+page = "android"
+status = "open"
+ru = "Фото точек на телефоне: синхронизируются, но не показываются и не добавляются."
+en = "Point photos on the phone: they sync, but can't be viewed or added."
+
+[[request]]
+page = "android#settings"
+status = "open"
+ru = "Настройки телефона сохраняются в репозиторий только кнопкой; настройки компьютера — никак."
+en = "Phone settings go to the repository only by a button; desktop settings don't go there at all."
+
+[[request]]
+page = "routes-and-measuring"
+status = "open"
+ru = "Свои точки по пути: какие лежат рядом с маршрутом и какой до них крюк."
+en = "Your own points along the way: which ones are near the route and how long the detour is."
+
+[[request]]
+page = "sync#conflict"
+status = "open"
+ru = "Обе версии плана маршрута, если его изменили на двух устройствах: сейчас надо выбрать одну."
+en = "Keeping both versions of a route plan changed on two devices: for now you have to pick one."
+
+[[request]]
+page = "sync#connect"
+status = "open"
+ru = "Вход в GitHub по коду вместо токена."
+en = "Signing in to GitHub with a code instead of a token."
+
+[[request]]
+page = "tracks"
+status = "open"
+ru = "Вид трека: толщина, стрелки направления."
+en = "Track appearance: width, direction arrows."

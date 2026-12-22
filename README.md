@@ -8,7 +8,7 @@
 
 [Последний выпуск](https://github.com/eugene-vereshchagin/rumb/releases/latest): Linux (deb,
 AppImage, архив), Windows (установщик, zip), macOS (dmg), Android (APK). Что в каком файле —
-`docs/release.md`; что нового — `CHANGELOG.md`.
+`docs/release.md`; что нового — `CHANGELOG.md`. Как пользоваться — https://rumb.dmesg.online/ru/docs/.
 
 **macOS** (12.1 и новее): `macos-arm64` — Mac с Apple Silicon (M1 и новее), `macos-x64` — с Intel.
 Открыть dmg, перетащить Rumb в «Программы». Приложение не подписано в Apple, поэтому в первый раз

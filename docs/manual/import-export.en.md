@@ -1,0 +1,24 @@
+---
+title: "Import, export and photos"
+description: "Importing from OsmAnd and other people's files (GPX, OziExplorer, Garmin) into “Import/…”, exporting to GPX and KML, photos onto the map."
+weight: 100
+---
+
+## Import {#import}
+
+{ui:app_my_data} → {ui:app_import_osmand} (or the import icon in “Points and tracks”); the window has {ui:app_import_mode_osmand} or {ui:app_import_friend}:
+
+- **From OsmAnd** — the OsmAnd data folder (a phone backup or the osmand folder with favorites and tracks): favourites become points, GPX files become tracks.
+- **File from a friend** — GPX, OziExplorer (.plt, .wpt), Garmin (.gdb, .fit, .tcx — if GPSBabel is installed); a file or a folder with subfolders. The same point from two formats becomes one.
+
+Everything imported goes into “Import/<subfolder>”: the dialog suggests the subfolder from the source name. Sort it in the [{ui:app_cleanup_import} tab of the big cleanup](/docs/big-cleanup/#import).
+
+## Export {#export}
+
+{ui:app_export_points} in “Points and tracks”: the found ones (with filters) or all — to GPX in OsmAnd's favourites format (folders, icons, status as the shape) or to KML.
+
+## Photos onto the map {#photos}
+
+Pictures (jpg, png, webp) are dragged onto the map from the file manager, one at a time or in a batch. For each: the place from EXIF or “where it was dropped”, then {ui:app_new_point}, “To “X” · N m” (to your nearest point within 300 m) or {ui:app_cleanup_skip}.
+
+{{< see-also "docs/big-cleanup" "docs/points#photos" "docs/shared-with-friends" >}}
