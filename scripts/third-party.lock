@@ -22,6 +22,19 @@ CORE_LINUX_SHA256="
 CORE_WINDOWS_ASSET=osmand-core-windows-x64-a3ec2c58.zip
 CORE_WINDOWS_SHA256=f1a5fa6fee37441d70a0110c23f3294702437efcf9655bd573feb50a5cd68612
 
+# Ядро OsmAnd для macOS — своя сборка на GitHub (macos-core.yml), лежит архивами в `deps`; sha256 —
+# файлов внутри
+CORE_MACOS_X64_ASSET=osmand-core-macos-x64-2c0287b2.zip
+CORE_MACOS_X64_SHA256="
+663853a10a27f04963fc6c66faa0475f9c2a3e958722ab78da50b73bf44ab5ae  libOsmAndCore_ResourcesBundle_shared.dylib
+2c0287b29376a6458f37e18e016c5f17017d289b35a4483910bffbbc0515a723  libOsmAndCoreWithJNI_standalone.dylib
+"
+CORE_MACOS_ARM64_ASSET=osmand-core-macos-arm64-dc5649cf.zip
+CORE_MACOS_ARM64_SHA256="
+738be7da08877a03fad5fdb03ed724cb9738be1bdfba42883daaa13fb9fbb82a  libOsmAndCore_ResourcesBundle_shared.dylib
+dc5649cf16b1a7e12f2f27910334ccb791df4bf9db781c9635caad8fd29d25e3  libOsmAndCoreWithJNI_standalone.dylib
+"
+
 # JDK для Windows-сборки (jlink собирает из его jmods; jlink — из JDK Linux той же версии)
 WIN_JDK_RELEASE=jdk-21.0.13+9
 

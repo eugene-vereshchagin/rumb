@@ -44,12 +44,13 @@ scripts/release.sh X.Y.Z  (VERSION, CHANGELOG, main ← dev перемоткой
 | `Rumb-X.Y.Z-linux-x64.tar.gz` | образ приложения без установки: распаковать, `rumb/bin/rumb` |
 | `Rumb-X.Y.Z-windows-x64-setup.exe` | Windows 10/11: установщик без прав администратора, ярлык в «Пуске» |
 | `Rumb-X.Y.Z-windows-x64.zip` | Windows без установки: распаковать, `Rumb.bat` |
+| `Rumb-X.Y.Z-macos-arm64.dmg` | macOS 12.1+ на Apple Silicon (M1 и новее): открыть, перетащить Rumb в «Программы»; первый запуск — README |
+| `Rumb-X.Y.Z-macos-x64.dmg` | то же для Mac с Intel |
 | `Rumb-X.Y.Z-android-arm64.apk` | телефон и магнитола (Android 8+, arm64); подписан ключом выпусков — ставится поверх прежнего |
 | `SHA256SUMS` | суммы файлов: `sha256sum -c SHA256SUMS` |
 
-macOS — пока нет: готового ядра OsmAnd (OpenGL) под macOS нет, его надо собирать самим (как
-для Windows, `scripts/build-osmand-core-windows.sh`). Когда будет — задание `macos` на
-`macos-latest` (jpackage → `.dmg`).
+Сборки для macOS без подписи Apple Developer (она платная): подпись ad hoc, поэтому первый запуск
+пользователь разрешает в настройках системы.
 
 ## `ci.yml`: на каждый push в `dev` и `main`, на PR и вручную
 
@@ -61,13 +62,16 @@ macOS — пока нет: готового ядра OsmAnd (OpenGL) под macO
 | `linux` | `main` | образ приложения, deb (jpackage), AppImage (appimagetool закреплён по sha256), архив образа; deb ставится через apt |
 | `windows` | `main` | переносной zip, собранный на Linux: Java для Windows — jlink из jmods JDK той же версии (`WIN_JDK_RELEASE`, проверка sha256 по Adoptium), ядро OsmAnd для Windows — своя сборка из выпуска `deps` (sha256 в lock-файле) — `scripts/package-windows.sh` |
 | `windows-installer` | после `windows` | на Windows: zip распаковывается, Java из него запускается; установщик Inno Setup (`packaging/windows/rumb.iss`) |
+| `macos` | `main` | dmg для Apple Silicon и Intel, каждый на своём Mac: ядро из выпуска `deps` (sha256 в lock-файле), `scripts/package-macos.sh`, приложение из dmg запускается. Свободного Mac у GitHub может не найтись, тогда задание отменяется — перезапустить его (Re-run failed jobs), остальное не пересобирается |
 | `android` | `main` | форк OsmAnd (`rumb-osmand`, ветка `rumb`) с ядром этого коммита, `assembleRumbOpenglArm64Release`, подпись ключом выпусков из секретов; без секретов — предупреждение и выпуск без APK; коммит форка — в текст выпуска |
 | `release` | push в `main`, когда всё выше зелёное | в `VERSION` номер выпуска без тега: тег `vX.Y.Z`, выпуск на GitHub с разделом CHANGELOG и файлами (таблица выше) и `SHA256SUMS`; версия в работе — ничего |
 | `site` | после `release`, выпустившего версию | `site.yml` для этой версии |
 
 ## `macos-core.yml`: ядро OsmAnd для macOS
 
-Push в ветку `macos` или вручную. Всё — на Mac обеих архитектур (Apple Silicon и Intel).
+Push в ветку `macos` или вручную. На Mac обеих архитектур (Apple Silicon и Intel);
+`[arm64]` или `[x64]` в сообщении последнего коммита — только одна. Нужен, когда меняется ядро или
+его сборка; само приложение для выпуска собирает `macos` из `ci.yml`.
 
 | задание | что делает |
 |---|---|
@@ -108,7 +112,8 @@ Push в ветку `macos` или вручную. Всё — на Mac обеих
 
 Не выпуск Rumb, а место для того, что CI не собирает сам: ядро OsmAnd для Windows (своя сборка
 MinGW на Linux, `scripts/build-osmand-core-windows.sh`, часы и ~11 ГБ) и для Linux (сборка OsmAnd;
-на их сервере она перезаписывается новой, поэтому проверенная копия — у нас). Новое ядро →
+на их сервере она перезаписывается новой, поэтому проверенная копия — у нас), и для macOS (своя,
+`macos-core.yml`: артефакты `osmand-core-macos-*` разложить в `third_party/osmand-core/macos-*`). Новое ядро →
 проверить приложение → поправить `CORE_*` в `scripts/third-party.lock` → `scripts/upload-deps.sh`
 (отправит, только если суммы сошлись). Остальное закреплено ревизиями и суммами в том же файле;
 обновление — поправить lock-файл, `scripts/third-party.sh` локально, проверить приложение.

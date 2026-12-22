@@ -1,14 +1,19 @@
 # Rumb
 
-Свои точки и треки поверх карт OsmAnd: настольное приложение (Linux) и общее ядро формата и
+Свои точки и треки поверх карт OsmAnd: настольное приложение (Linux, Windows, macOS) и общее ядро формата и
 синхронизации. Android-часть — форк OsmAnd, отдельно
 ([rumb-osmand](https://github.com/eugene-vereshchagin/rumb-osmand), ветка `rumb`).
 
 ## Скачать
 
 [Последний выпуск](https://github.com/eugene-vereshchagin/rumb/releases/latest): Linux (deb,
-AppImage, архив), Windows (установщик, zip), Android (APK). Что в каком файле — `docs/release.md`;
-что нового — `CHANGELOG.md`.
+AppImage, архив), Windows (установщик, zip), macOS (dmg), Android (APK). Что в каком файле —
+`docs/release.md`; что нового — `CHANGELOG.md`.
+
+**macOS** (12.1 и новее): `macos-arm64` — Mac с Apple Silicon (M1 и новее), `macos-x64` — с Intel.
+Открыть dmg, перетащить Rumb в «Программы». Приложение не подписано в Apple, поэтому в первый раз
+система его не откроет: попробовать запустить, затем «Системные настройки» → «Конфиденциальность
+и безопасность» → «Всё равно открыть».
 
 ## Разработка
 

@@ -81,7 +81,7 @@ compose.desktop {
         nativeDistributions {
             // Windows — переносной zip: scripts/package-windows.sh (собирается на Linux); macOS — dmg: scripts/package-macos.sh (на Mac)
             targetFormats(TargetFormat.Deb)
-            packageName = "rumb"
+            packageName = if (isMac) "Rumb" else "rumb"   // на Mac это имя видно: меню, Dock, запросы системы
             // номер — из файла VERSION (один на десктоп и телефон); jpackage понимает только X.Y.Z
             packageVersion = rumbVersion.substringBefore('-')
             description = "Rumb — свои точки и треки на офлайн-картах OsmAnd"
@@ -90,7 +90,6 @@ compose.desktop {
             appResourcesRootDir.set(distResources)
             modules("java.instrument", "java.management", "java.naming", "java.net.http", "java.sql", "jdk.unsupported", "java.security.jgss", "jdk.crypto.ec")
             macOS {
-                packageName = "Rumb"
                 bundleID = "io.github.eugene-vereshchagin.rumb"
                 iconFile.set(rootProject.file("packaging/macos/rumb.icns"))
                 // jpackage на macOS не берёт версии 0.x — настоящую пишет scripts/package-macos.sh

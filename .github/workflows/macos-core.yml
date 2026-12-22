@@ -140,12 +140,12 @@ jobs:
         run: |
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" rumb/app-desktop/build/compose/binaries/main/macos/*.dmg
           cp -R "$RUNNER_TEMP/dmg/Rumb.app" "$RUNNER_TEMP/"
-          for d in CONFIG DATA CACHE STATE; do export "XDG_${d}_HOME=$RUNNER_TEMP/xdg/$d"; done
-          "$RUNNER_TEMP/Rumb.app/Contents/MacOS/Rumb" > "$RUNNER_TEMP/shots/app.log" 2>&1 & pid=$!
+          # как двойным щелчком: через open, а не напрямую
+          open -n --stdout "$RUNNER_TEMP/shots/app.log" --stderr "$RUNNER_TEMP/shots/app.log" "$RUNNER_TEMP/Rumb.app"
           sleep 45
           screencapture -x "$RUNNER_TEMP/shots/app.png" || true
           cat "$RUNNER_TEMP/shots/app.log"
-          kill -0 $pid && kill $pid
+          pkill -f "Rumb.app/Contents/MacOS/Rumb"   # не нашёл процесса — приложение упало, ошибка
       - uses: actions/upload-artifact@v4
         if: always()
         with:

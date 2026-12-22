@@ -16,6 +16,8 @@ APP="$M/app/Rumb.app"
 for k in CFBundleShortVersionString CFBundleVersion; do
 	/usr/libexec/PlistBuddy -c "Set :$k ${VER%%-*}" "$APP/Contents/Info.plist"
 done
+# macOS 15 спрашивает о доступе к локальной сети — объяснить, зачем он (местоположение по сети)
+/usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Rumb can take your position from a GPS receiver, gpsd or phone on your network. Everything else works without this.'" "$APP/Contents/Info.plist"
 # после всех правок: сначала библиотеки, потом пакет целиком
 find "$APP" -name '*.dylib' -exec codesign --force --sign - {} +
 codesign --force --deep --sign - "$APP"

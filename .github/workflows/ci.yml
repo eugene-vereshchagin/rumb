@@ -18,7 +18,7 @@ concurrency:
 permissions:
   contents: read
 
-# сборки (linux, windows, android) — только на main (push или вручную); на dev и в PR — проверки
+# сборки (linux, windows, macos, android) — только на main (push или вручную); на dev и в PR — проверки
 env:
   GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g
 
@@ -222,6 +222,53 @@ jobs:
           path: dist/*-setup.exe
           if-no-files-found: error
 
+  # macOS: dmg для Apple Silicon и Intel, каждый на своём Mac (jpackage не собирает под чужую
+  # архитектуру); ядро OsmAnd — своя сборка из выпуска `deps` (macos-core.yml)
+  macos:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: macos-15 }
+          - { arch: x64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: rumb
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party
+          path: rumb/third_party
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Ядро OsmAnd для macOS
+        working-directory: rumb
+        run: scripts/third-party.sh core-macos-${{ matrix.arch }}
+      - name: dmg
+        working-directory: rumb
+        run: scripts/package-macos.sh
+      - name: Приложение из dmg запускается и живёт
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" rumb/app-desktop/build/compose/binaries/main/macos/*.dmg
+          cp -R "$RUNNER_TEMP/dmg/Rumb.app" "$RUNNER_TEMP/"
+          # как двойным щелчком: через open, а не напрямую
+          open -n --stdout "$RUNNER_TEMP/app.log" --stderr "$RUNNER_TEMP/app.log" "$RUNNER_TEMP/Rumb.app"
+          sleep 30
+          cat "$RUNNER_TEMP/app.log"
+          pkill -f "Rumb.app/Contents/MacOS/Rumb"   # не нашёл процесса — приложение упало, ошибка
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rumb-macos-${{ matrix.arch }}
+          path: rumb/app-desktop/build/compose/binaries/main/macos/*.dmg
+          if-no-files-found: error
+
   # телефон и магнитола: форк OsmAnd (rumb-osmand, ветка rumb) с ядром из этого коммита,
   # подписан ключом выпусков (секреты ANDROID_*); без ключа — предупреждение, выпуск без APK
   android:
@@ -291,7 +338,7 @@ jobs:
 
   # в VERSION — номер выпуска без тега: когда всё зелёное, тег vX.Y.Z и выпуск на GitHub
   release:
-    needs: [test, docs, linux, windows, windows-installer, android]
+    needs: [test, docs, linux, windows, windows-installer, macos, android]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -325,6 +372,7 @@ jobs:
           cp built/rumb-linux/appimage/*.AppImage out/
           cp built/rumb-linux/Rumb-*-linux-x64.tar.gz out/
           cp built/rumb-windows-zip/*.zip built/rumb-windows-setup/*.exe out/
+          cp built/rumb-macos-arm64/*.dmg built/rumb-macos-x64/*.dmg out/
           apk=$(ls built/rumb-android/*.apk 2>/dev/null | head -1 || true)
           if [ -n "$apk" ]; then
             cp "$apk" "out/Rumb-$VER-android-arm64.apk"
