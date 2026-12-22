@@ -370,13 +370,24 @@ private fun <T> MenuChip(label: String, active: Boolean, choices: List<Choice<T>
     }
 }
 
-/** «Найдено N» и сброс фильтров — когда список сужен. */
+/**
+ * Архивные точки, которых в списках нет: в своей папке не включено «Показывать архивные точки».
+ * С фильтром «В архиве» видны все; чужие папки (общие репозитории) и точки без папки — без изменений.
+ */
+internal fun archivedAway(points: List<Point>, data: PlacesData, status: PointStatus?): Set<String> {
+    if (status == PointStatus.ARCHIVED) return emptySet()
+    val quiet = data.groups.filter { !it.showArchived && osmand.app.places.SharedIds.unwrap(it.id) == null }.mapTo(HashSet()) { it.id }
+    return points.filter { it.status == PointStatus.ARCHIVED && it.groupId in quiet }.mapTo(HashSet()) { it.id }
+}
+
+/** «Найдено N» и сброс фильтров — когда список сужен; [archived] — нашлось ещё в архиве. */
 @Composable
-private fun FoundLine(sel: PlacesSelection, found: Int) {
+private fun FoundLine(sel: PlacesSelection, found: Int, archived: Int = 0) {
     if (!sel.filtering()) return
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(tr("app_found", found), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f))
+        if (archived > 0) TextButton(onClick = { sel.status = PointStatus.ARCHIVED }) { Text(tr("app_archived_n", archived)) }
         TextButton(onClick = { sel.resetFilters() }) { Text(tr("app_reset_filters")) }
     }
 }
@@ -389,7 +400,7 @@ private fun PointsList(
     val t = LocalStrings.current
     val q = sel.query.trim()
     val qk = Translit.key(q)
-    val filtered = data.points.filter { p ->
+    val matched = data.points.filter { p ->
         (sel.status == null || p.status == sel.status) &&
             TagFilter.matches(p.tags, sel.tags, sel.tagsAll) &&
             periodMatches(sel.period, p.time) &&
@@ -397,8 +408,13 @@ private fun PointsList(
             (q.isEmpty() || Translit.matches(p.name, q, qk) || p.description?.let { Translit.matches(it, q, qk) } == true ||
                 p.address?.let { Translit.matches(it, q, qk) } == true || p.tags.any { Translit.matches(it, q, qk) })
     }
-    FoundLine(sel, filtered.size)
-    sel.found = filtered
+    val away = archivedAway(matched, data, sel.status)
+    val filtered = if (away.isEmpty()) matched else matched.filter { it.id !in away }
+    FoundLine(sel, filtered.size, away.size)
+    // выгрузка без фильтров — всё, вместе с архивом
+    sel.found = if (sel.filtering()) filtered else matched
+    // ушедшая в архив точка пропала из списка — и отметка с неё, чтобы не задеть невидимую
+    LaunchedEffect(away) { if (sel.checked.any { it in away }) sel.checked = sel.checked - away }
     val iconPx = with(LocalDensity.current) { 22.dp.roundToPx() }
     val narrowed = sel.filtering()
     val open = { p: Point -> sel.pointId = p.id; map.showPoint(p.lat, p.lon) }
@@ -443,6 +459,7 @@ private fun PointsList(
         } else {
             // папки деревом: вложенность — «/» в имени группы; промежуточной папки может не быть группой
             val byGroup = filtered.groupBy { it.groupId }
+            val archivedIn = matched.filter { it.status == PointStatus.ARCHIVED }.groupingBy { it.groupId }.eachCount()
             val live = data.groups.filter { !it.deleted }
             val byPath = live.associateBy { it.name }
             val paths = live.flatMap { g -> g.name.split('/').runningReduce { a, b -> "$a/$b" } }.distinct()
@@ -474,6 +491,16 @@ private fun PointsList(
                 }
                 if (isOpen && g != null) items(byGroup[g.id].orEmpty().sortedBy { it.name.lowercase() }, key = { it.id }) { p ->
                     PointRow(p, data, iconPx, t, sel, indent = depth) { open(p) }
+                }
+                val inArchive = g?.let { archivedIn[it.id] } ?: 0
+                if (isOpen && g != null && inArchive > 0 && sel.status == null && osmand.app.places.SharedIds.unwrap(g.id) == null) item(key = "a-$key") {
+                    Row(Modifier.fillMaxWidth().padding(start = 12.dp + 16.dp * depth, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("app_archived_n", inArchive), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        TextButton(onClick = {
+                            places.saveGroup(g.copy(showArchived = !g.showArchived), "Папка «${g.name}»: архивные ${if (g.showArchived) "скрыты" else "показаны"}")
+                        }) { Text(t(if (g.showArchived) "app_archived_hide" else "app_archived_show")) }
+                    }
                 }
             }
             val loose = byGroup[null].orEmpty()

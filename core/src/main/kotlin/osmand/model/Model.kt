@@ -90,6 +90,8 @@ data class Group(
     val background: String? = null,
     val pinned: Boolean = false,
     val hidden: Boolean = false,
+    /** Показывать архивные точки в списке этой папки (иначе — только их число). На карту не влияет. */
+    val showArchived: Boolean = false,
     val deleted: Boolean = false,
     /** Данные друга: от кого (такие точки «Был тут?» не трогает). */
     val from: String? = null,

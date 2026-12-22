@@ -46,6 +46,7 @@ fun GroupDialog(group: Group?, parent: String?, data: PlacesData, places: Places
     var path by remember { mutableStateOf(group?.name?.substringBeforeLast('/', "") ?: parent.orEmpty()) }
     var icon by remember { mutableStateOf(group?.icon ?: "special_star") }
     var color by remember { mutableStateOf(group?.color ?: MarkerIcons.PALETTE.first()) }
+    var showArchived by remember { mutableStateOf(group?.showArchived ?: false) }
     var pickIcon by remember { mutableStateOf(false) }
     var pickParent by remember { mutableStateOf(false) }
     val full = listOf(path, name.trim().replace("/", "-")).filter { it.isNotEmpty() }.joinToString("/")
@@ -77,11 +78,18 @@ fun GroupDialog(group: Group?, parent: String?, data: PlacesData, places: Places
                         Swatch(c, (argb or 0xFF000000.toInt()) == c) { color = MarkerIcons.formatColor(c) }
                     }
                 }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t("app_folder_show_archived"), style = MaterialTheme.typography.bodyMedium)
+                        Text(t("app_folder_show_archived_descr"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.Switch(showArchived, { showArchived = it })
+                }
             }
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank() && !taken, onClick = {
-                val g = (group ?: Group(id = newId(), name = full)).copy(name = full, icon = icon, color = color, background = "circle")
+                val g = (group ?: Group(id = newId(), name = full)).copy(name = full, icon = icon, color = color, background = "circle", showArchived = showArchived)
                 if (group == null) places.saveGroup(g, "Папка «$full»: новая")
                 else {
                     // вложенные переезжают вместе с папкой
