@@ -41,12 +41,35 @@ jobs:
         with:
           path: rumb/third_party/osmand-core/macos-${{ matrix.arch }}
           key: macos-core-${{ matrix.arch }}-${{ hashFiles('rumb/scripts/build-osmand-core-*.sh', 'rumb/scripts/osmand-core-macos/**') }}
+      # Qt собирается долго и от наших правок ядра почти не зависит; сохраняется и при ошибке дальше
+      - uses: actions/cache/restore@v4
+        id: qt
+        if: steps.core.outputs.cache-hit != 'true'
+        with:
+          path: qt.tar
+          key: macos-qt-${{ matrix.arch }}-1
       - name: Собрать ядро
         if: steps.core.outputs.cache-hit != 'true'
         run: |
           df -h /
           brew list pcre2 >/dev/null 2>&1 || brew install pcre2
+          if [ -f qt.tar ]; then
+            rumb/scripts/build-osmand-core-macos.sh --sources-only
+            tar xf qt.tar -C "$MACCORE_DIR/core/externals/qtbase-desktop"; rm qt.tar
+          fi
           rumb/scripts/build-osmand-core-macos.sh
+      - name: Qt — в архив для следующих прогонов
+        id: qtpack
+        if: always() && steps.core.outputs.cache-hit != 'true' && steps.qt.outputs.cache-hit != 'true'
+        run: |
+          cd "$MACCORE_DIR/core/externals/qtbase-desktop"
+          for k in static shared; do ls upstream.patched.macosx.*.$k/lib/libQt5Network.* >/dev/null; done
+          tar cf "$GITHUB_WORKSPACE/qt.tar" .stamp upstream.original upstream.patched upstream.patched.macosx.*
+      - uses: actions/cache/save@v4
+        if: always() && steps.qtpack.outcome == 'success'
+        with:
+          path: qt.tar
+          key: macos-qt-${{ matrix.arch }}-1
       - uses: actions/upload-artifact@v4
         with:
           name: osmand-core-macos-${{ matrix.arch }}

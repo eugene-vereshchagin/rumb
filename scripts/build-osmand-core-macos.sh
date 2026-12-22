@@ -32,8 +32,12 @@ fetch core        OsmAnd-core        "$(rev CORE_REV)"
 fetch core-legacy OsmAnd-core-legacy "$(rev LEGACY_REV)"
 fetch resources   OsmAnd-resources   "$(rev RES_REV)"
 
-P="$R/scripts/osmand-core-macos/core-macos.patch"
-if ! git -C "$W/core" apply --reverse --check "$P" 2>/dev/null; then git -C "$W/core" apply "$P"; fi
+for d in build core; do
+	P="$R/scripts/osmand-core-macos/$d-macos.patch"
+	if ! git -C "$W/$d" apply --reverse --check "$P" 2>/dev/null; then git -C "$W/$d" apply "$P"; fi
+done
+
+[ "${1:-}" != --sources-only ] || exit 0
 
 # SWIG 4.1.1 — та же версия, что у готовых классов Java (OsmAndCore_jni.jar)
 SWIG_PREFIX="$W/tools/swig-4.1.1"
