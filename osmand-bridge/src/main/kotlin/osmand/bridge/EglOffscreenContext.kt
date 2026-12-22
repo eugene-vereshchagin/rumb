@@ -16,7 +16,7 @@ import org.lwjgl.opengl.GL
 /**
  * OpenGL-контекст без окна (EGL на устройстве — видеокарте), как в утилите eyepiece.
  * Работает и на настоящем экране, и под Xvfb: X-сервер для него не нужен.
- * Только для Linux; для Windows/macOS понадобится другая реализация (WGL/CGL).
+ * Только для Linux; Windows и macOS — [GlContext].
  */
 class EglOffscreenContext private constructor(
     private val display: Long,

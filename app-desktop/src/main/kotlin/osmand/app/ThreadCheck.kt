@@ -14,6 +14,8 @@ import javax.imageio.ImageIO
  * Проверка потока отрисовки без интерфейса: ждёт первый дорисованный кадр, двигает карту,
  * последний кадр — в PNG. ./gradlew :app-desktop:threadCheck --args=out.png
  * Свойства: -PcheckWait=<с> (ждать первый кадр, по умолчанию 3), -PcheckSize=WxH, -PcheckNoPan=1.
+ * -Dcheck.at=lat,lon,zoom — место; -Dcheck.minColors=N — код 1, если в кадре меньше N цветов
+ * (карта не нарисовалась) — для проверки в CI.
  * С пустым кэшем шейдеров видеокарты первый кадр — через ~35 с.
  */
 fun main(args: Array<String>) {
@@ -21,7 +23,8 @@ fun main(args: Array<String>) {
     var last: MapFrame? = null
     var count = 0
     var sum = 0.0
-    val t = MapRenderThread(OsmAndCoreRuntime.defaultMapsDir(), MapLook(), OsmAndCoreRuntime.defaultStylesDir(), Camera(41.6941, 44.8015, 12f),
+    val at = (System.getProperty("check.at") ?: "41.6941,44.8015,12").split(",")
+    val t = MapRenderThread(OsmAndCoreRuntime.defaultMapsDir(), MapLook(), OsmAndCoreRuntime.defaultStylesDir(), Camera(at[0].toDouble(), at[1].toDouble(), at[2].toFloat()),
         onFrame = {
             last = it; count++; sum += it.renderMs
         })
@@ -40,12 +43,16 @@ fun main(args: Array<String>) {
     Thread.sleep(2000)
     val f = last
     println("кадров $count, среднее %.1f мс".format(sum / count.coerceAtLeast(1)))
+    var colors = 0
     if (f != null) {
         val img = BufferedImage(f.width, f.height, BufferedImage.TYPE_INT_RGB)
         for (y in 0 until f.height) for (x in 0 until f.width) {
             img.setRGB(x, y, f.rgb(x, y))
         }
         ImageIO.write(img, "png", out)
+        colors = img.getRGB(0, 0, f.width, f.height, null, 0, f.width).toHashSet().size
+        println("цветов в кадре: $colors")
     }
-    NativeExit.now(0)
+    val min = System.getProperty("check.minColors")?.toInt() ?: 0
+    NativeExit.now(if (colors < min) 1 else 0)
 }

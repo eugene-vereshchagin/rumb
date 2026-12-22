@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.DpSize
@@ -51,6 +52,10 @@ import osmand.bridge.OsmAndCoreRuntime
 import osmand.bridge.style.MapStyles
 
 /** Размер окна по умолчанию: 1280×820 в масштабе интерфейса, но не больше 90 % экрана. */
+/** Клавиша команд: Ctrl, на macOS ещё и ⌘. */
+private val androidx.compose.ui.input.key.KeyEvent.isCommandKey: Boolean
+    get() = isCtrlPressed || AppPaths.isMac && isMetaPressed
+
 private fun defaultWindowSize(scale: Float): DpSize {
     val screen = runCatching { java.awt.Toolkit.getDefaultToolkit().screenSize }.getOrNull()
     val w = (1280 * scale).coerceAtMost((screen?.width ?: 99999) * 0.9f)
@@ -114,7 +119,8 @@ fun main() {
     // Интерфейс рисуем программно: попытка Skiko создать свой OpenGL-контекст (даже неудачная)
     // ломает отрисовку ядра — карта выходит пустой. Карта и так приходит готовой картинкой.
     // Поэкспериментировать: -Dskiko.renderApi=OPENGL (или ./gradlew :app-desktop:run -PskikoApi=OPENGL).
-    if (System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "SOFTWARE")
+    // На macOS интерфейс рисует Metal: OpenGL ядра он не трогает.
+    if (!AppPaths.isMac && System.getProperty("skiko.renderApi") == null) System.setProperty("skiko.renderApi", "SOFTWARE")
     // первый запуск под именем Rumb: данные из папок osmand-desktop переезжают
     runCatching { LegacyMigration.run() }.onFailure { osmand.model.log.Log.e("app", "переезд не удался", it) }
     osmand.app.diag.UiLog.install()
@@ -248,6 +254,12 @@ private fun runApp(
         val next = list[(i + step).coerceIn(0, list.lastIndex)]
         settings.value = settings.value.copy(uiScale = next)
     }
+    // macOS: ⌘Q и «Завершить» в меню системы — тем же путём, что закрытие окна
+    if (AppPaths.isMac) LaunchedEffect(Unit) {
+        runCatching {
+            java.awt.Desktop.getDesktop().setQuitHandler { _, response -> response.cancelQuit(); quit() }
+        }
+    }
     Window(
         onCloseRequest = ::quit,
         title = strings("app_name"),
@@ -257,11 +269,11 @@ private fun runApp(
         onKeyEvent = { e ->
             if (e.type != KeyEventType.KeyDown) return@Window false
             when {
-                e.isCtrlPressed && e.key == Key.Q -> { quit(); true }
+                e.isCommandKey && e.key == Key.Q -> { quit(); true }
                 // Масштаб интерфейса: Ctrl + / Ctrl − / Ctrl 0 (как в браузере)
-                e.isCtrlPressed && (e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd) -> { scaleBy(1); true }
-                e.isCtrlPressed && (e.key == Key.Minus || e.key == Key.NumPadSubtract) -> { scaleBy(-1); true }
-                e.isCtrlPressed && (e.key == Key.Zero || e.key == Key.NumPad0) -> {
+                e.isCommandKey && (e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd) -> { scaleBy(1); true }
+                e.isCommandKey && (e.key == Key.Minus || e.key == Key.NumPadSubtract) -> { scaleBy(-1); true }
+                e.isCommandKey && (e.key == Key.Zero || e.key == Key.NumPad0) -> {
                     settings.value = settings.value.copy(uiScale = 0f); true
                 }
                 // F10 — меню (и когда его кнопка скрыта)
@@ -275,24 +287,24 @@ private fun runApp(
                 e.key == Key.Escape && screen.pointMove.active -> { screen.cancelPointMove(); true }
                 (e.key == Key.Enter || e.key == Key.NumPadEnter) && screen.pointMove.active && screen.panel == null && OpenPopups.count == 0 -> { screen.applyPointMove(places, map); true }
                 e.key == Key.Escape && screen.measure.active -> { screen.measure.close(); true }
-                screen.measure.active && (e.key == Key.Backspace || e.isCtrlPressed && e.key == Key.Z) -> { screen.measure.undo(); true }
-                screen.panel == Panel.ROUTE && e.isCtrlPressed && e.key == Key.Z -> { screen.route.undo(); true }
-                e.isCtrlPressed && e.key == Key.M -> { screen.measure.toggle(); true }
-                e.isCtrlPressed && e.key == Key.L -> { screen.quickOpen = !screen.quickOpen; true }
+                screen.measure.active && (e.key == Key.Backspace || e.isCommandKey && e.key == Key.Z) -> { screen.measure.undo(); true }
+                screen.panel == Panel.ROUTE && e.isCommandKey && e.key == Key.Z -> { screen.route.undo(); true }
+                e.isCommandKey && e.key == Key.M -> { screen.measure.toggle(); true }
+                e.isCommandKey && e.key == Key.L -> { screen.quickOpen = !screen.quickOpen; true }
                 // в карточке своей точки или трека — обратно к списку
                 e.key == Key.Escape && screen.panel == Panel.MY_PLACES && screen.places.closeCard() -> true
                 e.key == Key.Escape && screen.panel == Panel.SEARCH && screen.search.selected != null -> { screen.search.selected = null; true }
                 e.key == Key.Escape && screen.panel != null -> { screen.panel = null; true }
-                e.isCtrlPressed && e.key == Key.F -> { screen.panel = Panel.SEARCH; true }
+                e.isCommandKey && e.key == Key.F -> { screen.panel = Panel.SEARCH; true }
                 // Ctrl+P — следующий профиль (как переключатель профилей OsmAnd)
-                e.isCtrlPressed && e.key == Key.P -> {
+                e.isCommandKey && e.key == Key.P -> {
                     val list = osmand.app.AppProfile.entries
                     val next = list[(list.indexOf(settings.value.profile) + 1) % list.size]
                     settings.value = settings.value.switchProfile(next)
                     screen.following = next == osmand.app.AppProfile.MOVING && settings.value.location.kind != osmand.app.location.LocationKind.OFF
                     true
                 }
-                e.isCtrlPressed && e.key == Key.Comma -> {
+                e.isCommandKey && e.key == Key.Comma -> {
                     screen.panel = Panel.SETTINGS
                     if (!settings.value.menuPinned) screen.menuOpen = false
                     true
@@ -352,11 +364,12 @@ private fun LocationOnMap(location: osmand.app.location.LocationService, map: Ma
         val zoom = if (s.autoZoom) fix.speed?.let { autoZoomFor(it) } else null
         map.follow(fix.lat, fix.lon, az, zoom, s.markerLow)
     }
-    // экран не гаснет, пока карта ведётся за местом (systemd-inhibit: блокировка простоя)
+    // экран не гаснет, пока карта ведётся за местом (systemd-inhibit, на macOS caffeinate)
     val keepOn = s.keepScreenOn && screen.following && st.status != osmand.app.location.LocationStatus.OFF
     androidx.compose.runtime.DisposableEffect(keepOn) {
         val proc = if (keepOn) runCatching {
-            ProcessBuilder("systemd-inhibit", "--what=idle:sleep", "--who=Rumb", "--why=Карта ведётся за местом",
+            if (AppPaths.isMac) ProcessBuilder("caffeinate", "-di", "-w", ProcessHandle.current().pid().toString()).start()
+            else ProcessBuilder("systemd-inhibit", "--what=idle:sleep", "--who=Rumb", "--why=Карта ведётся за местом",
                 // держится, пока жив процесс приложения: при падении или жёстком выходе не остаётся висеть
                 "--mode=block", "tail", "--pid=${ProcessHandle.current().pid()}", "-f", "/dev/null").redirectErrorStream(true).start()
         }.getOrNull() else null

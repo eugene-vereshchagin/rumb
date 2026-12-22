@@ -151,7 +151,7 @@ class LocationService(private val trackFile: (String) -> File?) {
             // «/dev/ttyUSB0:9600» — скорость порта ставим stty (USB CDC-приёмникам она не важна)
             val path = addr.substringBefore(':').ifBlank { "/dev/ttyACM0" }
             addr.substringAfter(':', "").toIntOrNull()?.let { baud ->
-                runCatching { ProcessBuilder("stty", "-F", path, baud.toString(), "raw", "-echo").start().waitFor() }
+                runCatching { ProcessBuilder("stty", if (osmand.app.AppPaths.isMac) "-f" else "-F", path, baud.toString(), "raw", "-echo").start().waitFor() }
             }
             File(path).inputStream().use { inp ->
                 resource = inp

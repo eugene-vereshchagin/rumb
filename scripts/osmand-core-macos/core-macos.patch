@@ -1,0 +1,40 @@
+diff --git a/externals/glew/CMakeLists.txt b/externals/glew/CMakeLists.txt
+index b6f79a0..30123e1 100644
+--- a/externals/glew/CMakeLists.txt
++++ b/externals/glew/CMakeLists.txt
+@@ -15,7 +15,8 @@ set(target_specific_public_libraries "")
+ 
+ find_package(OpenGL REQUIRED)
+ 
+-if (CMAKE_TARGET_OS STREQUAL "linux" OR CMAKE_TARGET_OS STREQUAL "macosx")
++# macOS uses CGL: linking X11 would make the library require XQuartz
++if (CMAKE_TARGET_OS STREQUAL "linux")
+ 	find_package(X11 REQUIRED)
+ 	set(target_specific_public_includes ${target_specific_public_includes}
+ 		${X11_INCLUDE_DIR}
+diff --git a/externals/qtbase-desktop/build.sh b/externals/qtbase-desktop/build.sh
+index 0dae7bc..f803aca 100644
+--- a/externals/qtbase-desktop/build.sh
++++ b/externals/qtbase-desktop/build.sh
+@@ -105,7 +105,7 @@ if [[ "$targetOS" == "linux" ]]; then
+ 	fi
+ elif [[ "$targetOS" == "macosx" ]]; then
+ 	QTBASE_CONFIGURATION=$(echo "
+-		-debug-and-release -opensource -confirm-license -c++std c++11 -no-accessibility -sql-sqlite -qt-sqlite
++		-release -opensource -confirm-license -c++std c++11 -no-accessibility -sql-sqlite -qt-sqlite
+ 		-system-zlib -no-zstd -no-gif -no-libpng -no-libjpeg -no-openssl -no-feature-gssapi -no-feature-sspi -qt-pcre
+ 		-nomake tests -nomake examples -nomake tools -no-gui -no-widgets -no-cups -no-iconv -no-icu -no-dbus
+ 		-no-xcb -no-eglfs -no-directfb -no-linuxfb -no-kms -no-opengl -no-glib -no-framework
+diff --git a/wrappers/wrappers.cmake b/wrappers/wrappers.cmake
+index 53a189c..22ae3c8 100644
+--- a/wrappers/wrappers.cmake
++++ b/wrappers/wrappers.cmake
+@@ -47,7 +47,7 @@ endif()
+ if (OSMAND_JAVA_AVAILABLE AND OSMAND_SWIG_AVAILABLE)
+     set(CMAKE_JAVA_TARGET_OUTPUT_DIR "${OSMAND_OUTPUT_ROOT}")
+     add_subdirectory("${OSMAND_ROOT}/core/wrappers/java" "core/wrappers/java")
+-    if (NOT CMAKE_TARGET_OS STREQUAL "android")
++    if (NOT CMAKE_TARGET_OS STREQUAL "android" AND NOT OSMAND_NO_JAVA_SAMPLES)
+         add_subdirectory("${OSMAND_ROOT}/core/samples/java" "core/samples/java")
+     endif()
+ else()

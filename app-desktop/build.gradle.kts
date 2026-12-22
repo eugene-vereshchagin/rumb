@@ -35,7 +35,10 @@ tasks.test {
     environment("XDG_CACHE_HOME", "$xdg/cache"); environment("XDG_STATE_HOME", "$xdg/state")
 }
 
-val coreDir = "${rootDir}/third_party/osmand-core/linux-x64"
+val isMac = System.getProperty("os.name").startsWith("Mac")
+// ядро для системы, на которой идёт сборка (Windows собирается на Linux отдельно)
+val platformDir = if (!isMac) "linux-x64" else if (System.getProperty("os.arch") == "aarch64") "macos-arm64" else "macos-x64"
+val coreDir = "${rootDir}/third_party/osmand-core/$platformDir"
 // Папка карт при первом запуске (дальше — из настроек): по умолчанию ~/.local/share/rumb/maps,
 // другую можно задать -PmapsDir=<папка>.
 val mapsDir = (findProperty("mapsDir") as String?)
@@ -49,7 +52,7 @@ val iconsDir = "${rootDir}/third_party/osmand-icons"
 val distResources = layout.buildDirectory.dir("dist-resources")
 val prepareDistResources by tasks.registering(Sync::class) {
     into(distResources)
-    from(coreDir) { into("linux-x64/osmand-core"); exclude("*.jar") }
+    from(coreDir) { into("$platformDir/osmand-core"); exclude("*.jar") }
     from(stylesDir) { into("common/styles") }
     from(iconsDir) { into("common/icons") }
     from("${rootDir}/NOTICE.md") { into("common") }
@@ -76,7 +79,7 @@ compose.desktop {
         (findProperty("skikoApi") as String?)?.let { jvmArgs += "-Dskiko.renderApi=$it" }
         (findProperty("jvmExtra") as String?)?.let { jvmArgs += it.split(" ") }
         nativeDistributions {
-            // Windows — переносной zip: scripts/package-windows.sh (собирается на Linux); macOS — пока нет ядра
+            // Windows — переносной zip: scripts/package-windows.sh (собирается на Linux); macOS — dmg: scripts/package-macos.sh (на Mac)
             targetFormats(TargetFormat.Deb)
             packageName = "rumb"
             // номер — из файла VERSION (один на десктоп и телефон); jpackage понимает только X.Y.Z
@@ -86,6 +89,14 @@ compose.desktop {
             licenseFile.set(project.file("../LICENSE"))
             appResourcesRootDir.set(distResources)
             modules("java.instrument", "java.management", "java.naming", "java.net.http", "java.sql", "jdk.unsupported", "java.security.jgss", "jdk.crypto.ec")
+            macOS {
+                packageName = "Rumb"
+                bundleID = "io.github.eugene-vereshchagin.rumb"
+                iconFile.set(rootProject.file("packaging/macos/rumb.icns"))
+                // jpackage на macOS не берёт версии 0.x — настоящую пишет scripts/package-macos.sh
+                packageVersion = "1.0.0"
+                minimumSystemVersion = "12.1"
+            }
             linux {
                 iconFile.set(project.file("src/main/resources/icon/app.png"))
                 shortcut = true
@@ -114,6 +125,8 @@ tasks.register<JavaExec>("threadCheck") {
     (findProperty("checkWait") as String?)?.let { systemProperty("check.waitSec", it) }
     (findProperty("checkSize") as String?)?.let { systemProperty("check.size", it) }
     (findProperty("checkNoPan") as String?)?.let { systemProperty("check.noPan", it) }
+    (findProperty("checkAt") as String?)?.let { systemProperty("check.at", it) }
+    (findProperty("checkMinColors") as String?)?.let { systemProperty("check.minColors", it) }
 }
 
 // Опыты с ядром: ./gradlew :app-desktop:dev -PdevMain=osmand.app.dev.XxxKt --args=...
@@ -156,7 +169,7 @@ tasks.matching { it.name == "createDistributableImpl" }.configureEach {
             mainAttributes[Attributes.Name.CLASS_PATH] = cp.joinToString(" ") { it.replace('\\', '/').replace(" ", "%20") }
         }
         JarOutputStream(File(appDir, "rumb-classpath.jar").outputStream(), mf).close()
-        val sep = if (File(app, "lib/app").isDirectory) "/" else "\\"
+        val sep = if (File(app, "app").isDirectory) "\\" else "/"
         var put = false
         cfg.writeText(lines.mapNotNull { l ->
             if (!l.startsWith("app.classpath=")) l

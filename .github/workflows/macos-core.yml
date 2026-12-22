@@ -1,0 +1,131 @@
+# Ядро OsmAnd для macOS (Apple Silicon и Intel) и проверка приложения с ним на настоящих Mac:
+# карта рисуется, dmg собирается и запускается. Готовое ядро потом выкладывается в выпуск `deps`
+# (docs/release.md). Запускается push в ветку macos или вручную.
+name: macOS core
+
+on:
+  push:
+    branches: [macos]
+  workflow_dispatch:
+
+concurrency:
+  group: macos-core-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos-core:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: macos-15 }
+          - { arch: x64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 350
+    env:
+      MACCORE_DIR: ${{ github.workspace }}/maccore
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: rumb
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      # готовое ядро — если скрипт и патч не менялись
+      - uses: actions/cache@v4
+        id: core
+        with:
+          path: rumb/third_party/osmand-core/macos-${{ matrix.arch }}
+          key: macos-core-${{ matrix.arch }}-${{ hashFiles('rumb/scripts/build-osmand-core-*.sh', 'rumb/scripts/osmand-core-macos/**') }}
+      - name: Собрать ядро
+        if: steps.core.outputs.cache-hit != 'true'
+        run: |
+          df -h /
+          brew list pcre2 >/dev/null 2>&1 || brew install pcre2
+          rumb/scripts/build-osmand-core-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: osmand-core-macos-${{ matrix.arch }}
+          path: rumb/third_party/osmand-core/macos-${{ matrix.arch }}
+          if-no-files-found: error
+
+  macos-parts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: rumb
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: rumb/scripts/third-party.sh all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: third-party
+          path: rumb/third_party
+          retention-days: 3
+
+  macos-app:
+    needs: [macos-core, macos-parts]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: macos-15 }
+          - { arch: x64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: rumb
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party
+          path: rumb/third_party
+      - uses: actions/download-artifact@v4
+        with:
+          name: osmand-core-macos-${{ matrix.arch }}
+          path: rumb/third_party/osmand-core/macos-${{ matrix.arch }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Карта рисуется (Монако)
+        working-directory: rumb
+        run: |
+          mkdir -p "$RUNNER_TEMP/maps" "$RUNNER_TEMP/shots"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/m.zip" "https://download.osmand.net/download?standard=yes&file=Monaco_europe_2.obf.zip"
+          unzip -q "$RUNNER_TEMP/m.zip" -d "$RUNNER_TEMP/maps"
+          ./gradlew --no-daemon :app-desktop:threadCheck -PmapsDir="$RUNNER_TEMP/maps" \
+            -PcheckAt=43.7384,7.4246,15 -PcheckWait=90 -PcheckMinColors=200 --args="$RUNNER_TEMP/shots/map.png"
+      - name: dmg
+        working-directory: rumb
+        run: scripts/package-macos.sh
+      - name: Приложение из dmg запускается и живёт
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" rumb/app-desktop/build/compose/binaries/main/macos/*.dmg
+          cp -R "$RUNNER_TEMP/dmg/Rumb.app" "$RUNNER_TEMP/"
+          for d in CONFIG DATA CACHE STATE; do export "XDG_${d}_HOME=$RUNNER_TEMP/xdg/$d"; done
+          "$RUNNER_TEMP/Rumb.app/Contents/MacOS/Rumb" > "$RUNNER_TEMP/shots/app.log" 2>&1 & pid=$!
+          sleep 45
+          screencapture -x "$RUNNER_TEMP/shots/app.png" || true
+          cat "$RUNNER_TEMP/shots/app.log"
+          kill -0 $pid && kill $pid
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-macos-${{ matrix.arch }}
+          path: ${{ runner.temp }}/shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rumb-macos-${{ matrix.arch }}
+          path: rumb/app-desktop/build/compose/binaries/main/macos/*.dmg
+          if-no-files-found: error

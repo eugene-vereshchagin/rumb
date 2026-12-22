@@ -20,6 +20,12 @@ dependencies {
     // Windows: контекст OpenGL — скрытое окно GLFW (WGL), см. GlContext
     for (m in listOf("lwjgl", "lwjgl-opengl", "lwjgl-glfw")) runtimeOnly("org.lwjgl:$m::natives-windows")
 
+    // macOS: контекст — CGL; natives только при сборке на Mac (dmg собирается там же)
+    if (System.getProperty("os.name").startsWith("Mac")) {
+        val mac = if (System.getProperty("os.arch") == "aarch64") "natives-macos-arm64" else "natives-macos"
+        for (m in listOf("lwjgl", "lwjgl-opengl")) runtimeOnly("org.lwjgl:$m::$mac")
+    }
+
     // OsmAnd-java и OsmAnd-shared (поиск, позже маршруты): собираются отдельно —
     // scripts/build-osmand-java.sh → third_party/osmand-java. Kotlin и kotlinx берём
     // обычными зависимостями, чтобы Gradle выбрал одну (новую) версию на всё приложение.

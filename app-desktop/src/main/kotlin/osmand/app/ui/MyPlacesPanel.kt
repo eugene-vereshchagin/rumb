@@ -29,6 +29,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
@@ -595,7 +596,8 @@ private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, sel: P
     val checked = p.id in sel.checked
     fun toggle() { sel.checked = if (checked) sel.checked - p.id else sel.checked + p.id }
     // щелчок — карточка; Ctrl+щелчок или галочка — отметить (а когда что-то отмечено — щелчок тоже отмечает)
-    val ctrl = androidx.compose.ui.platform.LocalWindowInfo.current.keyboardModifiers.isCtrlPressed
+    val ctrl = androidx.compose.ui.platform.LocalWindowInfo.current.keyboardModifiers
+        .let { if (osmand.app.AppPaths.isMac) it.isMetaPressed else it.isCtrlPressed }
     Row(Modifier.fillMaxWidth().hoverable(interaction)
         .background(if (checked) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
         .clickable { if (ctrl || sel.checked.isNotEmpty()) toggle() else onClick() }

@@ -65,6 +65,16 @@ macOS — пока нет: готового ядра OsmAnd (OpenGL) под macO
 | `release` | push в `main`, когда всё выше зелёное | в `VERSION` номер выпуска без тега: тег `vX.Y.Z`, выпуск на GitHub с разделом CHANGELOG и файлами (таблица выше) и `SHA256SUMS`; версия в работе — ничего |
 | `site` | после `release`, выпустившего версию | `site.yml` для этой версии |
 
+## `macos-core.yml`: ядро OsmAnd для macOS
+
+Push в ветку `macos` или вручную. Всё — на Mac обеих архитектур (Apple Silicon и Intel).
+
+| задание | что делает |
+|---|---|
+| `macos-core` | ядро с JNI (`scripts/build-osmand-core-macos.sh`), артефакт `osmand-core-macos-*` |
+| `macos-parts` | остальные сторонние части (`scripts/third-party.sh all`, на Linux) |
+| `macos-app` | проверка: карта рисуется (снимок в артефакте `shots-macos-*`), `scripts/package-macos.sh` собирает dmg, приложение из него запускается |
+
 ## `site.yml`: сайт
 
 | задание | когда | что делает |

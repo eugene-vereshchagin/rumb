@@ -10,6 +10,7 @@ import java.util.Properties
 
 /**
  * Папки приложения. Linux — по XDG: `~/.config/rumb`, `~/.local/share/rumb`, `~/.cache/rumb`.
+ * macOS — `~/Library/Application Support/rumb`, кэш и журналы — в `Caches` и `Logs` рядом.
  * Windows — настройки и данные в `%APPDATA%\rumb`, кэш и журналы в `%LOCALAPPDATA%\rumb`
  * (переменные XDG_* и там главнее — так работают тесты).
  */
@@ -21,6 +22,7 @@ object AppPaths {
 
     private val home = File(System.getProperty("user.home"))
     val isWindows = System.getProperty("os.name").startsWith("Windows")
+    val isMac = System.getProperty("os.name").startsWith("Mac")
     private fun winBase(env: String) = System.getenv(env)?.takeIf { it.isNotBlank() }
     private fun xdg(env: String, fallback: String, name: String = NAME): File {
         System.getenv(env)?.takeIf { it.isNotBlank() }?.let { return File(it, name) }
@@ -32,6 +34,15 @@ object AppPaths {
                 "XDG_STATE_HOME" -> File(local, "$name/logs")
                 "XDG_CONFIG_HOME" -> File(roaming, "$name/config")
                 else -> File(roaming, name)
+            }
+        }
+        if (isMac) {
+            val lib = File(home, "Library")
+            return when (env) {
+                "XDG_CACHE_HOME" -> File(lib, "Caches/$name")
+                "XDG_STATE_HOME" -> File(lib, "Logs/$name")
+                "XDG_CONFIG_HOME" -> File(lib, "Application Support/$name/config")
+                else -> File(lib, "Application Support/$name")
             }
         }
         return File(File(home, fallback), name)
