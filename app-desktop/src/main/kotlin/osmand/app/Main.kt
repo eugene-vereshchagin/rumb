@@ -416,7 +416,7 @@ private fun autoZoomFor(speed: Double): Float = when {
 
 /** Свои точки и треки на карте: следуют за данными, видимостью и масштабом интерфейса. */
 /**
- * Места выбранных типов на любом масштабе: ищутся в картах в видимой области (после остановки
+ * Места на любом масштабе — все или выбранных типов: ищутся в картах в видимой области (после остановки
  * карты) и рисуются своими значками поверх карты.
  */
 @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -425,10 +425,12 @@ private fun PoiLayerOnMap(poi: osmand.app.search.PoiService, places: PlacesContr
     val installed by maps.installed.collectAsState()
     val files = remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }
     val px = LocalDensity.current.density
-    LaunchedEffect(s.poiLayerOn, s.poiLayer, files) {
-        if (!s.poiLayerOn || s.poiLayer.isEmpty()) { poi.clear(); return@LaunchedEffect }
-        map.camera.debounce(500).collect {
-            map.visibleArea { b -> if (b != null) poi.query(b.minLat, b.minLon, b.maxLat, b.maxLon, s.poiLayer, files) }
+    val sets = if (s.poiLayerOn) s.poiLayer else emptySet()
+    val all = s.anyZoom && osmand.app.ui.QuickToggle.MAP_POI.isOn(s)
+    LaunchedEffect(sets, all, files) {
+        if (!all && sets.isEmpty()) { poi.clear(); return@LaunchedEffect }
+        map.camera.debounce(500).collect { cam ->
+            map.visibleArea { b -> if (b != null) poi.query(b.minLat, b.minLon, b.maxLat, b.maxLon, sets, files, allAtZoom = if (all) cam.zoom.toInt() else null) }
         }
     }
     val st by poi.state.collectAsState()
@@ -456,7 +458,7 @@ private fun PoiLayerOnMap(poi: osmand.app.search.PoiService, places: PlacesContr
             }
             st.hits.filter { (h, _) -> !dupe(h.lat, h.lon) }.mapIndexed { i, (h, p) ->
                 val icon = osmand.app.places.MarkerIcons.poiIcon(h.icon, h.category?.let { "${it}_${h.subtype}" }, h.subtype)
-                osmand.bridge.MapPointMarker(900000 + i, h.lat, h.lon, osmand.app.places.MarkerIcons.marker(icon, p.color, "circle", size, look))
+                osmand.bridge.MapPointMarker(900000 + i, h.lat, h.lon, osmand.app.places.MarkerIcons.marker(icon, p?.color ?: osmand.app.search.PoiPreset.OTHER_COLOR, "circle", size, look))
             }
         }
         map.setLayer("poi", emptyList(), dots, osmand.bridge.LayerOrder.POI)
@@ -499,7 +501,7 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     val px = LocalDensity.current.density
     // с какого масштаба показывать точки: перерисовываем только при переходе порога
     val camera by map.camera.collectAsState()
-    val zoomOk = camera.zoom >= s.pointsMinZoom
+    val zoomOk = s.anyZoom || camera.zoom >= s.pointsMinZoom
     LaunchedEffect(data.revision, s.hiddenGroups, px, s.showPoints, s.pointStatuses, s.pointSize, zoomOk, s.ownMarks) {
         map.setMarkers(if (!s.showPoints || !zoomOk) emptyList() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             places.markers(data, s.hiddenGroups, (s.pointSize * px).toInt(), s.pointStatuses,

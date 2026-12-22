@@ -25,6 +25,8 @@ enum class PoiPreset(val titleKey: String, val color: Int, val subtypes: Set<Str
     MEDICAL("app_poi_medical", 0xFFC62828.toInt(), setOf("pharmacy", "hospital", "clinic", "doctors"));
 
     companion object {
+        /** Места, не попавшие ни в один набор. */
+        const val OTHER_COLOR = 0xFF546E7A.toInt()
         val DEFAULT = setOf(CAVES, WATER, VIEWS)
     }
 }
@@ -33,7 +35,7 @@ enum class PoiPreset(val titleKey: String, val color: Int, val subtypes: Set<Str
 data class AlongHit(val hit: PoiHit, val preset: PoiPreset, val atM: Double, val offM: Double)
 
 /** Что показано слоем: места, обрезан ли список, идёт ли поиск. */
-data class PoiLayerState(val hits: List<Pair<PoiHit, PoiPreset>> = emptyList(), val complete: Boolean = true, val busy: Boolean = false)
+data class PoiLayerState(val hits: List<Pair<PoiHit, PoiPreset?>> = emptyList(), val complete: Boolean = true, val busy: Boolean = false)
 
 /** Слой мест выбранных типов на любом масштабе: поиск в своём потоке, новый запрос отменяет старый. */
 class PoiService {
@@ -46,9 +48,13 @@ class PoiService {
 
     fun clear() { gen.incrementAndGet(); _state.value = PoiLayerState() }
 
-    fun query(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double, presets: Set<PoiPreset>, maps: List<File>, limit: Int = 1500) {
+    /**
+     * Места наборов [presets] и, если задан [allAtZoom] (масштаб карты), — места всех типов; их
+     * прореживает поиск OsmAnd: не больше одного на клетку ~32 px, чтобы значки не слились.
+     */
+    fun query(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double, presets: Set<PoiPreset>, maps: List<File>, limit: Int = 1500, allAtZoom: Int? = null) {
         val my = gen.incrementAndGet()
-        if (presets.isEmpty()) { _state.value = PoiLayerState(); return }
+        if (presets.isEmpty() && allAtZoom == null) { _state.value = PoiLayerState(); return }
         _state.value = _state.value.copy(busy = true)
         worker.execute {
             if (gen.get() != my) return@execute
@@ -56,9 +62,18 @@ class PoiService {
             val mk = maps.map { it.absolutePath to it.lastModified() }
             if (mk != mapsKey) { f.setMaps(maps); mapsKey = mk }
             val bySub = HashMap<String, PoiPreset>()
-            presets.forEach { p -> p.subtypes.forEach { bySub.putIfAbsent(it, p) } }
-            val r = runCatching { f.find(minLat, minLon, maxLat, maxLon, bySub.keys, limit, cancelled = { gen.get() != my }) }.getOrNull() ?: return@execute
-            if (gen.get() == my) _state.value = PoiLayerState(r.hits.mapNotNull { h -> (bySub[h.key] ?: bySub[h.subtype])?.let { h to it } }, r.complete, busy = false)
+            // выбранные наборы — целиком, не прореживая; цвет по набору есть и у остальных
+            val colors = if (allAtZoom != null) PoiPreset.entries else presets
+            colors.forEach { p -> p.subtypes.forEach { bySub.putIfAbsent(it, p) } }
+            val chosen = presets.flatMapTo(HashSet()) { it.subtypes }
+            val r = runCatching {
+                val a = f.find(minLat, minLon, maxLat, maxLon, chosen, limit, cancelled = { gen.get() != my })
+                if (allAtZoom == null) a else {
+                    val b = f.find(minLat, minLon, maxLat, maxLon, null, limit, cancelled = { gen.get() != my }, zoom = allAtZoom)
+                    PoiFinder.Result((a.hits + b.hits).distinctBy { it.id }, a.complete && b.complete)
+                }
+            }.onFailure { osmand.model.log.Log.w("poi", "поиск мест: $it") }.getOrNull() ?: return@execute
+            if (gen.get() == my) _state.value = PoiLayerState(r.hits.map { h -> h to (bySub[h.key] ?: bySub[h.subtype]) }, r.complete, busy = false)
         }
     }
 

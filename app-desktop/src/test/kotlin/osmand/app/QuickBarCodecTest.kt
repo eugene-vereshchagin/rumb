@@ -31,6 +31,9 @@ class QuickBarCodecTest {
         val on = water.click(s.copy(poiLayerOn = false))
         assertEquals(true, water.isOn(on)); assertEquals(setOf(PoiPreset.WATER), on.poiLayer)
         assertEquals(false, water.isOn(water.click(on)))
+        // «Места на любом масштабе» и выбранные наборы — независимо друг от друга
+        val any = QuickToggle.ANY_ZOOM_POI.set(s, true)
+        assertEquals(true, any.anyZoom); assertEquals(false, any.poiLayerOn)
         assertEquals(DayNight.NIGHT, QuickAction.Day(DayNight.NIGHT).click(s).dayNight)
     }
 }

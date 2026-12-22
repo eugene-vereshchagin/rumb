@@ -238,7 +238,12 @@ data class AppSettings(
     /** Подсказка при наведении мыши на свою точку и что в ней показывать. */
     val pointTip: Boolean = true,
     val pointTipFields: Set<PointTipField> = PointTipField.DEFAULT,
-    /** Слой «места на любом масштабе»: включён ли и какие наборы. */
+    /**
+     * «Места на любом масштабе»: показать всё, что включено, — свои точки (вопреки [pointsMinZoom])
+     * и места скачанных карт (если включены «Значки карты»).
+     */
+    val anyZoom: Boolean = false,
+    /** Слой выбранных типов мест на любом масштабе: включён ли и какие наборы. */
     val poiLayerOn: Boolean = false,
     val poiLayer: Set<osmand.app.search.PoiPreset> = osmand.app.search.PoiPreset.DEFAULT,
     /** Общие репозитории с друзьями. */
@@ -348,6 +353,7 @@ data class AppSettings(
         p["points.tip"] = pointTip.toString()
         p["points.tipFields"] = pointTipFields.joinToString(",") { it.name }
         // слой мест — свой у профиля (map.*), как прочие слои; до 19.12.2026 был общим (poi.*)
+        p["map.anyZoom"] = anyZoom.toString()
         p["map.poi.layerOn"] = poiLayerOn.toString()
         p["map.poi.layer"] = poiLayer.joinToString(",") { it.name }
         p["shared.repos"] = osmand.app.places.SharedRepo.encode(sharedRepos)
@@ -583,7 +589,9 @@ data class AppSettings(
                 pointTip = b("points.tip") ?: true,
                 pointTipFields = p.getProperty("points.tipFields")?.let { v -> v.split(',').mapNotNull { n -> PointTipField.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: PointTipField.DEFAULT,
-                poiLayerOn = (p.getProperty("map.poi.layerOn") ?: p.getProperty("poi.layerOn"))?.toBoolean() ?: false,
+                // до 0.3.1 той же кнопкой включались только выбранные наборы (map.poi.layerOn)
+                anyZoom = (p.getProperty("map.anyZoom") ?: p.getProperty("map.poi.layerOn") ?: p.getProperty("poi.layerOn"))?.toBoolean() ?: false,
+                poiLayerOn = p.getProperty("map.anyZoom") != null && p.getProperty("map.poi.layerOn")?.toBoolean() ?: false,
                 poiLayer = (p.getProperty("map.poi.layer") ?: p.getProperty("poi.layer"))?.let { v -> v.split(',').mapNotNull { n -> osmand.app.search.PoiPreset.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: osmand.app.search.PoiPreset.DEFAULT,
                 sharedRepos = osmand.app.places.SharedRepo.decode(p.getProperty("shared.repos")),
@@ -669,7 +677,9 @@ object Palettes {
 fun AppSettings.mapLook(styles: MapStyles?, night: Boolean): MapLook {
     val id = mapStyle.takeIf { id -> styles?.styles?.any { it.id == id } == true } ?: MapStyles.DEFAULT
     // горизонтали по умолчанию — с масштаба 13 (как в OsmAnd); видны, если есть файлы изолиний
-    val values = if (styleValues["contourLines"].isNullOrEmpty()) styleValues + ("contourLines" to osmand.app.ui.CONTOURS_DEFAULT) else styleValues
+    var values = if (styleValues["contourLines"].isNullOrEmpty()) styleValues + ("contourLines" to osmand.app.ui.CONTOURS_DEFAULT) else styleValues
+    // «Значки карты» выключены — места скачанных карт не видны совсем: ни значков, ни их подписей
+    if (values["hideIcons"] == "true") values = values + ("hidePOILabels" to "true")
     var settings = styles?.let { styleSettingsFor(it.definition(id), values, night) }
         ?: if (night) mapOf("nightMode" to "true") else emptyMap()
     // «Трасса» — отрисовка как в профиле «Автомобиль» OsmAnd (дороги ярче, мелочь прячется)

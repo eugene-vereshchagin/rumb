@@ -33,18 +33,18 @@ class PoiFinder : Closeable {
     }
 
     /**
-     * Места типов [subtypes] в прямоугольнике; не больше [limit] (дальше — обрыв, [Result.complete] = false).
-     * [cancelled] — прервать (карту сдвинули).
+     * Места типов [subtypes] (null — все) в прямоугольнике; не больше [limit] (дальше — обрыв, [Result.complete] = false).
+     * [cancelled] — прервать (карту сдвинули). [zoom] < 16 — прореживать: одно место на клетку масштаба zoom+3.
      */
     @Synchronized
-    fun find(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double, subtypes: Set<String>, limit: Int,
-             cancelled: () -> Boolean = { false }, lang: String = "", translit: Boolean = false): Result {
-        if (subtypes.isEmpty()) return Result(emptyList(), true)
+    fun find(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double, subtypes: Set<String>?, limit: Int,
+             cancelled: () -> Boolean = { false }, lang: String = "", translit: Boolean = false, zoom: Int = 16): Result {
+        if (subtypes?.isEmpty() == true) return Result(emptyList(), true)
         val out = ArrayList<PoiHit>()
         val seen = HashSet<Long>()
         var complete = true
         val filter = object : BinaryMapIndexReader.SearchPoiTypeFilter {
-            override fun accept(type: PoiCategory?, subcategory: String?) = subcategory != null && subcategory in subtypes
+            override fun accept(type: PoiCategory?, subcategory: String?) = subtypes == null || subcategory != null && subcategory in subtypes
             override fun isEmpty() = false
         }
         val matcher = object : ResultMatcher<Amenity> {
@@ -52,7 +52,8 @@ class PoiFinder : Closeable {
                 if (out.size >= limit) { complete = false; return false }
                 val st = a.subType ?: return false
                 // subtype остаётся ключом OsmAnd (по нему набор), имя для значка — из тега OSM
-                if (st !in subtypes) return false
+                // статьи Википедии — отдельный слой
+                if (if (subtypes == null) a.type?.isWiki == true else st !in subtypes) return false
                 val id = a.id ?: (a.location.latitude * 1e7).toLong() * 31 + (a.location.longitude * 1e7).toLong()
                 if (!seen.add(id)) return false
                 val pt = poiTypes.getPoiTypeByKey(st)
@@ -68,7 +69,7 @@ class PoiFinder : Closeable {
         }
         val req = BinaryMapIndexReader.buildSearchPoiRequest(
             MapUtils.get31TileNumberX(minLon), MapUtils.get31TileNumberX(maxLon),
-            MapUtils.get31TileNumberY(maxLat), MapUtils.get31TileNumberY(minLat), 16, filter, matcher)
+            MapUtils.get31TileNumberY(maxLat), MapUtils.get31TileNumberY(minLat), zoom.coerceIn(0, 16), filter, matcher)
         for (r in readers) {
             if (cancelled() || out.size >= limit) break
             runCatching { r.searchPoi(req) }

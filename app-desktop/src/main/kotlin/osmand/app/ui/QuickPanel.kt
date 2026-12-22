@@ -91,7 +91,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             MY_POINTS -> s.showPoints
             MY_TRACKS -> s.showTracks
             MAP_POI -> !style("hideIcons")
-            ANY_ZOOM_POI -> s.poiLayerOn
+            ANY_ZOOM_POI -> s.anyZoom
             POI_LABELS -> !style("hidePOILabels")
             CONTOURS -> (s.styleValues["contourLines"].takeUnless { it.isNullOrEmpty() } ?: CONTOURS_DEFAULT) != "disabled"
             RELIEF -> s.terrainRelief
@@ -118,7 +118,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             MY_POINTS -> s.copy(showPoints = v)
             MY_TRACKS -> s.copy(showTracks = v)
             MAP_POI -> style("hideIcons", !v)
-            ANY_ZOOM_POI -> s.copy(poiLayerOn = v)
+            ANY_ZOOM_POI -> s.copy(anyZoom = v)
             POI_LABELS -> style("hidePOILabels", !v)
             CONTOURS -> s.copy(styleValues = s.styleValues + ("contourLines" to if (v) CONTOURS_DEFAULT else "disabled"))
             RELIEF -> s.copy(terrainRelief = v)
