@@ -41,6 +41,16 @@ fun main(args: Array<String>) {
     }
     if (System.getProperty("check.noPan") == null) repeat(60) { t.post { panBy(5f, 0f) }; Thread.sleep(16) }
     Thread.sleep(2000)
+    // после сдвига — дождаться новых плиток: кадр «готов» секунду подряд (не дольше checkWait)
+    val t1 = System.currentTimeMillis()
+    var idleSince = 0L
+    while (System.currentTimeMillis() - t1 < limit) {
+        val now = System.currentTimeMillis()
+        if (last?.idle != true) idleSince = 0L else if (idleSince == 0L) idleSince = now
+        if (idleSince > 0 && now - idleSince >= 1000) break
+        Thread.sleep(20)
+    }
+    println("дорисовано после сдвига: ${last?.idle == true}, ещё ${System.currentTimeMillis() - t1} мс")
     val f = last
     println("кадров $count, среднее %.1f мс".format(sum / count.coerceAtLeast(1)))
     var colors = 0

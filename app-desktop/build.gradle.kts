@@ -75,6 +75,9 @@ compose.desktop {
         if (!System.getProperty("os.name").startsWith("Windows"))
             jvmArgs += listOf("-XX:ErrorFile=" + "/" + "tmp/rumb-hs_err_pid%p.log")
         jvmArgs += listOf("-Xmx2g")
+        // Compose заново подписывает .dylib внутри jar, их сумма уже не та, что записана в LWJGL, —
+        // без этого он пишет ложное «Incompatible Java and native library versions»
+        if (isMac) jvmArgs += "-Dorg.lwjgl.util.NoHashChecks=true"
         if (mapsDir != null) jvmArgs += "-Dosmand.initialMapsDir=$mapsDir"
         (findProperty("skikoApi") as String?)?.let { jvmArgs += "-Dskiko.renderApi=$it" }
         (findProperty("jvmExtra") as String?)?.let { jvmArgs += it.split(" ") }
