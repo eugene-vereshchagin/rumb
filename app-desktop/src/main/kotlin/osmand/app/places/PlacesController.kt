@@ -938,7 +938,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
     var shownPoints: List<Point> = emptyList()
         private set
 
-    /** Маркеры видимых точек: группа не скрыта, точка не в архиве. */
+    /** Маркеры видимых точек: группа не скрыта, статус показан; архивные — серые и полупрозрачные. */
     fun markers(d: PlacesData, hiddenGroups: Set<String>, sizePx: Int,
                 statuses: Set<PointStatus> = PointStatus.entries.toSet() - PointStatus.ARCHIVED,
                 look: MarkerIcons.Look = MarkerIcons.Look.NORMAL, pin: Boolean = false): List<MapPointMarker> {
@@ -952,7 +952,8 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         return list.mapIndexed { i, p ->
             val g = d.group(p)
             val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
-            MapPointMarker(i, p.lat, p.lon, MarkerIcons.marker(p.icon ?: g?.icon, color, p.shape, sizePx, look, pin))
+            MapPointMarker(i, p.lat, p.lon, MarkerIcons.marker(p.icon ?: g?.icon, color, p.shape, sizePx, look, pin,
+                archived = p.status == PointStatus.ARCHIVED))
         }
     }
 

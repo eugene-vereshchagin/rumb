@@ -31,6 +31,10 @@ object MarkerIcons {
     /** Цвет точки OsmAnd по умолчанию. */
     const val DEFAULT_COLOR = 0xFFEECC22.toInt()
 
+    /** Точка в архиве на карте: серая, полупрозрачная (только показ, в данных цвет свой). */
+    const val ARCHIVED_COLOR = 0xFF808080.toInt()
+    private const val ARCHIVED_ALPHA = 150
+
     private val iconsDir: File? by lazy {
         (System.getProperty("osmand.iconsDir")?.let(::File) ?: osmand.bridge.OsmAndCoreRuntime.appResources?.let { File(it, "icons") })
             ?.takeIf { it.isDirectory }
@@ -77,12 +81,15 @@ object MarkerIcons {
 
     /**
      * Значок для карты (пиксели для ядра). [pin] — булавкой: головка с символом, остриё —
-     * в середине картинки (ядро ставит середину на место точки).
+     * в середине картинки (ядро ставит середину на место точки). [archived] — точка в архиве:
+     * серая и полупрозрачная, [color] не важен.
      */
-    fun marker(icon: String?, color: Int, background: String?, sizePx: Int, look: Look = Look.NORMAL, pin: Boolean = false): MarkerIcon {
-        val key = "$icon|$color|$background|$sizePx|$look|$pin"
+    fun marker(icon: String?, color: Int, background: String?, sizePx: Int, look: Look = Look.NORMAL, pin: Boolean = false,
+               archived: Boolean = false): MarkerIcon {
+        val shown = if (archived) ARCHIVED_COLOR else color
+        val key = "$icon|$shown|$background|$sizePx|$look|$pin|$archived"
         return markerCache.getOrPut(key) {
-            val (w, h, px) = render(icon, color, background, sizePx, look, pin)
+            val (w, h, px) = render(icon, shown, background, sizePx, look, pin, if (archived) ARCHIVED_ALPHA else 255)
             MarkerIcon(key, w, h, px)
         }
     }
@@ -209,7 +216,7 @@ object MarkerIcons {
     }
 
     private fun render(icon: String?, color: Int, background: String?, sizePx: Int,
-                       look: Look = Look.NORMAL, pin: Boolean = false): Triple<Int, Int, ByteArray> {
+                       look: Look = Look.NORMAL, pin: Boolean = false, alpha: Int = 255): Triple<Int, Int, ByteArray> {
         val pad = (sizePx * (if (look == Look.BOLD) 0.2f else 0.12f)).toInt().coerceAtLeast(2)
         val w = sizePx + pad * 2
         // булавка: головка сверху, остриё — ровно в середине по высоте (картинка вдвое выше)
@@ -224,6 +231,8 @@ object MarkerIcons {
         val fill = if (look == Look.INVERTED) 0xFFFFFFFF.toInt() else color
         val rim = if (look == Look.INVERTED) color else 0xFFFFFFFF.toInt()
         val rimW = sizePx * when (look) { Look.BOLD -> 0.14f; Look.FLAT -> 0.0f; Look.INVERTED -> 0.09f; else -> 0.07f }
+        // прозрачность — всему значку сразу: иначе сквозь символ и обводку просвечивала бы заливка
+        if (alpha < 255) c.saveLayer(null, Paint().apply { this.alpha = alpha })
         // тень
         if (look != Look.FLAT) {
             c.save(); c.translate(0f, pad * (if (look == Look.BOLD) 0.5f else 0.35f))
@@ -255,6 +264,7 @@ object MarkerIcons {
                 c.restore()
             }
         }
+        if (alpha < 255) c.restore()
         return Triple(w, h, pixels(surface, w, h))
     }
 
