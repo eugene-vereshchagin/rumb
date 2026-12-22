@@ -61,6 +61,10 @@ class Regions private constructor(internal val osm: OsmandRegions, val world: Re
         return if (top.id in CONTINENTS && chain.size > 1) chain[1] else top
     }
 
+    /** Все страны (без частей света). */
+    fun countries(): List<Region> = world.children.flatMap { if (it.id in CONTINENTS) it.children else listOf(it) }
+        .filter { !it.id.endsWith("-all") } // «australia-oceania-all» — набор карт, не страна
+
     /** Страна в точке или null (море, нет границ). */
     fun countryAt(lat: Double, lon: Double): Region? = at(lat, lon).firstOrNull()?.let(::country)
 

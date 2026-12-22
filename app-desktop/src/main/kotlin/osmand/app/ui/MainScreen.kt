@@ -727,6 +727,7 @@ fun MainScreen(
                         onDismissRequest = { screen.quickOpen = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
                         TrackPopup()
                         QuickPanel(s, onChange = { f -> settings.value = f(settings.value) },
+                            onLanguage = { screen.quickOpen = false; screen.panel = Panel.CONFIGURE_MAP },
                             onConfigure = { screen.quickOpen = false; screen.panel = Panel.CONFIGURE_SCREEN })
                     }
                 }
@@ -1151,7 +1152,7 @@ fun MainScreen(
                         Panel.CONFIGURE_MAP -> {
                             val country by maps.currentCountry.collectAsState()
                             ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) }, country = country,
-                                regionName = { id -> maps.regions.value?.byId(id)?.name ?: id })
+                                countries = { maps.regions.value?.countries().orEmpty() }, regionName = { id -> maps.regions.value?.byId(id)?.name ?: id })
                         }
                         Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, placesData.groups.filter { !it.deleted && it.from == null }, onChange = { f -> settings.value = f(settings.value) })
                         Panel.OSM_NOTES -> OsmNotesPanel(osmNotes, map)

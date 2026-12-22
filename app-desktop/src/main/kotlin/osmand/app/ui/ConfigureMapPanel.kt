@@ -1,5 +1,7 @@
 package osmand.app.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -77,7 +79,8 @@ fun Strings.mapLanguageName(code: String): String = when {
  * кнопками, без выпадающих меню.
  */
 @Composable
-private fun LabelRules(settings: AppSettings, country: osmand.bridge.maps.Region?, regionName: (String) -> String,
+private fun LabelRules(settings: AppSettings, country: osmand.bridge.maps.Region?, countries: () -> List<osmand.bridge.maps.Region>,
+                       regionName: (String) -> String,
                        onChange: ((AppSettings) -> AppSettings) -> Unit) {
     val t = LocalStrings.current
     SwitchRow(t("app_labels_by_country"), t("app_labels_by_country_descr"), checked = settings.labelsByCountry) { v ->
@@ -113,6 +116,14 @@ private fun LabelRules(settings: AppSettings, country: osmand.bridge.maps.Region
         onClick = { set(country.id, settings.labels) }, modifier = androidx.compose.ui.Modifier.padding(start = 8.dp)) {
         Text(t("app_labels_add", country.name))
     }
+    var pick by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.material3.TextButton(onClick = { pick = true }, modifier = androidx.compose.ui.Modifier.padding(start = 8.dp)) {
+        Text(t("app_labels_add_other"))
+    }
+    if (pick) {
+        val list = androidx.compose.runtime.remember { countries().filter { it.id !in settings.labelRules }.sortedBy { it.name.lowercase() }.map { Choice(it.id, it.name) } }
+        ChoiceDialog(t("app_labels_add_other"), list, "", onDismiss = { pick = false }) { id -> set(id, settings.labels); pick = false }
+    }
     Text(t("app_labels_other"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = androidx.compose.ui.Modifier.padding(start = 20.dp, end = 12.dp, bottom = 8.dp))
 }
@@ -131,12 +142,31 @@ private fun Strings.className(c: StyleClass) = or("app_class_" + c.name.substrin
 
 @Composable
 fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((AppSettings) -> AppSettings) -> Unit,
-                      country: osmand.bridge.maps.Region? = null, regionName: (String) -> String = { it }) {
+                      country: osmand.bridge.maps.Region? = null, countries: () -> List<osmand.bridge.maps.Region> = { emptyList() },
+                      regionName: (String) -> String = { it }) {
     val t = LocalStrings.current
     val def = styles?.definition(settings.mapStyle.takeIf { id -> styles.styles.any { it.id == id } } ?: MapStyles.DEFAULT)
     fun setValue(key: String, v: String) = onChange { it.copy(styleValues = it.styleValues + (key to v)) }
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        // язык — первым: ниже его не находили (автор, 22.12.2026)
+        SectionTitle(t("map_locale"))
+        val labels = settings.labels
+        ChoiceRow(
+            t("map_locale"),
+            MAP_LANGUAGES.map { Choice(it, t.mapLanguageName(it), keywords = languageKeywords(it)) }.let { l -> l.take(2) + l.drop(2).sortedBy { it.label.lowercase() } },
+            labels.locale,
+        ) { v -> onChange { it.copy(labels = it.labels.copy(locale = v)) } }
+        if (labels.locale.isNotEmpty()) {
+            SwitchRow(t("use_latin_name_if_missing", t.mapLanguageName(labels.locale)), checked = labels.transliterate) { v ->
+                onChange { it.copy(labels = it.labels.copy(transliterate = v)) }
+            }
+            SwitchRow(t("show_local_names"), checked = labels.showLocal) { v ->
+                onChange { it.copy(labels = it.labels.copy(showLocal = v)) }
+            }
+        }
+        LabelRules(settings, country, countries, regionName, onChange)
+        SectionDivider()
         SectionTitle(t("map_rendering"))
         if (styles != null) {
             ChoiceRow(
@@ -174,23 +204,6 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
         SectionDivider()
         TerrainSection(settings, def, ::setValue, onChange)
 
-        SectionDivider()
-        SectionTitle(t("map_locale"))
-        val labels = settings.labels
-        ChoiceRow(
-            t("map_locale"),
-            MAP_LANGUAGES.map { Choice(it, t.mapLanguageName(it), keywords = languageKeywords(it)) }.let { l -> l.take(2) + l.drop(2).sortedBy { it.label.lowercase() } },
-            labels.locale,
-        ) { v -> onChange { it.copy(labels = it.labels.copy(locale = v)) } }
-        if (labels.locale.isNotEmpty()) {
-            SwitchRow(t("use_latin_name_if_missing", t.mapLanguageName(labels.locale)), checked = labels.transliterate) { v ->
-                onChange { it.copy(labels = it.labels.copy(transliterate = v)) }
-            }
-            SwitchRow(t("show_local_names"), checked = labels.showLocal) { v ->
-                onChange { it.copy(labels = it.labels.copy(showLocal = v)) }
-            }
-        }
-        LabelRules(settings, country, regionName, onChange)
 
         if (def != null) {
             for (cat in CATEGORIES) {

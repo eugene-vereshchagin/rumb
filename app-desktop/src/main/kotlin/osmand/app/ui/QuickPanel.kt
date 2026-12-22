@@ -146,13 +146,17 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
  * какие из них закрепить прямо на карте (там — один щелчок). Всё меняет настройки текущего профиля.
  */
 @Composable
-fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, modifier: Modifier = Modifier, onConfigure: () -> Unit = {}) {
+fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, modifier: Modifier = Modifier,
+               onLanguage: () -> Unit = {}, onConfigure: () -> Unit = {}) {
     val t = LocalStrings.current
     Surface(modifier.width(360.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(t("app_quick_show"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (q in QuickToggle.entries.filter { !it.trail }) Chip(t(q.key), q.isOn(s)) { v -> onChange { q.set(it, v) } }
+            }
+            androidx.compose.material3.OutlinedButton(onClick = onLanguage) {
+                Text(t("map_locale") + ": " + if (s.labelsByCountry) t("app_labels_by_country_short") else t.mapLanguageName(s.labels.locale))
             }
             // места выбранных типов на любом масштабе (свой слой, не стиль карты)
             Text(t("app_poi_layer_title"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
