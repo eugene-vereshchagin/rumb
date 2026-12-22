@@ -18,7 +18,9 @@ dependencies {
     runtimeOnly("org.lwjgl:lwjgl::$lwjglNatives")
     runtimeOnly("org.lwjgl:lwjgl-opengl::$lwjglNatives")
     // Windows: контекст OpenGL — скрытое окно GLFW (WGL), см. GlContext
-    for (m in listOf("lwjgl", "lwjgl-opengl", "lwjgl-glfw")) runtimeOnly("org.lwjgl:$m::natives-windows")
+    // и окна выбора файлов (NFD), см. SystemDialogs
+    api("org.lwjgl:lwjgl-nfd")
+    for (m in listOf("lwjgl", "lwjgl-opengl", "lwjgl-glfw", "lwjgl-nfd")) runtimeOnly("org.lwjgl:$m::natives-windows")
 
     // macOS: контекст — CGL; natives только при сборке на Mac (dmg собирается там же)
     if (System.getProperty("os.name").startsWith("Mac")) {
