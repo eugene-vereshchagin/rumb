@@ -324,6 +324,7 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx6g -x :OsmAnd-java:test :OsmAnd:assembleRumbOpenglArm64Release
           rm -f ~/.config/rumb/release.jks ~/.config/rumb/android-signing.properties
+          python3 ../rumb/scripts/check-apk.py OsmAnd/build/outputs/apk/rumbOpenglArm64/release/*.apk
           # из какого коммита форка — в текст выпуска
           git rev-parse HEAD > OsmAnd/build/outputs/apk/rumbOpenglArm64/release/rumb-osmand-commit.txt
           ls -la OsmAnd/build/outputs/apk/rumbOpenglArm64/release/
