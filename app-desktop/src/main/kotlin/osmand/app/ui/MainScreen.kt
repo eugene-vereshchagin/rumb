@@ -241,13 +241,28 @@ fun MainScreen(
     fun pointPick(pos: androidx.compose.ui.geometry.Offset, p: osmand.model.Point) = MapPick(pos, p.lat, p.lon,
         p.name.ifBlank { strings("app_no_name") },
         listOfNotNull(
-            "type" to listOfNotNull(strings.statusName(p.status), placesData.group(p)?.name).joinToString(" · "),
+            "type" to listOfNotNull(strings.statusName(p.status), placesData.group(p)?.leaf).joinToString(" · "),
             p.description?.trim()?.takeIf { it.isNotEmpty() }?.let { "description" to it.lines().take(3).joinToString(" ").take(200) },
         ), point = p)
     fun openPointCard(p: osmand.model.Point) {
         screen.places.trackId = null; screen.places.draft = null
         screen.places.pointId = p.id
         screen.panel = Panel.MY_PLACES
+    }
+    fun movePoint(p: osmand.model.Point) {
+        screen.following = false
+        screen.measure.close()
+        screen.pointMove.start(p, screen.panel)
+        screen.panel = null
+    }
+    /** Маршрут сюда: конец маршрута — это место. */
+    fun routeTo(at: Pair<Double, Double>) {
+        val r = screen.route
+        r.points = if (r.points.size >= 2) r.points.dropLast(1) + at else r.points + at
+        screen.panel = Panel.ROUTE
+    }
+    fun addTarget(lat: Double, lon: Double, name: String) {
+        settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(lat, lon, name)).takeLast(5))
     }
     val poiEditHeader = LocalStrings.current("app_osm_poi_edit_header")
     // заметки OSM (очередь без сети)
@@ -509,8 +524,13 @@ fun MainScreen(
                         search.lines.clear()
                         wikiShown = null
                         when {
-                            // своя точка — её меню (как в OsmAnd): править, маршрут, статус, перенести, удалить
-                            own != null -> pick = pointPick(pos, own)
+                            // своя точка — её карточка сбоку (данные и действия, как в OsmAnd); меню — на правой кнопке
+                            own != null -> {
+                                openPointCard(own)
+                                // точка оказалась бы под панелью — подвинуть карту
+                                val panelPx = with(density) { panelWidth.toPx() }
+                                if (pos.x < panelPx + radius) { map.leftInsetPx = panelPx; map.showPoint(own.lat, own.lon, 0f) }
+                            }
                             track != null -> {
                                 screen.places.pointId = null
                                 screen.places.draft = null
@@ -590,14 +610,14 @@ fun MainScreen(
                         val r = screen.route
                         when (which) {
                             0 -> r.points = if (r.points.size >= 2) listOf(p) + r.points.drop(1) else listOf(p) + r.points
-                            1 -> r.points = if (r.points.size >= 2) r.points.dropLast(1) + p else r.points + p
+                            1 -> routeTo(p)
                             else -> r.insertVia(p)
                         }
                         screen.panel = Panel.ROUTE
                     },
                     onTarget = { pk2 ->
                         val name = pk2.title ?: placesData.points.firstOrNull { kotlin.math.abs(it.lat - pk2.lat) < 1e-5 && kotlin.math.abs(it.lon - pk2.lon) < 1e-5 }?.name ?: ""
-                        settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(pk2.lat, pk2.lon, name)).takeLast(5))
+                        addTarget(pk2.lat, pk2.lon, name)
                     },
                     onNote = { pk4, poiEdit ->
                         noteDraft = Triple(pk4.lat, pk4.lon, if (poiEdit) poiEditNoteText(pk4.title, pk4.info, poiEditHeader) else "")
@@ -615,12 +635,7 @@ fun MainScreen(
                     onOpenMaps = { screen.panel = Panel.MAPS },
                     pointActions = PointMenuActions(
                         onEdit = { p -> openPointCard(p) },
-                        onMove = { p ->
-                            screen.following = false
-                            screen.measure.close()
-                            screen.pointMove.start(p, screen.panel)
-                            screen.panel = null
-                        },
+                        onMove = ::movePoint,
                         onStatus = { p, st -> places.savePoint(p.withStatus(st), "Точка «${p.name}»: статус") },
                         onAddPhoto = { p ->
                             uiScope.launch {
@@ -1067,6 +1082,11 @@ fun MainScreen(
                                 RouteAlongSection(screen.route, search.poi, obf, map, s)
                             })
                         Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
+                            pointActions = PointCardActions(
+                                onRoute = { routeTo(it.lat to it.lon) },
+                                onTarget = { addTarget(it.lat, it.lon, it.name) },
+                                onMove = ::movePoint,
+                            ),
                             onEditPlan = { tr ->
                                 uiScope.launch {
                                     val f = places.trackFile(tr.id) ?: return@launch

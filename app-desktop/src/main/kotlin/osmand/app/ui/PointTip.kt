@@ -82,7 +82,7 @@ fun PointTip(p: Point, group: Group?, at: Offset, s: AppSettings, places: Places
                 // короткое — одной строкой: статус · группа · год
                 val brief = listOfNotNull(
                     if (PointTipField.STATUS in fields) t.statusName(p.status) else null,
-                    if (PointTipField.GROUP in fields) group?.name else null,
+                    if (PointTipField.GROUP in fields) group?.leaf else null,
                     if (PointTipField.YEAR in fields) pointYear(p)?.toString() else null,
                 ).joinToString(" · ")
                 if (brief.isNotEmpty()) Small(brief)

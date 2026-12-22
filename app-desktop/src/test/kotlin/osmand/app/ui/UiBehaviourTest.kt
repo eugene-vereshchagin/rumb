@@ -63,20 +63,39 @@ class UiBehaviourTest {
     }
 
     @Test
-    fun groupPickerShowsTopGroupsAndAll() {
-        val groups = (1..25).map { Group("g$it", "Группа $it") }
-        val points = (1..25).flatMap { g -> (1..g).map { Point("p$g-$it", 0.0, 0.0, "т", groupId = "g$g") } }
-        val sel = osmand.app.ui.PlacesSelection()
-        var gid by mutableStateOf<String?>(null)
+    fun folderPickerIsOneLineWithTree() {
+        val groups = listOf(Group("a", "Архивное"), Group("r", "Рыбалка"), Group("n", "Рыбалка/Карелия"),
+            Group("i", "Импорт/Чужие треки/Ladoga2004/ladoga2004"))
+        val points = groups.flatMapIndexed { k, g -> (0..k).map { Point("${g.id}$it", 0.0, 0.0, "т", groupId = g.id) } }
+        val sel = PlacesSelection()
+        var gid by mutableStateOf<String?>("a")
         rule.setContent {
             CompositionLocalProvider(LocalStrings provides Strings.load("ru")) {
                 MaterialTheme { GroupPicker(PlacesData(points = points, groups = groups), gid, sel) { gid = it } }
             }
         }
-        // кнопками — самые наполненные; остальные — «Все папки (25)…»
-        rule.onNodeWithText("Группа 25").performClick()
-        assertEquals("g25", gid)
-        rule.onAllNodesWithText("Группа 1").assertCountEquals(0)
-        rule.onNodeWithText("Все папки (25)…").assertExists()
+        // кнопками — только папки из корня; вложенных и «Импорта» нет, хотя точек там больше
+        rule.onNodeWithText("Рыбалка").assertExists()
+        rule.onAllNodesWithText("ladoga2004", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("Карелия", substring = true).assertCountEquals(0)
+        // щелчок по нынешней — окно с деревом, вложенные свёрнуты
+        rule.onNodeWithText("Архивное").performClick()
+        rule.onNodeWithText("Импорт").performClick()
+        rule.onNodeWithText("Чужие треки").performClick()
+        rule.onNodeWithText("Ladoga2004").performClick()
+        rule.onNodeWithText("ladoga2004").performClick()
+        assertEquals("i", gid)
+        // в карточке — короткое имя, путь отдельной строкой
+        rule.onNodeWithText("ladoga2004").assertExists()
+        rule.onNodeWithText("Импорт › Чужие треки › Ladoga2004").assertExists()
+    }
+
+    @Test
+    fun quickFoldersPreferRecent() {
+        val g = listOf(Group("a", "А"), Group("b", "Б"), Group("c", "Б/В"), Group("i", "Импорт/Х"))
+        val n = mapOf<String?, Int>("a" to 1, "b" to 5, "c" to 9, "i" to 99)
+        assertEquals(listOf("b", "a"), quickFolders(g, n, emptyList(), null).map { it.id })
+        assertEquals(listOf("i", "b"), quickFolders(g, n, listOf("i"), "a").map { it.id })
+        assertEquals(listOf("А", "Б", "Импорт"), folderTree(g, emptySet()).map { it.path })
     }
 }
