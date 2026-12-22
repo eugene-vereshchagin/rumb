@@ -120,9 +120,8 @@ data class SyncState(
     val result: osmand.model.store.SyncResult? = null,
     val time: java.time.LocalTime? = null,
 ) {
-    /** Ждём человека: чья версия или принять ли массовое удаление. */
-    val needsDecision: Boolean get() = result is osmand.model.store.SyncResult.Conflict ||
-        (result as? osmand.model.store.SyncResult.Failed)?.held != null
+    /** Ждём человека: чью версию оставить. */
+    val needsDecision: Boolean get() = result is osmand.model.store.SyncResult.Conflict
 }
 
 data class ImportState(val done: Int, val total: Int, val current: String, val report: ImportReport? = null, val error: String? = null)
@@ -344,7 +343,7 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
             pendingSync = scope.launch { kotlinx.coroutines.delay(syncDelayMs); exchangeAuto(onlyIfAhead = true) }
     }
 
-    /** Обмен без человека: включён, сервер задан и нет решения, которого ждём (конфликт, удаления). */
+    /** Обмен без человека: включён, сервер задан и нет решения, которого ждём (конфликт). */
     private fun exchangeAuto(onlyIfAhead: Boolean) {
         if (!autoSync || _sync.value.running || _sync.value.needsDecision) return
         val st = runCatching { syncer()?.status() }.getOrNull() ?: return
@@ -413,22 +412,18 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         _sync.value = _sync.value.copy(status = runCatching { sy.status() }.getOrNull(), result = null)
     }
 
-    /**
-     * Получить и отправить; [prefer] — решение конфликта (null — спросить); [acceptDeletes] —
-     * человек согласился с массовым удалением во входящем.
-     */
-    fun syncNow(prefer: osmand.model.store.Prefer? = null, send: Boolean = true, acceptDeletes: Boolean = false) {
+    /** Получить и отправить; [prefer] — решение конфликта (null — спросить). */
+    fun syncNow(prefer: osmand.model.store.Prefer? = null, send: Boolean = true) {
         if (_sync.value.running) return
         _sync.value = _sync.value.copy(running = true)
-        scope.launch { exchange(prefer, send, acceptDeletes) }
+        scope.launch { exchange(prefer, send) }
     }
 
-    private fun exchange(prefer: osmand.model.store.Prefer? = null, send: Boolean = true, acceptDeletes: Boolean = false) {
+    private fun exchange(prefer: osmand.model.store.Prefer? = null, send: Boolean = true) {
         val s = store; val sy = syncer()
         if (s == null || sy == null) { _sync.value = _sync.value.copy(running = false); return }
         _sync.value = _sync.value.copy(running = true)
-        val guard = if (acceptDeletes) null else osmand.model.store.DeleteGuard()
-        val r = runCatching { sy.sync(send, prefer, guard) }.getOrElse { osmand.model.store.SyncResult.Failed(it.message ?: it.toString()) }
+        val r = runCatching { sy.sync(send, prefer) }.getOrElse { osmand.model.store.SyncResult.Failed(it.message ?: it.toString()) }
         logSync("свои данные", r)
         if (r is osmand.model.store.SyncResult.Ok && r.received > 0) { s.reload(); publish() }
         _sync.value = SyncState(running = false, status = runCatching { sy.status() }.getOrNull(), result = r,

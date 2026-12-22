@@ -218,10 +218,6 @@ fun SyncPanel(places: PlacesController, s: AppSettings, onChange: ((AppSettings)
                 is SyncResult.Ok -> Text(t("app_sync_ok", r.received, r.sent), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 is SyncResult.Failed -> {
                     Text(t("app_error", r.message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    if (r.held != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { places.syncNow(acceptDeletes = true) }) { Text(t("app_sync_accept_deletes")) }
-                        OutlinedButton(onClick = { onChange { it.copy(autoSync = false) }; places.clearSyncResult() }) { Text(t("app_sync_reject_deletes")) }
-                    }
                     if (r.auth) Text(t("app_sync_relogin"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 is SyncResult.Conflict -> {

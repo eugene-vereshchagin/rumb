@@ -219,9 +219,9 @@ class PlacesControllerTest {
         assertEquals(1, StoreSync(File(dir, "a")).status().ahead)
     }
 
-    /** Массовое удаление с сервера: сам не принимает, спрашивает; согласие — принимает. */
+    /** Удалено на другом устройстве, хоть и много, — удаляется и здесь, без вопросов. */
     @Test
-    fun autoSyncHoldsMassDelete() = runBlocking {
+    fun autoSyncTakesMassDelete() = runBlocking {
         val bare = File(dir, "srv.git").also { StoreSync.initBare(it) }
         val far = File(dir, "far")
         DataStore.open(far).use { s -> s.change("точки") { (1..30).forEach { put(point("p$it")) } } }
@@ -230,10 +230,7 @@ class PlacesControllerTest {
         DataStore.open(far).use { s -> s.change("удалить") { (1..25).forEach { put(s.point("p$it")!!.copy(deleted = true)) } } }
         StoreSync(far).sync()
         val a = PlacesController(File(dir, "a"), autoSync = true, accounts = accounts, syncEveryMs = 300)
-        waitFor("спросил") { a.sync.value.needsDecision }
-        assertEquals(30, a.data.value.points.size)
-        a.syncNow(acceptDeletes = true)
-        waitFor("принято") { a.data.value.points.size == 5 && !a.sync.value.needsDecision }
+        waitFor("принято") { a.data.value.points.size == 5 }
     }
 
     @Test

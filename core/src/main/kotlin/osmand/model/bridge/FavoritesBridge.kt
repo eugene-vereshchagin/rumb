@@ -59,7 +59,10 @@ data class BridgeBase(val store: Fav, val osmand: Fav)
  * свои механизмы, хранилище — одним коммитом), а потом записывает новую базу.
  */
 object FavoritesBridge {
-    /** Больше стольких удалений за раз — не применять, спросить человека (README, «Автосинхронизация»). */
+    /**
+     * Больше стольких точек пропало из OsmAnd за раз — не удалять их из хранилища (и со всех устройств),
+     * спросить: возможно, испортился файл избранного. Удаления из хранилища применяются без вопроса.
+     */
     const val MAX_DELETES = 20
 
     /** Изменение точки OsmAnd: [index] — номер в списке, переданном в [plan]; null — новая. */
@@ -85,7 +88,7 @@ object FavoritesBridge {
         val deletesInOsmAnd: Int,
         val deletesInStore: Int,
     ) {
-        val tooManyDeletes get() = deletesInOsmAnd > MAX_DELETES || deletesInStore > MAX_DELETES
+        val tooManyDeletes get() = deletesInStore > MAX_DELETES
         val isEmpty get() = osmandPut.isEmpty() && osmandDelete.isEmpty() && storePut.isEmpty()
     }
 
@@ -122,7 +125,13 @@ object FavoritesBridge {
         val pointById = points.associateBy { it.id }
         val favById = HashMap<String, Int>()
         val dupFavs = ArrayList<Int>()
-        favs.forEachIndexed { i, f -> f.rumbId?.let { if (favById.putIfAbsent(it, i) != null) dupFavs += i } }
+        favs.forEachIndexed { i, f ->
+            val id = f.rumbId ?: return@forEachIndexed
+            val was = favById.putIfAbsent(id, i) ?: return@forEachIndexed
+            // точка записана дважды — оставить копию из той папки, где она лежит в хранилище
+            val folder = pointById[id]?.let { toFav(it, groupById).category }
+            if (favs[was].category != folder && f.category == folder) { favById[id] = i; dupFavs += was } else dupFavs += i
+        }
 
         val put = ArrayList<ToOsmAnd>(); val del = ArrayList<Int>(dupFavs); val store = ArrayList<Point>()
         val newBase = HashMap<String, BridgeBase>()

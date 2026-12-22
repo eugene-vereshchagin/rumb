@@ -124,10 +124,24 @@ class FavoritesBridgeTest {
         val pts = (1..25).map { p1.copy(id = "p$it") }
         val (favs, base) = synced(pts)
         assertTrue(FavoritesBridge.plan(pts, groups, emptyList(), base).tooManyDeletes)
+        // удалено в хранилище (на другом устройстве) — применяется без вопроса, сколько бы ни было
+        val gone = FavoritesBridge.plan(pts.map { it.copy(deleted = true) }, groups, favs, base)
+        assertFalse(gone.tooManyDeletes); assertEquals(25, gone.osmandDelete.size); assertTrue(gone.storePut.isEmpty())
         // GPX OsmAnd округляет координаты — это не правка
         val rounded = favs.map { it.copy(lat = it.lat + 1e-9) }
         assertTrue(FavoritesBridge.plan(pts, groups, rounded, base).isEmpty)
         assertFalse(FavoritesBridge.plan(pts, groups, favs, base).tooManyDeletes)
+    }
+
+    /** Перенос не убрал копию из старой папки: остаётся копия из папки хранилища, порядок не важен. */
+    @Test fun duplicateFromOldFolder() {
+        val (favs, base) = synced(listOf(p1))
+        val stale = favs.single().copy(category = "Старая папка")
+        for (l in listOf(listOf(stale, favs.single()), listOf(favs.single(), stale))) for (trust in listOf(true, false)) {
+            val plan = FavoritesBridge.plan(listOf(p1), groups, l, base, trustOsmAnd = trust)
+            assertEquals(listOf(l.indexOf(stale)), plan.osmandDelete)
+            assertTrue(plan.storePut.isEmpty() && plan.osmandPut.isEmpty())
+        }
     }
 
     @Test fun colors() {
