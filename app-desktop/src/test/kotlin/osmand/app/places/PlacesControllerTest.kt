@@ -193,6 +193,49 @@ class PlacesControllerTest {
         assertNull(accounts.get("example.org"))
     }
 
+    /** Правка сама доходит до второго устройства и обратно; при выходе уходит то, что ещё ждёт. */
+    @Test
+    fun autoSyncBothWaysAndOnExit() = runBlocking {
+        val gh = GitHub("", "http://127.0.0.1:9")
+        val bare = File(dir, "srv.git").also { StoreSync.initBare(it) }
+        val a = PlacesController(File(dir, "a"), autoSync = true, accounts = accounts, syncDelayMs = 200, syncEveryMs = 500)
+        waitFor("хранилище a") { File(dir, "a/.git").isDirectory }
+        assertNull(a.connectRemote(bare.path, gh))
+        a.savePoint(point("x"), "новая").join()
+        waitFor("отправлено само") { a.sync.value.status?.let { it.ahead == 0 && !it.remoteEmpty } == true }
+        // второе устройство: правка ждёт долго — уходит при выходе
+        StoreSync.clone(bare.path, File(dir, "b"))
+        val b = PlacesController(File(dir, "b"), autoSync = true, accounts = accounts, syncDelayMs = 600_000)
+        waitFor("точка у b") { b.data.value.points.any { it.id == "x" } }
+        b.savePoint(point("y"), "новая").join()
+        assertEquals(1, StoreSync(File(dir, "b")).status().ahead)
+        b.syncOnExit()
+        assertEquals(0, StoreSync(File(dir, "b")).status().ahead)
+        waitFor("получено само") { a.data.value.points.any { it.id == "y" } }
+        // выключено — при выходе ничего не уходит
+        a.autoSync = false
+        a.savePoint(point("z"), "новая").join()
+        a.syncOnExit()
+        assertEquals(1, StoreSync(File(dir, "a")).status().ahead)
+    }
+
+    /** Массовое удаление с сервера: сам не принимает, спрашивает; согласие — принимает. */
+    @Test
+    fun autoSyncHoldsMassDelete() = runBlocking {
+        val bare = File(dir, "srv.git").also { StoreSync.initBare(it) }
+        val far = File(dir, "far")
+        DataStore.open(far).use { s -> s.change("точки") { (1..30).forEach { put(point("p$it")) } } }
+        StoreSync(far).apply { setRemote(bare.path); sync() }
+        StoreSync.clone(bare.path, File(dir, "a"))
+        DataStore.open(far).use { s -> s.change("удалить") { (1..25).forEach { put(s.point("p$it")!!.copy(deleted = true)) } } }
+        StoreSync(far).sync()
+        val a = PlacesController(File(dir, "a"), autoSync = true, accounts = accounts, syncEveryMs = 300)
+        waitFor("спросил") { a.sync.value.needsDecision }
+        assertEquals(30, a.data.value.points.size)
+        a.syncNow(acceptDeletes = true)
+        waitFor("принято") { a.data.value.points.size == 5 && !a.sync.value.needsDecision }
+    }
+
     @Test
     fun publishSharedCopiesPhotos() = runBlocking {
         waitFor("хранилище") { File(dir, "store/.git").isDirectory }

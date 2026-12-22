@@ -145,7 +145,7 @@ fun main() {
     routes = osmand.app.route.RouteService(settings.value.mapsDir) { maps.regions.value }
     // журнал ввода карты (поиск «слишком чувствительной мыши»): ~/.cache/rumb/map-input.log
     osmand.bridge.MapInputLog.file = java.io.File(AppPaths.cacheDir, "map-input.log")
-    val places = PlacesController(settings.value.storeDir, settings.value.syncOnStart)
+    val places = PlacesController(settings.value.storeDir, settings.value.autoSync)
     places.elevation = elevation
     val search = osmand.app.search.SearchService()
     val location = osmand.app.location.LocationService(places::trackFile)
@@ -179,9 +179,12 @@ private fun runApp(
     // деструкторы ядра и драйвера NVIDIA — те падают, и система минутами пишет дамп памяти.
     fun quit() {
         osmand.model.log.Log.i("app", "выход")
+        // окно — сразу, а неотправленные правки уходят на сервер уже без него
+        java.awt.Window.getWindows().forEach { it.isVisible = false }
         record.close()
         map.stop()
         settings.value.copy(camera = map.camera.value).save()
+        places.syncOnExit()
         NativeExit.now(0)
     }
 
@@ -195,6 +198,7 @@ private fun runApp(
 
     // Ночной режим: «авто» — пересчёт раз в минуту по центру карты
     val s by settings.collectAsState()
+    LaunchedEffect(s.autoSync) { places.autoSync = s.autoSync }
     var night by remember { mutableStateOf(isNight(s, map.camera.value)) }
     LaunchedEffect(s.dayNight) {
         while (true) {

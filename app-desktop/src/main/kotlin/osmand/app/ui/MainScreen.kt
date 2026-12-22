@@ -211,6 +211,7 @@ fun MainScreen(
     val installed by maps.installed.collectAsState()
     val placesData by places.data.collectAsState()
     val visitsState by places.visits.collectAsState()
+    val syncState by places.sync.collectAsState()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val uiScope = androidx.compose.runtime.rememberCoroutineScope()
     if (screen.importOpen) ImportDialog(places, onClose = { screen.importOpen = false })
@@ -400,6 +401,9 @@ fun MainScreen(
                                 }
                             },
                             icon = { Icon(icon, null) },
+                            // не отправлено на сервер — число записей
+                            badge = if (panel == Panel.SYNC && syncState.status?.remote != null && (syncState.status?.ahead ?: 0) > 0)
+                                ({ Text("↑${syncState.status?.ahead}") }) else null,
                             selected = screen.panel == panel,
                             onClick = { open(panel) },
                             modifier = Modifier.padding(start = 28.dp, end = 12.dp),
@@ -994,6 +998,39 @@ fun MainScreen(
 
             // Первый запуск: видеокарта компилирует шейдеры, карта пока пустая
             WarmupNotice(map, Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 64.dp))
+
+            // Правки не уходят на сервер: ошибка, нужно решение или обмен выключен
+            val unsent = syncState.status?.takeIf { it.remote != null }?.ahead ?: 0
+            val syncStuck = !syncState.running && (syncState.needsDecision ||
+                (unsent > 0 && (!s.autoSync || syncState.result is osmand.model.store.SyncResult.Failed)))
+            var syncOffHidden by remember { mutableStateOf(false) }
+            // при запуске: сам не обменивается — данные могли устареть (до «Включить» или крестика)
+            val syncOff = !s.autoSync && syncState.status?.remote != null && !syncState.needsDecision
+            if ((if (syncOff) !syncOffHidden else syncStuck) && installed.isNotEmpty() && screen.panel == null && !screen.pointMove.active && !screen.measure.active) {
+                Surface(
+                    Modifier.align(Alignment.BottomCenter).padding(start = inset).padding(bottom = 48.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    shadowElevation = 4.dp,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                ) {
+                    Row(Modifier.padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.padding(vertical = 8.dp)) {
+                            Text(when {
+                                syncState.needsDecision -> tr("app_sync_needs_you")
+                                syncOff -> tr("app_sync_off_notice")
+                                else -> tr("app_sync_unsent", unsent)
+                            }, style = MaterialTheme.typography.bodyMedium)
+                            if (syncOff && unsent > 0) Text(tr("app_sync_unsent", unsent), style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        if (syncOff) {
+                            FilledTonalButton(onClick = { settings.value = settings.value.copy(autoSync = true) }) { Text(tr("app_sync_turn_on")) }
+                            IconButton(onClick = { syncOffHidden = true }) { Icon(Icons.Filled.Close, tr("shared_string_close")) }
+                        } else androidx.compose.material3.TextButton(onClick = { screen.panel = Panel.SYNC }) { Text(tr("app_sync")) }
+                    }
+                }
+            }
 
             // Нет карт — подсказка
             if (installed.isEmpty() && screen.panel == null && !screen.pointMove.active) {

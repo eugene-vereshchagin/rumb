@@ -214,8 +214,8 @@ data class AppSettings(
     val routeProfile: String = "car",
     /** Включённые параметры маршрута: «профиль:параметр». */
     val routeParams: Set<String> = emptySet(),
-    /** Синхронизировать хранилище с сервером при запуске. */
-    val syncOnStart: Boolean = false,
+    /** Обмениваться с сервером самому: при запуске, после правок, раз в 10 минут и при закрытии. */
+    val autoSync: Boolean = true,
     /** Цели на карте (до 5): расстояние и направление до них — в плашке сверху. */
     val targets: List<TargetPoint> = emptyList(),
     /** Дороги, которые маршрут объезжает. */
@@ -332,7 +332,7 @@ data class AppSettings(
         p["visits.verifyGroups"] = visits.verifyGroups.sorted().joinToString(",")
         p["route.profile"] = routeProfile
         p["route.params"] = routeParams.joinToString(",")
-        p["sync.onStart"] = syncOnStart.toString()
+        p["sync.auto"] = autoSync.toString()
         p["sync.githubClientId"] = githubClientId
         p["targets"] = targets.joinToString(";") { "${it.lat},${it.lon},${it.name.replace(';', ' ').replace(',', ' ')}" }
         p["route.avoid"] = avoidRoads.joinToString(";") { "${it.id},${it.lat},${it.lon},${it.name.replace(';', ' ').replace(',', ' ')}" }
@@ -559,7 +559,7 @@ data class AppSettings(
                 ),
                 routeProfile = p.getProperty("route.profile") ?: "car",
                 routeParams = ids(p.getProperty("route.params")),
-                syncOnStart = b("sync.onStart") ?: false,
+                autoSync = b("sync.auto") ?: true,
                 githubClientId = p.getProperty("sync.githubClientId") ?: "",
                 targets = p.getProperty("targets").orEmpty().split(';').mapNotNull { e ->
                     val v = e.split(',', limit = 3); if (v.size < 2) null else

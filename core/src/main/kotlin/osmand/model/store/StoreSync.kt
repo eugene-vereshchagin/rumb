@@ -63,8 +63,12 @@ data class GitAuth(val user: String, val secret: String) {
  * Синхронизация хранилища с git-сервером — git внутри приложения (JGit), без системного git и
  * SSH: так же работает на Windows, macOS и Android. Адрес — HTTPS (или папка — для проверки),
  * вход — [auth]. Ветка `main`, сервер — `origin`. Порядок: получить → слить → отправить.
+ *
+ * [gate] — для выхода из приложения посреди обмена: слияние (меняет файлы) идёт только с ним в
+ * руках. Кто закрывает приложение, забирает его насовсем: слияние либо уже закончено, либо не
+ * начнётся, и процесс можно оборвать — получение и отправка обрыв переживают.
  */
-class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
+class StoreSync(private val dir: File, private val auth: GitAuth? = null, private val gate: java.util.concurrent.Semaphore? = null) {
     private val branch = "main"
     private val remoteRef = "refs/remotes/origin/$branch"
 
@@ -135,6 +139,37 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
             g.fetch().setRemote("origin").setRefSpecs(RefSpec("+refs/heads/*:refs/remotes/origin/*"))
                 .setCredentialsProvider(auth?.provider()).setTimeout(60).call()
         } catch (e: Exception) { return@git SyncResult.Failed("не удалось получить: " + message(e), isAuth(e)) }
+        if (gate != null && !gate.tryAcquire()) return@git SyncResult.Failed("прервано: приложение закрывается")
+        val received = try {
+            when (val m = mergeIncoming(g, prefer, guard)) { is Incoming.Stop -> return@git m.result; is Incoming.Merged -> m.received }
+        } finally { gate?.release() }
+        var sent = 0
+        if (send) {
+            val head = g.repository.resolve(Constants.HEAD)
+            sent = count(g, head, g.repository.resolve(remoteRef))
+            if (sent > 0) {
+                try {
+                    val res = g.push().setRemote("origin").setRefSpecs(RefSpec("refs/heads/$branch:refs/heads/$branch"))
+                        .setCredentialsProvider(auth?.provider()).setTimeout(60).call()
+                    val bad = res.flatMap { it.remoteUpdates }.firstOrNull {
+                        it.status != RemoteRefUpdate.Status.OK && it.status != RemoteRefUpdate.Status.UP_TO_DATE
+                    }
+                    if (bad != null) return@git SyncResult.Failed("не удалось отправить: ${bad.status} ${bad.message.orEmpty()}".trim())
+                    // отметка «что на сервере» — как после fetch
+                    g.repository.updateRef(remoteRef).apply { setNewObjectId(head); forceUpdate() }
+                } catch (e: Exception) { return@git SyncResult.Failed("не удалось отправить: " + message(e), isAuth(e)) }
+            }
+        }
+        SyncResult.Ok(received, sent)
+    }
+
+    private sealed class Incoming {
+        data class Merged(val received: Int) : Incoming()
+        data class Stop(val result: SyncResult) : Incoming()
+    }
+
+    /** Слить полученное (origin/main) в свою ветку; не вышло или решает человек — всё как было. */
+    private fun mergeIncoming(g: Git, prefer: Prefer?, guard: DeleteGuard?): Incoming {
         var received = 0
         val rem = g.repository.resolve(remoteRef)
         val before = g.repository.resolve(Constants.HEAD)
@@ -155,7 +190,7 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
                     } else {
                         g.reset().setMode(ResetCommand.ResetType.HARD).setRef(Constants.HEAD).call()
                         g.repository.writeMergeHeads(null); g.repository.writeMergeCommitMsg(null)
-                        return@git if (files.isNotEmpty()) SyncResult.Conflict(files) else SyncResult.Failed("слияние: ${m.mergeStatus}")
+                        return Incoming.Stop(if (files.isNotEmpty()) SyncResult.Conflict(files) else SyncResult.Failed("слияние: ${m.mergeStatus}"))
                     }
                 }
             }
@@ -164,27 +199,10 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null) {
             val d = incomingDeletes(g, before, g.repository.resolve(Constants.HEAD))
             if (guard.exceeded(d)) {
                 g.reset().setMode(ResetCommand.ResetType.HARD).setRef(before.name).call()
-                return@git SyncResult.Failed("с сервера пришло удаление: точек ${d.points}, треков ${d.tracks} — нужно решение", held = d)
+                return Incoming.Stop(SyncResult.Failed("с сервера пришло удаление: точек ${d.points}, треков ${d.tracks} — нужно решение", held = d))
             }
         }
-        var sent = 0
-        if (send) {
-            val head = g.repository.resolve(Constants.HEAD)
-            sent = count(g, head, g.repository.resolve(remoteRef))
-            if (sent > 0) {
-                try {
-                    val res = g.push().setRemote("origin").setRefSpecs(RefSpec("refs/heads/$branch:refs/heads/$branch"))
-                        .setCredentialsProvider(auth?.provider()).setTimeout(60).call()
-                    val bad = res.flatMap { it.remoteUpdates }.firstOrNull {
-                        it.status != RemoteRefUpdate.Status.OK && it.status != RemoteRefUpdate.Status.UP_TO_DATE
-                    }
-                    if (bad != null) return@git SyncResult.Failed("не удалось отправить: ${bad.status} ${bad.message.orEmpty()}".trim())
-                    // отметка «что на сервере» — как после fetch
-                    g.repository.updateRef(remoteRef).apply { setNewObjectId(head); forceUpdate() }
-                } catch (e: Exception) { return@git SyncResult.Failed("не удалось отправить: " + message(e), isAuth(e)) }
-            }
-        }
-        SyncResult.Ok(received, sent)
+        return Incoming.Merged(received)
     }
 
     /** Сколько живых точек и треков в [from] стали удалёнными (или пропали) в [to]. */

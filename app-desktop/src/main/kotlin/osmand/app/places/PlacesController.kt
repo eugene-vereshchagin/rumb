@@ -119,7 +119,11 @@ data class SyncState(
     val status: osmand.model.store.SyncStatus? = null,
     val result: osmand.model.store.SyncResult? = null,
     val time: java.time.LocalTime? = null,
-)
+) {
+    /** Ждём человека: чья версия или принять ли массовое удаление. */
+    val needsDecision: Boolean get() = result is osmand.model.store.SyncResult.Conflict ||
+        (result as? osmand.model.store.SyncResult.Failed)?.held != null
+}
 
 data class ImportState(val done: Int, val total: Int, val current: String, val report: ImportReport? = null, val error: String? = null)
 
@@ -127,7 +131,9 @@ data class ImportState(val done: Int, val total: Int, val current: String, val r
  * «Мои места»: хранилище (git), импорт, правка, вывод на карту. Всё обращение к хранилищу —
  * в одном фоновом потоке; интерфейс видит [data].
  */
-class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
+class PlacesController(storeDir: File, autoSync: Boolean = false,
+                       /** Через сколько после последней правки отправлять; как часто проверять сервер. */
+                       private val syncDelayMs: Long = 20_000, private val syncEveryMs: Long = 600_000,
                        val accounts: osmand.app.sync.GitAccounts = osmand.app.sync.GitAccounts()) {
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "places").apply { isDaemon = true } }
     private val ioDispatcher = io.asCoroutineDispatcher()
@@ -150,7 +156,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
     init {
         scope.launch {
             runCatching { store = DataStore.open(storeDir); publish() }
-                .onSuccess { runCatching { Log.i("store", "сводка:\n" + store!!.stats().trimEnd()) }; if (syncOnStart) syncNow() }
+                .onSuccess { runCatching { Log.i("store", "сводка:\n" + store!!.stats().trimEnd()) }; exchangeAuto(onlyIfAhead = false) }
                 .onFailure { fail("Хранилище ${storeDir.path}: ${it.message}") }
         }
         // файлы хранилища поменял кто-то другой (правка руками, скрипт, git) — перечитать.
@@ -166,6 +172,18 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
                 }
             }
         }
+    }
+
+    /** Обмениваться самому (настройка); сервера нет — ничего не происходит. */
+    @Volatile var autoSync: Boolean = autoSync
+        set(v) { val on = v && !field; field = v; if (on) scope.launch { exchangeAuto(onlyIfAhead = false) } }
+    private var pendingSync: kotlinx.coroutines.Job? = null
+    /** Забран при выходе — слияние больше не начнётся (см. [StoreSync]). */
+    private val syncGate = java.util.concurrent.Semaphore(1)
+
+    init {
+        // правки с других устройств и то, что не ушло без сети
+        scope.launch { while (true) { kotlinx.coroutines.delay(syncEveryMs); exchangeAuto(onlyIfAhead = false) } }
     }
 
     val storePath: String = storeDir.absolutePath
@@ -195,6 +213,7 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
             tracks = s.allTracks.filter { !it.deleted } + st,
             revision = _data.value.revision + 1,
         )
+        statusChanged()
         // статус точки поменяли руками — предложения пересчитать
         if (_visits.value.checked && !_visits.value.running) _visits.value = _visits.value.copy(suggestions = suggestions(s))
     }
@@ -313,7 +332,35 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
 
     private fun syncer() = store?.let { s ->
         val url = runCatching { osmand.model.store.StoreSync(s.dir).remote() }.getOrNull()
-        osmand.model.store.StoreSync(s.dir, accounts.forUrl(url))
+        osmand.model.store.StoreSync(s.dir, accounts.forUrl(url), syncGate)
+    }
+
+    /** После правки: сколько не отправлено — сразу, сам обмен — когда правки на время стихнут. */
+    private fun statusChanged() {
+        val st = runCatching { syncer()?.status() }.getOrNull() ?: return
+        _sync.value = _sync.value.copy(status = st)
+        pendingSync?.cancel()
+        if (autoSync && st.remote != null && st.ahead > 0)
+            pendingSync = scope.launch { kotlinx.coroutines.delay(syncDelayMs); exchangeAuto(onlyIfAhead = true) }
+    }
+
+    /** Обмен без человека: включён, сервер задан и нет решения, которого ждём (конфликт, удаления). */
+    private fun exchangeAuto(onlyIfAhead: Boolean) {
+        if (!autoSync || _sync.value.running || _sync.value.needsDecision) return
+        val st = runCatching { syncer()?.status() }.getOrNull() ?: return
+        if (st.remote == null || (onlyIfAhead && st.ahead == 0)) return
+        exchange()
+    }
+
+    /**
+     * Приложение закрывается: отправить неотправленное, но ждать не дольше [timeoutMs] (не вышло —
+     * уйдёт при следующем запуске). После этого процесс можно завершать: слияние не оборвётся.
+     */
+    fun syncOnExit(timeoutMs: Long = 20_000) {
+        val job = scope.launch { exchangeAuto(onlyIfAhead = true) }
+        val done = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { job.join(); true } }
+        if (done == null) Log.w("sync", "при выходе не успели за $timeoutMs мс")
+        syncGate.tryAcquire(30, java.util.concurrent.TimeUnit.SECONDS)
     }
 
     fun refreshSync() = scope.launch {
@@ -366,19 +413,26 @@ class PlacesController(storeDir: File, private val syncOnStart: Boolean = false,
         _sync.value = _sync.value.copy(status = runCatching { sy.status() }.getOrNull(), result = null)
     }
 
-    /** Получить и отправить; [prefer] — решение конфликта (null — спросить). */
-    fun syncNow(prefer: osmand.model.store.Prefer? = null, send: Boolean = true) {
+    /**
+     * Получить и отправить; [prefer] — решение конфликта (null — спросить); [acceptDeletes] —
+     * человек согласился с массовым удалением во входящем.
+     */
+    fun syncNow(prefer: osmand.model.store.Prefer? = null, send: Boolean = true, acceptDeletes: Boolean = false) {
         if (_sync.value.running) return
         _sync.value = _sync.value.copy(running = true)
-        scope.launch {
-            val s = store ?: return@launch
-            val sy = syncer() ?: return@launch
-            val r = runCatching { sy.sync(send, prefer) }.getOrElse { osmand.model.store.SyncResult.Failed(it.message ?: it.toString()) }
-            logSync("свои данные", r)
-            if (r is osmand.model.store.SyncResult.Ok && r.received > 0) { s.reload(); publish() }
-            _sync.value = SyncState(running = false, status = runCatching { sy.status() }.getOrNull(), result = r,
-                time = if (r is osmand.model.store.SyncResult.Ok) java.time.LocalTime.now().withNano(0) else _sync.value.time)
-        }
+        scope.launch { exchange(prefer, send, acceptDeletes) }
+    }
+
+    private fun exchange(prefer: osmand.model.store.Prefer? = null, send: Boolean = true, acceptDeletes: Boolean = false) {
+        val s = store; val sy = syncer()
+        if (s == null || sy == null) { _sync.value = _sync.value.copy(running = false); return }
+        _sync.value = _sync.value.copy(running = true)
+        val guard = if (acceptDeletes) null else osmand.model.store.DeleteGuard()
+        val r = runCatching { sy.sync(send, prefer, guard) }.getOrElse { osmand.model.store.SyncResult.Failed(it.message ?: it.toString()) }
+        logSync("свои данные", r)
+        if (r is osmand.model.store.SyncResult.Ok && r.received > 0) { s.reload(); publish() }
+        _sync.value = SyncState(running = false, status = runCatching { sy.status() }.getOrNull(), result = r,
+            time = if (r is osmand.model.store.SyncResult.Ok) java.time.LocalTime.now().withNano(0) else _sync.value.time)
     }
 
     /** Файлы высот — для профиля треков без высот. */
