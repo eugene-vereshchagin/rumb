@@ -7,3 +7,4 @@ build/
 *.iml
 .idea/
 /third_party/osmand-java/
+__pycache__/
