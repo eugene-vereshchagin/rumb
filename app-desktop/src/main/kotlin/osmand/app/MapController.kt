@@ -149,23 +149,18 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
 
     /** Перейти к точке; зум — не меньше [minZoom]. */
     fun showPoint(lat: Double, lon: Double, minZoom: Float = 14f) = jump {
-        setLatLon(lat, lon)
-        if (zoom < minZoom) setZoomLevel(minZoom)
-        if (leftInsetPx > 0) panBy(leftInsetPx / 2, 0f)
+        showGround(lat, lon, maxOf(groundZoom, minZoom), leftInsetPx)
     }
 
     /** Показать область целиком (с полями) — по размеру окна карты. */
     fun showArea(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double) = jump {
-        setLatLon((minLat + maxLat) / 2, (minLon + maxLon) / 2)
         val w = maxOf(width - leftInsetPx.toInt(), 1) * 0.8
         val h = maxOf(height, 1) * 0.8
         val dx = (osmand.bridge.MercatorMath.x31(maxLon) - osmand.bridge.MercatorMath.x31(minLon)).toDouble().coerceAtLeast(1.0)
         val dy = (osmand.bridge.MercatorMath.y31(minLat) - osmand.bridge.MercatorMath.y31(maxLat)).toDouble().coerceAtLeast(1.0)
-        // единиц сетки на пиксель, чтобы влезло; зум — по текущему соотношению
+        // единиц сетки на пиксель, чтобы влезло
         val need = maxOf(dx / w, dy / h)
-        val z = zoom + kotlin.math.log2(unitsPerPixel() / need).toFloat()
-        setZoomLevel(z.coerceAtMost(17f))
-        if (leftInsetPx > 0) panBy(leftInsetPx / 2, 0f)
+        showGround((minLat + maxLat) / 2, (minLon + maxLon) / 2, groundZoomFor(need).coerceAtMost(17f), leftInsetPx)
     }
 
     fun setMarkers(list: List<osmand.bridge.MapPointMarker>) = thread.post { setMarkers(list) }

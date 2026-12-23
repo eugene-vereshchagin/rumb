@@ -34,7 +34,6 @@ import org.lwjgl.opengl.GL30.*
 import org.lwjgl.opengl.GL32.*
 import java.io.File
 import java.nio.ByteBuffer
-import kotlin.math.pow
 
 /**
  * Подписи на карте — как «Язык карты» в OsmAnd: язык ([locale], пусто — местные названия),
@@ -165,6 +164,10 @@ class MapRenderSession(
     // Сколько единиц 31-битной сетки в экранном пикселе — замер по ядру после кадра (учитывает
     // увеличение карты); между кадрами пересчитывается по зуму
     private var measuredUpp = 0.0
+    /** То же по поверхности: с рельефом земля ближе к камере, чем уровень моря, и выглядит крупнее. */
+    private var groundUpp = 0.0
+    /** Расстояние от камеры до центра карты в экранных пикселях: от масштаба и наклона не зависит. */
+    private var cameraPixels = 0.0
     private var measuredZoom = 0f
 
     private var fbo = 0
@@ -420,14 +423,21 @@ class MapRenderSession(
     /** Точка экрана для места (с учётом рельефа); null — за краем экрана. */
     fun screenOf(lat: Double, lon: Double): Pair<Float, Float>? {
         val out = PointI()
-        if (!renderer.obtainScreenPointFromPosition(PointI(MercatorMath.x31(lon), MercatorMath.y31(lat)), out, true)) return null
+        val p = PointI(MercatorMath.x31(lon), MercatorMath.y31(lat))
+        if (!renderer.obtainElevatedPointFromPosition(p, out, true) && !renderer.obtainScreenPointFromPosition(p, out, true)) return null
         return out.x.toFloat() to out.y.toFloat()
     }
 
+    /** Место под точкой экрана — на поверхности рельефа, а не на уровне моря под ней. */
     fun locate(px: Float, py: Float): Pair<Double, Double>? {
         val out = PointI()
-        if (!renderer.getLocationFromScreenPoint(PointI(px.toInt(), py.toInt()), out)) return null
+        if (!groundAt(px.toInt(), py.toInt(), out)) return null
         return MercatorMath.lat(out.y) to MercatorMath.lon(out.x)
+    }
+
+    private fun groundAt(px: Int, py: Int, out: PointI): Boolean {
+        val p = PointI(px, py)
+        return (terrain.relief && renderer.getLocationFromElevatedPoint(p, out)) || renderer.getLocationFromScreenPoint(p, out)
     }
 
     private fun replaceProviders() {
@@ -458,6 +468,7 @@ class MapRenderSession(
         applyTileSize()
         renderer.setVisualZoomShift(look.magnifier - 1f)
         measuredUpp = 0.0
+        groundUpp = 0.0
         val c = providers.env.getDefaultBackgroundColor(ZoomLevel.ZoomLevel10)
         renderer.setBackgroundColor(FColorRGB(c.r / 255f, c.g / 255f, c.b / 255f))
     }
@@ -480,6 +491,8 @@ class MapRenderSession(
         if (!same || heights) {
             geoTiffs?.let { retired += it }
             geoTiffs = null
+            this.heights?.let { retired += it }
+            this.heights = null
             applyTerrain()
         }
     }
@@ -539,14 +552,69 @@ class MapRenderSession(
      * С учётом поворота карты; при наклоне сдвиг приблизительный.
      */
     /** Единиц 31-битной сетки в экранном пикселе при текущем зуме. */
-    fun unitsPerPixel(): Double =
-        if (measuredUpp > 0) measuredUpp * 2.0.pow((measuredZoom - zoom).toDouble())
-        else MercatorMath.unitsPerPixel(zoom, tileSizePx) / look.magnifier
+    fun unitsPerPixel(): Double = if (groundUpp > 0) groundUpp * MercatorMath.scale(measuredZoom) / MercatorMath.scale(zoom) else flatUnitsPerPixel()
 
-    fun panBy(dxPx: Float, dyPx: Float) {
-        val upp = unitsPerPixel()
-        val expected = MercatorMath.unitsPerPixel(zoom, tileSizePx) / look.magnifier
-        if (upp / expected !in 0.9..1.1) MapInputLog.anomaly("масштаб: upp=%.0f, расчётный %.0f (×%.2f), зум %.2f, замер при зуме %.2f, наклон %.1f"
+    /** Масштаб на уровне моря (без рельефа совпадает с [unitsPerPixel]). */
+    private fun flatUnitsPerPixel(): Double =
+        if (measuredUpp > 0) measuredUpp * MercatorMath.scale(measuredZoom) / MercatorMath.scale(zoom) else plainUnitsPerPixel(zoom)
+
+    private fun plainUnitsPerPixel(z: Float) = MercatorMath.unitsPerPixel(z, tileSizePx) / look.magnifier
+
+    /** Каким масштабом видна поверхность в середине экрана: в горах с рельефом — крупнее [zoom]. */
+    val groundZoom: Float get() = groundZoomFor(unitsPerPixel())
+
+    /** Масштаб поверхности, при котором в пикселе [upp] единиц сетки. */
+    fun groundZoomFor(upp: Double): Float = MercatorMath.zoomOf(MercatorMath.scale(zoom) * plainUnitsPerPixel(zoom) / upp)
+
+    private var heights: Elevation? = null
+
+    /**
+     * Высота, на которой рисуется место, м (с учётом усиления рельефа); без рельефа — 0. Набор высот — свой,
+     * со своим кэшем: у отрисовки другой размер тайла, и чужие тайлы в её кэше портят ядру память.
+     */
+    private fun drawnHeight(lat: Double, lon: Double): Double {
+        val cache = terrainCache
+        if (!terrain.relief || cache == null) return 0.0
+        val e = heights ?: Elevation(File(cache, "points")).also { heights = it }
+        e.setDir(File(mapsDir, "geotiff"))
+        return (e.height(lat, lon) ?: 0f).coerceAtLeast(0f).toDouble() * terrain.exaggeration
+    }
+
+    /**
+     * Место — в середину видимой части (слева [leftInsetPx] закрыто панелью), поверхность — в масштабе
+     * [ground]. Высоту берём из файлов: рельеф нового места ядро ещё не загрузило и считало бы её нулём.
+     */
+    fun showGround(lat: Double, lon: Double, ground: Float, leftInsetPx: Float) {
+        val loc = PointI(MercatorMath.x31(lon), MercatorMath.y31(lat))
+        // отпустить место, закреплённое ведением ([follow]): иначе смена масштаба вернёт карту к нему
+        renderer.setMapTarget(PointI(-1, -1), loc)
+        setTarget(loc.x, loc.y)
+        val h = drawnHeight(lat, lon)
+        var flat = ground
+        if (h > 0) {
+            // высота камеры над поверхностью в масштабе ground
+            val cam = cameraPixels * plainUnitsPerPixel(ground) * MercatorMath.metersPerUnit31(lat) * Math.sin(Math.toRadians(elevation.toDouble()))
+            if (cam > 0) flat = MercatorMath.zoomOf(MercatorMath.scale(ground) * cam / (cam + h))
+        }
+        setZoomLevel(flat)
+        // дальше сдвиги в плоскости места: единиц сетки в пикселе — как у плоской карты в масштабе ground
+        val upp = plainUnitsPerPixel(ground)
+        val dx = leftInsetPx / 2 * upp
+        // в наклоне поднятая точка видна выше своей проекции: центр — дальше от камеры
+        val dy = if (elevation < 89.9f) h / Math.tan(Math.toRadians(elevation.toDouble())) / MercatorMath.metersPerUnit31(lat) else 0.0
+        val a = Math.toRadians(azimuth.toDouble())
+        val mx = dx * Math.cos(a) - dy * Math.sin(a)
+        val my = dx * Math.sin(a) + dy * Math.cos(a)
+        fun clamp(v: Double) = v.toLong().coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+        setTarget(clamp(loc.x - mx), clamp(loc.y - my))
+        measuredUpp = 0.0; groundUpp = upp; measuredZoom = zoom
+    }
+
+    fun panBy(dxPx: Float, dyPx: Float) = panBy(dxPx, dyPx, unitsPerPixel())
+
+    private fun panBy(dxPx: Float, dyPx: Float, upp: Double) {
+        val expected = plainUnitsPerPixel(zoom)
+        if (!terrain.relief && upp / expected !in 0.9..1.1) MapInputLog.anomaly("масштаб: upp=%.0f, расчётный %.0f (×%.2f), зум %.2f, замер при зуме %.2f, наклон %.1f"
             .format(upp, expected, upp / expected, zoom, measuredZoom, elevation))
         val a = Math.toRadians(azimuth.toDouble())
         val cos = Math.cos(a)
@@ -567,9 +635,9 @@ class MapRenderSession(
     /** Зум вокруг экранной точки (px, py): точка под курсором остаётся на месте. */
     fun zoomAround(newZoom: Float, px: Float, py: Float) {
         val nz = newZoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
-        val k = 1.0 - 2.0.pow((zoom - nz).toDouble())
+        val k = 1.0 - MercatorMath.scale(zoom) / MercatorMath.scale(nz)
         // Сдвигаем центр к точке под курсором на долю k экранного расстояния
-        panBy((-(px - width / 2f) * k).toFloat(), (-(py - height / 2f) * k).toFloat())
+        panBy((-(px - width / 2f) * k).toFloat(), (-(py - height / 2f) * k).toFloat(), flatUnitsPerPixel())
         setZoomLevel(nz)
     }
 
@@ -662,6 +730,14 @@ class MapRenderSession(
             if (d > 0) {
                 measuredUpp = d
                 measuredZoom = zoom
+                groundUpp = d
+                cameraPixels = renderer.cameraHeightInMeters / Math.sin(Math.toRadians(elevation.toDouble())) /
+                    (d * MercatorMath.metersPerUnit31(MercatorMath.lat(target31.y)))
+                if (terrain.relief && renderer.getLocationFromElevatedPoint(PointI(cx, cy), a) &&
+                    renderer.getLocationFromElevatedPoint(PointI(cx + 100, cy), b)) {
+                    val g = Math.hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()) / 100.0
+                    if (g > 0) groundUpp = g
+                }
             }
         }
     }

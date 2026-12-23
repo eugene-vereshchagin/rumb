@@ -211,7 +211,7 @@ private fun DuplicatesTab(places: PlacesController, map: MapController, s: AppSe
         LazyColumn(Modifier.weight(1f)) {
             items(pairs, key = { it.key }) { pr ->
                 if (pr.key == current?.key) {
-                    PairCard(pr, data, s, onShow = { p -> sel.dupFocus = p.id; map.showPoint(p.lat, p.lon, 18f); runCatching { focus.requestFocus() } }, onMergeLeft = { mergeLeft(pr) }, onMergeRight = { mergeRight(pr) }, onDistinct = { distinct(pr) },
+                    PairCard(pr, data, s, onShow = { p -> sel.dupFocus = p.id; map.showPoint(p.lat, p.lon, 17f); runCatching { focus.requestFocus() } }, onMergeLeft = { mergeLeft(pr) }, onMergeRight = { mergeRight(pr) }, onDistinct = { distinct(pr) },
                         onDeleteLeft = { deleteOne(pr.a, pr.b) }, onDeleteRight = { deleteOne(pr.b, pr.a) },
                         result = { DupResult(places, data, sel) })
                 } else {
