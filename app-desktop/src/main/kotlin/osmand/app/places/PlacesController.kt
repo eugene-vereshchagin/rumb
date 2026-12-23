@@ -998,12 +998,14 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         val own = visible.filter { SharedIds.unwrap(it.id) == null }.map { Triple(Math.round(it.lat * 1e5), Math.round(it.lon * 1e5), it.name) }.toHashSet()
         val list = visible.filter { p -> SharedIds.unwrap(p.id) == null || Triple(Math.round(p.lat * 1e5), Math.round(p.lon * 1e5), p.name) !in own }
         shownPoints = list
-        return list.mapIndexed { i, p ->
-            val g = d.group(p)
-            val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
-            MapPointMarker(i, p.lat, p.lon, MarkerIcons.marker(p.icon ?: g?.icon, color, p.shape, sizePx, look, pin,
-                archived = p.status == PointStatus.ARCHIVED))
-        }
+        return list.mapIndexed { i, p -> MapPointMarker(i, p.lat, p.lon, markerIcon(d, p, sizePx, look, pin)) }
+    }
+
+    /** Значок точки на карте — один для всех слоёв: разные картинки на одном месте выглядят как две точки. */
+    fun markerIcon(d: PlacesData, p: Point, sizePx: Int, look: MarkerIcons.Look, pin: Boolean): osmand.bridge.MarkerIcon {
+        val g = d.group(p)
+        val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
+        return MarkerIcons.marker(p.icon ?: g?.icon, color, p.shape, sizePx, look, pin, archived = p.status == PointStatus.ARCHIVED)
     }
 
     /** Линии видимых треков (геометрия читается и упрощается в фоне, с кэшем). */

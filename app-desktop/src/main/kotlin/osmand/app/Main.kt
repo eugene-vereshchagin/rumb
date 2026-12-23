@@ -502,11 +502,11 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     // с какого масштаба показывать точки: перерисовываем только при переходе порога
     val camera by map.camera.collectAsState()
     val zoomOk = s.anyZoom || camera.zoom >= s.pointsMinZoom
+    val ownLook = if (osmand.app.OwnMark.BOLD_OWN in s.ownMarks) MarkerIcons.Look.BOLD else MarkerIcons.Look.NORMAL
+    val ownPin = osmand.app.OwnMark.PIN_OWN in s.ownMarks
     LaunchedEffect(data.revision, s.hiddenGroups, px, s.showPoints, s.pointStatuses, s.pointSize, zoomOk, s.ownMarks) {
         map.setMarkers(if (!s.showPoints || !zoomOk) emptyList() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            places.markers(data, s.hiddenGroups, (s.pointSize * px).toInt(), s.pointStatuses,
-                if (osmand.app.OwnMark.BOLD_OWN in s.ownMarks) osmand.app.places.MarkerIcons.Look.BOLD else osmand.app.places.MarkerIcons.Look.NORMAL,
-                pin = osmand.app.OwnMark.PIN_OWN in s.ownMarks)
+            places.markers(data, s.hiddenGroups, (s.pointSize * px).toInt(), s.pointStatuses, ownLook, ownPin)
         })
     }
     var linesRev by remember { mutableStateOf(0) }
@@ -550,7 +550,7 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     // в «Стоянках» — место выбранной стоянки
     val stop = screen.cleanup.stopShown?.takeIf { screen.panel == Panel.VISITS && screen.cleanup.tab == 3 }
     // у булавок кольцо — вокруг головки, а не на острие (как в MarkerIcons.render: головка на 0.95 размера выше)
-    val ringLift = if (osmand.app.OwnMark.PIN_OWN in s.ownMarks) (s.pointSize * px * 0.95f).toInt() else 0
+    val ringLift = if (ownPin) (s.pointSize * px * 0.95f).toInt() else 0
     // выбранную точку можно тащить мышью; пока не сохранили — кольцо на новом месте и пунктир от старого
     val moved = screen.places.moved?.takeIf { selected != null }
     LaunchedEffect(selected?.id, selected?.lat, selected?.lon, moved) {
@@ -564,11 +564,9 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     // в «Дублях» — обе точки выбранной пары поверх всего (их группа может быть скрыта на карте)
     val dupes = screen.cleanup.dupShown?.takeIf { screen.panel == Panel.VISITS && screen.cleanup.tab == 1 }
     val dupFocus = dupes?.toList()?.firstOrNull { it.id == screen.cleanup.dupFocus }
-    LaunchedEffect(dupes, px, data.revision) {
+    LaunchedEffect(dupes, px, data.revision, s.pointSize, s.ownMarks) {
         val dots = dupes?.toList().orEmpty().mapIndexed { i, p ->
-            val g = data.group(p)
-            val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
-            osmand.bridge.MapPointMarker(996000 + i, p.lat, p.lon, MarkerIcons.marker(p.icon ?: g?.icon, color, p.shape, (s.pointSize * px).toInt()))
+            osmand.bridge.MapPointMarker(996000 + i, p.lat, p.lon, places.markerIcon(data, p, (s.pointSize * px).toInt(), ownLook, ownPin))
         }
         map.setLayer("cleanup-dupes", emptyList(), dots, osmand.bridge.LayerOrder.TARGETS)
     }
@@ -580,7 +578,7 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
             visit != null -> map.setHighlight(visit.lat, visit.lon, MarkerIcons.ring((44 * px).toInt(), 0xFFD84315.toInt(), ringLift))
             found != null -> map.setHighlight(found.lat, found.lon, MarkerIcons.pin((30 * px).toInt(), 0xFFD84315.toInt()))
             stop != null -> map.setHighlight(stop.first, stop.second, MarkerIcons.pin((30 * px).toInt(), 0xFFD84315.toInt()))
-            dupFocus != null -> map.setHighlight(dupFocus.lat, dupFocus.lon, MarkerIcons.ring((44 * px).toInt(), 0xFFD84315.toInt()))
+            dupFocus != null -> map.setHighlight(dupFocus.lat, dupFocus.lon, MarkerIcons.ring((44 * px).toInt(), 0xFFD84315.toInt(), ringLift))
             else -> map.setHighlight(null, null, null)
         }
     }
