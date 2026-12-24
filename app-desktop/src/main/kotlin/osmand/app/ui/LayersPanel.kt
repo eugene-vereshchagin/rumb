@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,7 +75,7 @@ internal fun LayerInfo.title(t: Strings) = name ?: t(nameKey!!)
  * у выбранного и включённого под именем появляется прозрачность.
  */
 @Composable
-fun LayersPanel(s: AppSettings, map: MapController, onChange: ((AppSettings) -> AppSettings) -> Unit, onMaps: () -> Unit) {
+fun LayersPanel(s: AppSettings, map: MapController, wikimapia: osmand.app.search.Wikimapia, onChange: ((AppSettings) -> AppSettings) -> Unit, onMaps: () -> Unit) {
     val t = LocalStrings.current
     var adding by remember { mutableStateOf(false) }
     val catalog = s.layerCatalog()
@@ -92,6 +93,7 @@ fun LayersPanel(s: AppSettings, map: MapController, onChange: ((AppSettings) -> 
                     onDelete = if (l.custom) ({ onChange { it.withoutCustomLayer(l.id) } }) else null) { onChange { it.withLayer(l.id, choice || !on) } }
                 // выбранная карта непрозрачна, прозрачность — у того, что лежит поверх
                 if (on && !choice) Transparency(s.layers.first { it.id == l.id }.opacity) { v -> onChange { it.withLayerOpacity(l.id, v) } }
+                if (on && l.id == "wikimapia") WikimapiaKey(s, wikimapia, onChange)
             }
             if (kind == LayerKind.BASE) TextButton(onClick = { adding = true }, modifier = Modifier.padding(start = 8.dp)) {
                 Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_add"))
@@ -136,6 +138,47 @@ private fun LayerRow(title: String, descr: String?, on: Boolean, choice: Boolean
         }
         if (onDelete != null) RowIcon(Icons.Filled.Delete, tr("shared_string_delete"), onClick = onDelete)
     }
+
+/** Ключ Викимапии: с ним — названия при наведении и описания по щелчку. */
+@Composable
+private fun WikimapiaKey(s: AppSettings, api: osmand.app.search.Wikimapia, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+    val t = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    val bad by api.badKey.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.padding(start = 56.dp, end = 12.dp, bottom = 4.dp)) {
+        Text(t(if (s.wikimapiaKey.isEmpty()) "app_wikimapia_need_key" else if (bad) "app_wikimapia_key_bad" else "app_wikimapia_key_on"), style = MaterialTheme.typography.bodySmall,
+            color = if (bad && s.wikimapiaKey.isNotEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        Row {
+            TextButton(onClick = { open = true }) { Text(t(if (s.wikimapiaKey.isEmpty()) "app_wikimapia_key_enter" else "app_wikimapia_key_change")) }
+            if (s.wikimapiaKey.isNotEmpty()) TextButton(onClick = { onChange { it.copy(wikimapiaKey = "") } }) { Text(t("shared_string_delete")) }
+        }
+    }
+    if (!open) return
+    var key by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    TrackPopup()
+    AlertDialog(onDismissRequest = { open = false }, title = { Text(t("app_wikimapia_key")) }, text = {
+        Column {
+            Text(t("app_wikimapia_key_hint"), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = { openInBrowser("https://wikimapia.org/api/") }) { Text(t("app_wikimapia_key_get")) }
+            OutlinedTextField(key, { key = it; error = null }, label = { Text(t("app_wikimapia_key")) }, singleLine = true, isError = error != null,
+                supportingText = { error?.let { Text(it) } }, modifier = Modifier.fillMaxWidth())
+        }
+    }, confirmButton = { TextButton(enabled = !busy && key.isNotBlank(), onClick = {
+        busy = true
+        scope.launch {
+            val k = key.trim()
+            when (withContext(Dispatchers.IO) { api.check(k) }) {
+                osmand.app.search.Wikimapia.Check.OK -> { api.clear(); onChange { it.copy(wikimapiaKey = k) }; open = false }
+                osmand.app.search.Wikimapia.Check.BAD_KEY -> error = t("app_wikimapia_key_bad")
+                osmand.app.search.Wikimapia.Check.NO_ANSWER -> error = t("app_wikimapia_failed")
+            }
+            busy = false
+        }
+    }) { Text(t("shared_string_save")) } }, dismissButton = { TextButton(onClick = { open = false }) { Text(t("shared_string_cancel")) } })
+}
 
 /** Вторая карта поверх выбранной: например, OpenStreetMap на Генштаб. */
 @Composable

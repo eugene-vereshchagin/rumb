@@ -50,13 +50,10 @@ import java.time.format.FormatStyle
 import kotlin.math.roundToInt
 
 /**
- * Подсказка над своей точкой: карточка у курсора [at] (правее и ниже, у края экрана —
- * с другой стороны), только то, что выбрано в настройках. Мышь не перехватывает.
+ * Подсказка у курсора [at] (правее и ниже, у края экрана — с другой стороны). Мышь не перехватывает.
  */
 @Composable
-fun PointTip(p: Point, group: Group?, at: Offset, s: AppSettings, places: PlacesController, elevation: ElevationService) {
-    val fields = s.pointTipFields
-    val t = LocalStrings.current
+private fun Tip(at: Offset, content: @Composable () -> Unit) {
     val gap = with(LocalDensity.current) { 16.dp.roundToPx() }
     var size by remember { mutableStateOf(IntSize.Zero) }
     BoxWithConstraints(Modifier) {
@@ -67,8 +64,17 @@ fun PointTip(p: Point, group: Group?, at: Offset, s: AppSettings, places: Places
         Surface(
             Modifier.offset { IntOffset(x, y) }.onSizeChanged { size = it },
             shape = RoundedCornerShape(10.dp), shadowElevation = 6.dp, tonalElevation = 2.dp,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
+            color = MaterialTheme.colorScheme.surfaceContainer, content = content,
+        )
+    }
+}
+
+/** Подсказка над своей точкой: только то, что выбрано в настройках. */
+@Composable
+fun PointTip(p: Point, group: Group?, at: Offset, s: AppSettings, places: PlacesController, elevation: ElevationService) {
+    val fields = s.pointTipFields
+    val t = LocalStrings.current
+    Tip(at) {
             Column(Modifier.widthIn(min = 160.dp, max = 300.dp).padding(10.dp)) {
                 if (PointTipField.PHOTO in fields && p.photos.isNotEmpty()) {
                     val img = tipPhoto(places, p.id, p.photos.first())
@@ -104,8 +110,13 @@ fun PointTip(p: Point, group: Group?, at: Offset, s: AppSettings, places: Places
                     Small(listOfNotNull(isoDate(t, e.time), e.text).joinToString(" — "), 2)
                 }
             }
-        }
     }
+}
+
+/** Название места под мышью (Викимапия) — одной строкой у курсора. */
+@Composable
+fun NameTip(name: String, at: Offset) = Tip(at) {
+    Text(name, Modifier.widthIn(max = 300.dp).padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.Dispatchers
 
 import kotlinx.coroutines.withContext
+import osmand.app.layerOn
 import osmand.app.i18n.LocalStrings
 
 import androidx.compose.material.icons.filled.Close
@@ -233,6 +234,7 @@ fun MainScreen(
     // закреплённое меню открыто всегда
     LaunchedEffect(s.menuPinned) { if (s.menuPinned) screen.menuOpen = true }
     fun closeMenu() { if (!s.menuPinned) screen.menuOpen = false }
+    val wantWm = s.wikimapiaKey.isNotEmpty() && s.layerOn("wikimapia")
     val wantTip = s.pointTip && s.showPoints && s.pointTipFields.isNotEmpty()
     val scope = rememberCoroutineScope()
     val noRoadText = LocalStrings.current("app_avoid_none")
@@ -280,6 +282,9 @@ fun MainScreen(
     // своя точка, которую удаляют из меню на карте (ждёт подтверждения)
     var deletePoint by remember { mutableStateOf<osmand.model.Point?>(null) }
     var wikiShown by remember { mutableStateOf<osmand.bridge.search.WikiHit?>(null) }
+    // место Викимапии: под мышью и открытое щелчком (вместе с точкой щелчка)
+    var wmHover by remember { mutableStateOf<osmand.app.search.WmPlace?>(null) }
+    var wmShown by remember { mutableStateOf<Triple<osmand.app.search.WmPlace, Double, Double>?>(null) }
     var grabIndex by remember { mutableStateOf(-1) }
     var cursor by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var hoverPos by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
@@ -382,8 +387,8 @@ fun MainScreen(
             val uiLangNow = LocalStrings.current.locale.language
             MapView(map, onUserMove = { screen.following = false; tipId = null }, onHover = { pos ->
                 val wantCursor = s.widgets.any { it.kind == osmand.app.WidgetKind.COORDS_CURSOR }
-                if (!wantCursor && !wantTip) return@MapView
-                if (pos == null) { cursor = null; hoverPos = null; tipId = null; return@MapView }
+                if (!wantCursor && !wantTip && !wantWm) return@MapView
+                if (pos == null) { cursor = null; hoverPos = null; tipId = null; wmHover = null; return@MapView }
                 // не больше одного запроса в ядро сразу: следующий — по ответу, с последним положением мыши
                 hoverPos = pos
                 if (!hoverBusy) {
@@ -394,6 +399,7 @@ fun MainScreen(
                                 if (wantCursor) cursor = ll
                                 tipId = own?.id
                                 tipAt = p
+                                wmHover = if (wantWm && own == null && ll != null) search.wikimapia.at(ll.first, ll.second, uiLangNow) else null
                             }
                             val next = hoverPos
                             if (next != null && next != p) ask(next) else hoverBusy = false
@@ -458,9 +464,11 @@ fun MainScreen(
                     val layerPoi = if (own == null && track == null) ll?.let { search.poi.at(it.first, it.second, upp, radius) } else null
                     val wikiHit = if (own == null && track == null && layerPoi == null && s.wikiLayer) ll?.let { search.wiki.at(it.first, it.second, upp, radius) } else null
                     val poi = if (own == null && track == null && layerPoi == null && wikiHit == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
+                    val wm = if (wantWm && poi == null) ll?.let { search.wikimapia.at(it.first, it.second, uiLangNow) } else null
                     uiScope.launch {
                         search.lines.clear()
                         wikiShown = null
+                        wmShown = null
                         when {
                             // своя точка — её карточка сбоку (данные и действия, как в OsmAnd); меню — на правой кнопке
                             own != null -> {
@@ -489,6 +497,7 @@ fun MainScreen(
                                 }
                             }
                             poi != null -> pick = MapPick(pos, poi.lat, poi.lon, poi.name, poiInfo(poi.tags, uiLangNow))
+                            wm != null && ll != null -> wmShown = Triple(wm, ll.first, ll.second)
                             // ничего своего и значков — может, река, дорога или тропа: подсветить целиком
                             ll != null -> search.lines.pick(osmand.bridge.MercatorMath.x31(ll.second), osmand.bridge.MercatorMath.y31(ll.first),
                                 upp * 8.0 * density.density, installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file })
@@ -527,6 +536,7 @@ fun MainScreen(
             if (wantTip && pick == null && grabIndex < 0) tipShown?.let { id -> placesData.points.firstOrNull { it.id == id } }?.let { p ->
                 PointTip(p, placesData.group(p), tipAt, s, places, elevation)
             }
+            if (wantWm && pick == null && grabIndex < 0 && tipId == null) wmHover?.let { NameTip(it.name, tipAt) }
             deletePoint?.let { p ->
                 TrackPopup()
                 androidx.compose.material3.AlertDialog(
@@ -762,6 +772,27 @@ fun MainScreen(
                     onTarget = { settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(h.lat, h.lon, h.title)).takeLast(5)) },
                     onAddPoint = { screen.places.newPoint(h.lat, h.lon, h.title); screen.panel = Panel.MY_PLACES; wikiShown = null },
                     onClose = { wikiShown = null },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
+            }
+
+            // Викимапия: названия и контуры видимой области — по своему ключу
+            LaunchedEffect(wantWm, s.wikimapiaKey, s.onlineOffline, wikiLang) {
+                if (!wantWm) { search.wikimapia.clear(); wmHover = null; wmShown = null; return@LaunchedEffect }
+                map.camera.debounce(700).collect { c ->
+                    map.visibleArea { b -> if (b != null) search.wikimapia.query(b.minLat, b.minLon, b.maxLat, b.maxLon, c.zoom.toFloat(), s.wikimapiaKey, wikiLang, s.onlineOffline) }
+                }
+            }
+            val wmLit = wmShown?.first ?: wmHover
+            LaunchedEffect(wmLit?.id) {
+                map.setLayer("wikimapia-place", listOfNotNull(wmLit?.let { w ->
+                    osmand.bridge.MapTrackLine(810000, w.xs + w.xs.first(), w.ys + w.ys.first(), PICKED_LINE_COLOR, 3f * wikiDensity)
+                }), emptyList(), osmand.bridge.LayerOrder.SELECTED_TRACK + 1000)
+            }
+            wmShown?.let { (w, lat, lon) ->
+                WikimapiaCard(w, { done -> search.wikimapia.info(w.id, s.wikimapiaKey, wikiLang, s.onlineOffline) { i -> uiScope.launch { done(i) } } }, wikiLang,
+                    onTarget = { settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(lat, lon, w.name)).takeLast(5)) },
+                    onAddPoint = { screen.places.newPoint(lat, lon, w.name); screen.panel = Panel.MY_PLACES; wmShown = null },
+                    onClose = { wmShown = null },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
             }
 
@@ -1078,7 +1109,7 @@ fun MainScreen(
                             },
                             onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true }, elevation = elevation)
                         Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
-                        Panel.LAYERS -> LayersPanel(s, map, onChange = { f -> settings.value = f(settings.value) }, onMaps = { screen.panel = Panel.MAPS })
+                        Panel.LAYERS -> LayersPanel(s, map, search.wikimapia, onChange = { f -> settings.value = f(settings.value) }, onMaps = { screen.panel = Panel.MAPS })
                         Panel.CONFIGURE_MAP -> {
                             val country by maps.currentCountry.collectAsState()
                             ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) }, country = country,

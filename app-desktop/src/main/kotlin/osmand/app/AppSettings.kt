@@ -231,6 +231,8 @@ data class AppSettings(
     /** Вторая карта: полупрозрачно поверх выбранной; null — нет. */
     val overMap: String? = null,
     val customLayers: List<CustomLayer> = emptyList(),
+    /** Свой ключ API Викимапии (названия и описания мест); пусто — только картинка. */
+    val wikimapiaKey: String = "",
     /** Слои — только из сохранённого, ничего не качать. */
     val onlineOffline: Boolean = false,
     /** Слой «Википедия» (по скачанным `.wiki.obf`). */
@@ -354,6 +356,8 @@ data class AppSettings(
         p["map.layers"] = LayerCodec.encode(layers)
         p["map.over"] = overMap.orEmpty()
         p["online.custom"] = LayerCodec.encodeCustom(customLayers)
+        // «token» в имени — чтобы ключ не попал в отчёт об ошибке ([Diagnostics])
+        p["online.wikimapia.token"] = wikimapiaKey
         p["online.offline"] = onlineOffline.toString()
         p["tracks.coloring"] = trackColoring.name
         p["points.ownMarks"] = ownMarks.joinToString(",") { it.name }
@@ -588,6 +592,7 @@ data class AppSettings(
                 layers = p.getProperty("map.layers")?.let(LayerCodec::decode) ?: LayerCodec.migrate(p::getProperty),
                 overMap = p.getProperty("map.over")?.takeIf { it.isNotEmpty() },
                 customLayers = LayerCodec.decodeCustom(p.getProperty("online.custom").orEmpty()),
+                wikimapiaKey = p.getProperty("online.wikimapia.token").orEmpty(),
                 onlineOffline = p.getProperty("online.offline")?.toBoolean() ?: false,
                 trackColoring = TrackColoring.entries.firstOrNull { it.name == p.getProperty("tracks.coloring") } ?: TrackColoring.NONE,
                 ownMarks = p.getProperty("points.ownMarks")?.let { v -> v.split(',').mapNotNull { n -> OwnMark.entries.firstOrNull { it.name == n } }.toSet() }

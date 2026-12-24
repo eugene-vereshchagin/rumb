@@ -28,6 +28,7 @@ class SearchService {
     val lines = LineService()
     /** Слой «Википедия». */
     val wiki = WikiService()
+    val wikimapia = Wikimapia(java.io.File(osmand.app.AppPaths.tilesDir, "wikimapia-api"))
     private val _results = MutableStateFlow(SearchResults())
     val results: StateFlow<SearchResults> = _results
 
