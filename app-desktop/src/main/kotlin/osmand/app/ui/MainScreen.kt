@@ -220,12 +220,17 @@ fun MainScreen(
             screen.places.draft = null; screen.places.trackId = null; screen.places.pointId = id; screen.panel = Panel.MY_PLACES
         }
     }
-    // ширина боковой панели: при перетаскивании — своя, в настройки — по отпусканию
+    // ширина слева одна — у меню и у всех его панелей; при перетаскивании — своя, в настройки — по отпусканию
     var dragWidth by remember { mutableStateOf<Float?>(null) }
-    // «Большая чистка» — на пол-окна (сравнение рядом), карта справа
     val windowWidth = with(density) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
-    val panelWidth = (dragWidth ?: s.panelWidth.toFloat()).dp.let { w ->
-        if (screen.panel == Panel.VISITS) maxOf(w, minOf(windowWidth * 0.5f, 900.dp)) else w
+    val panelWidth = sideWidth(dragWidth ?: s.panelWidth.toFloat(), windowWidth.value, both = screen.menuOpen && s.menuPinned && screen.panel != null).dp
+    fun resizeSide(dx: Float) {
+        dragWidth = ((dragWidth ?: panelWidth.value) + dx).coerceIn(AppSettings.PANEL_WIDTH_MIN.toFloat(), AppSettings.PANEL_WIDTH_MAX.toFloat())
+    }
+    fun resizeSideEnd(reset: Boolean) {
+        val w = if (reset) AppSettings.PANEL_WIDTH_DEFAULT else dragWidth?.toInt()
+        if (w != null) settings.value = settings.value.copy(panelWidth = w)
+        dragWidth = null
     }
     map.leftInsetPx = if (screen.panel != null) with(density) { panelWidth.toPx() } else 0f
     // закреплённое меню открыто всегда
@@ -304,7 +309,8 @@ fun MainScreen(
     // Закрыть: ✕, ≡, Esc; незакреплённое закрывается и после выбора пункта и щелчка по карте.
     Row(Modifier.fillMaxSize()) {
         AnimatedVisibility(screen.menuOpen, enter = androidx.compose.animation.expandHorizontally(), exit = androidx.compose.animation.shrinkHorizontally()) {
-            Surface(Modifier.width(280.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 2.dp) {
+            Box(Modifier.width(panelWidth).fillMaxHeight()) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 2.dp) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(Modifier.padding(start = 28.dp, top = 12.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("app_name"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -425,6 +431,8 @@ fun MainScreen(
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
             }
+            }
+            ResizeEdge(Modifier.align(Alignment.CenterEnd), ::resizeSide, ::resizeSideEnd)
             }
         }
         var mapOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -1082,15 +1090,7 @@ fun MainScreen(
                 // «назад» в панели — обратно в меню, как в OsmAnd
                 SidePanel(tr(p.titleKey) + if (p.perProfile) " · " + tr(s.profile.titleKey) else "", onClose = { screen.panel = null; if (p != Panel.SEARCH) screen.menuOpen = true }, showHeader = !card,
                     width = panelWidth,
-                    onResize = { dx ->
-                        dragWidth = ((dragWidth ?: s.panelWidth.toFloat()) + dx)
-                            .coerceIn(AppSettings.PANEL_WIDTH_MIN.toFloat(), AppSettings.PANEL_WIDTH_MAX.toFloat())
-                    },
-                    onResizeEnd = { reset ->
-                        val w = if (reset) AppSettings.PANEL_WIDTH_DEFAULT else (dragWidth ?: s.panelWidth.toFloat()).toInt()
-                        settings.value = settings.value.copy(panelWidth = w)
-                        dragWidth = null
-                    }) {
+                    onResize = ::resizeSide, onResizeEnd = ::resizeSideEnd) {
                     when (p) {
                         Panel.SEARCH -> SearchPanel(search, screen.search, map, s, installed.map { it.file }, onAddPoint = { f ->
                             screen.places.newPoint(f.lat, f.lon, f.name)
@@ -1201,7 +1201,6 @@ private fun SidePanel(
     width: androidx.compose.ui.unit.Dp, onResize: (Float) -> Unit, onResizeEnd: (reset: Boolean) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
     Box(Modifier.fillMaxHeight().width(width)) {
         Surface(
             Modifier.fillMaxSize(),
@@ -1216,26 +1215,42 @@ private fun SidePanel(
                 content()
             }
         }
-        // край для перетаскивания: курсор «↔», полоска видна при наведении
-        val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-        val hovered by hover.collectIsHoveredAsState()
-        var dragging by remember { mutableStateOf(false) }
-        Box(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(8.dp)
-                .hoverable(hover)
-                .pointerHoverIcon(PointerIcon(java.awt.Cursor(java.awt.Cursor.E_RESIZE_CURSOR)))
-                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onResizeEnd(true) }) }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { dragging = true },
-                        onDragEnd = { dragging = false; onResizeEnd(false) },
-                        onDragCancel = { dragging = false; onResizeEnd(false) },
-                    ) { ch, dx -> ch.consume(); onResize(dx / density) }
-                }
-                .background(if (hovered || dragging) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color.Transparent),
-        )
+        ResizeEdge(Modifier.align(Alignment.CenterEnd), onResize, onResizeEnd)
     }
 }
+
+/** Правый край меню и панелей: тянется мышью, двойной щелчок — обычная ширина; полоска видна при наведении. */
+@Composable
+private fun ResizeEdge(modifier: Modifier, onResize: (Float) -> Unit, onResizeEnd: (reset: Boolean) -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    // жест живёт дольше одной отрисовки: звать нынешние обработчики, а не первые
+    val move by androidx.compose.runtime.rememberUpdatedState(onResize)
+    val end by androidx.compose.runtime.rememberUpdatedState(onResizeEnd)
+    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    var dragging by remember { mutableStateOf(false) }
+    Box(
+        modifier.fillMaxHeight().width(8.dp)
+            .hoverable(hover)
+            .pointerHoverIcon(PointerIcon(java.awt.Cursor(java.awt.Cursor.E_RESIZE_CURSOR)))
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { end(true) }) }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragging = true },
+                    onDragEnd = { dragging = false; end(false) },
+                    onDragCancel = { dragging = false; end(false) },
+                ) { ch, dx -> ch.consume(); move(dx / density) }
+            }
+            .background(if (hovered || dragging) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else Color.Transparent),
+    )
+}
+
+/**
+ * Ширина левой колонки (dp) в окне [window]: [both] — закреплённое меню и панель рядом, тогда обе
+ * одинаково сужаются, чтобы карте осталось место.
+ */
+internal fun sideWidth(wanted: Float, window: Float, both: Boolean): Float =
+    if (!both) wanted else minOf(wanted, maxOf((window - 360f) / 2, 280f))
 
 /** Плашка «готовлю карту», если первый кадр не готов дольше 1,5 с (тёплый старт укладывается в ~0,6 с). */
 @Composable

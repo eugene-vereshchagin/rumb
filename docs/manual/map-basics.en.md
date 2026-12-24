@@ -55,6 +55,6 @@ The menu button in the top left corner or F10. The menu pushes the left panel as
 | Ctrl+Q | Quit |
 | Esc | Close the menu, ruler, point move, panel; in a card — back to the list |
 
-The side panel stretches by its right edge (up to 960 points); a double click on the edge restores the normal width.
+The main menu and all its panels share one width. Drag the right edge of the menu or of any panel (up to 960 points): the width changes for all of them and is kept after a restart; a double click on the edge restores the normal one. With the menu pinned and a panel open next to it, both shrink equally in a narrow window to leave room for the map.
 
 {{< see-also "features#desktop" "docs/points" "docs/screen-and-buttons" "docs/routes-and-measuring" >}}
