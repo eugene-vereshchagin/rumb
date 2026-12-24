@@ -42,6 +42,7 @@ import java.time.Instant
  *   хранилище OsmAnd): решает человек.
  *
  * - Папки ([TrackFolders]) — тоже в обе стороны, и пустые ([syncFolders]).
+ * - Цвет и толщина линии — в обе стороны ([syncLooks]); у OsmAnd они не в файле, а в его базе треков.
  *
  * Файлы переносятся и удаляются через [Files] — на Android через OsmAnd (его база треков и
  * показанные треки); записанный файл OsmAnd перечитывает сам (по времени изменения).
@@ -62,6 +63,10 @@ class TracksBridge(
     interface Files {
         fun move(from: File, to: File): Boolean
         fun remove(file: File): Boolean
+        /** Оформление трека в OsmAnd; null — трека в его базе (ещё) нет. */
+        fun look(file: File): Look? = null
+        /** Записать оформление; false — сейчас нельзя, повторить в следующую сверку. */
+        fun setLook(file: File, look: Look): Boolean = false
 
         companion object {
             val PLAIN = object : Files {
@@ -70,6 +75,13 @@ class TracksBridge(
             }
         }
     }
+
+    /**
+     * Оформление линии. В OsmAnd: цвет `#RRGGBB` или `#AARRGGBB`, толщина `thin`, `medium`, `bold`
+     * или число; null — не задано. В хранилище и в базе сверки — как в FORMAT.md.
+     */
+    @Serializable
+    data class Look(val color: String? = null, val width: String? = null)
 
     /** Каким файл трека оставлен прошлой сверкой: путь от [dir] через «/», хэши, размер и время. */
     @Serializable
@@ -92,14 +104,18 @@ class TracksBridge(
         val trackPoints: Int = 0,
         /** Папок создано или убрано — в OsmAnd и в хранилище. */
         val folders: Int = 0,
+        /** Треков, у которых цвет или толщина переданы: в OsmAnd и в хранилище. */
+        val looks: Int = 0,
+        val storeLooks: Int = 0,
     ) {
-        val isEmpty get() = written + moved + removed + storeNew + storeRenamed + storeContent + storeDeleted + trackPoints + folders == 0 && tooManyDeletes == 0
+        val isEmpty get() = written + moved + removed + storeNew + storeRenamed + storeContent + storeDeleted + trackPoints + folders + looks + storeLooks == 0 && tooManyDeletes == 0
         override fun toString() =
             if (tooManyDeletes > 0) "остановлено: из OsmAnd пропало треков $tooManyDeletes"
             else "в OsmAnd: записано $written, перенесено $moved, удалено $removed; в хранилище: " +
                 "новых $storeNew, переименовано $storeRenamed, содержимое $storeContent, удалено $storeDeleted" +
                 (if (trackPoints > 0) ", точек из треков $trackPoints" else "") +
                 (if (folders > 0) ", папок $folders" else "") +
+                (if (looks + storeLooks > 0) ", оформление: в OsmAnd $looks, в хранилище $storeLooks" else "") +
                 if (errors.isEmpty()) "" else "; ошибки: ${errors.joinToString("; ")}"
     }
 
@@ -306,8 +322,66 @@ class TracksBridge(
         }.onFailure { errors += "${t0.name}: ${it.message}" }
 
         saveBase(baseFile, newBase)
+        val (looks, storeLooks) = runCatching { syncLooks(newBase) }.getOrElse { osmand.model.log.Log.w("tracks", "оформление: $it"); 0 to 0 }
         return Report(nWritten, nMoved, nRemoved, imported.size, renamed.size, content.size, deleted.size, 0, errors, imported.map { it.id }, newWpts.sumOf { it.second.size },
-            runCatching { syncFolders(hadDir) }.getOrElse { osmand.model.log.Log.w("tracks", "папки: $it"); 0 })
+            runCatching { syncFolders(hadDir) }.getOrElse { osmand.model.log.Log.w("tracks", "папки: $it"); 0 }, looks, storeLooks)
+    }
+
+    /**
+     * Цвет и толщина, каждое само по себе. Изменённое в хранилище — в OsmAnd, изменённое в OsmAnd — в хранилище,
+     * в обоих — побеждает хранилище. «Не задано» в OsmAnd — не правка: так выглядит и трек, который он только что
+     * прочёл, и пересозданная база треков; цвет хранилища тогда записывается заново.
+     * Толщину числом хранилище не знает: она остаётся на устройстве. Возвращает: записано в OsmAnd, в хранилище.
+     */
+    private fun syncLooks(entries: Map<String, Entry>): Pair<Int, Int> {
+        val file = File(baseFile.parentFile, baseFile.nameWithoutExtension + "-looks.json")
+        val type = MapSerializer(String.serializer(), Look.serializer())
+        val base = if (file.isFile) runCatching { DataStore.json.decodeFromString(type, file.readText()) }.getOrDefault(emptyMap()) else emptyMap()
+        val out = HashMap<String, Look>()
+        val puts = ArrayList<Track>()
+        var pushed = 0
+        fun pick(s: String?, now: String?, isSet: Boolean, known: Boolean, was: String?) = when {
+            !isSet -> s
+            if (known) s != was else s != null -> s
+            !known || now != was -> now
+            else -> s
+        }
+        for ((id, e) in entries) {
+            val t = store.track(id) ?: continue
+            val f = File(dir, e.path)
+            val b = base[id]
+            val s = Look(rgb(t.color), t.width?.takeIf { it in WIDTHS })
+            val o = files.look(f)
+            if (o == null) {
+                if (s != Look() && files.setLook(f, s)) { pushed++; out[id] = s } else if (b != null) out[id] = b
+                continue
+            }
+            val number = o.width?.toIntOrNull() != null
+            val oColor = rgb(o.color)
+            val oWidth = o.width?.takeIf { it in WIDTHS }
+            val v = Look(
+                pick(s.color, oColor, oColor != null, b != null, b?.color),
+                if (number) s.width else pick(s.width, oWidth, !o.width.isNullOrEmpty(), b != null, b?.width),
+            )
+            // число на устройстве заменяется, только если толщину сменили в хранилище
+            val pushWidth = if (number) (if (b != null) s.width != b.width else s.width != null) else v.width != oWidth
+            if (v.color != oColor || pushWidth) {
+                if (!files.setLook(f, Look(if (v.color != oColor) v.color else o.color, if (pushWidth) v.width else o.width))) { if (b != null) out[id] = b; continue }
+                pushed++
+            }
+            if (v != s) puts += t.copy(color = if (v.color != s.color) v.color else t.color, width = if (v.width != s.width) v.width else t.width)
+            out[id] = v
+        }
+        if (puts.isNotEmpty()) store.change("$who: цвет и толщина треков — ${puts.size}") { puts.forEach { put(it) } }
+        if (out != base) file.writeText(DataStore.json.encodeToString(type, out.toSortedMap()))
+        return pushed to puts.size
+    }
+
+    /** Цвет как в хранилище: `#rrggbb`, без прозрачности; null — не задан или непонятен. */
+    private fun rgb(c: String?): String? {
+        val h = c?.removePrefix("#")?.lowercase() ?: return null
+        if (h.any { it !in "0123456789abcdef" }) return null
+        return when (h.length) { 6 -> "#$h"; 8 -> if (h == "00000000") null else "#" + h.substring(2); else -> null }
     }
 
     /**
@@ -418,6 +492,7 @@ class TracksBridge(
 
     companion object {
         const val MAX_DELETES = 3
+        private val WIDTHS = setOf("thin", "bold")
 
         private val BASE = MapSerializer(String.serializer(), Entry.serializer())
 

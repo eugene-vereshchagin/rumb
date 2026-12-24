@@ -237,4 +237,57 @@ ${if (wpt) """  <wpt lat="1.5" lon="2.5"><name>Родник</name></wpt>
         move("Игнор/Импорт/Чужое", "Импорт/Чужое")
         assertEquals("n", store.point("p")!!.groupId); assertTrue(store.group("b")!!.deleted); assertEquals("Импорт/Чужое", store.group("a")!!.name)
     }
+
+    @Test fun lookGoesBothWays() {
+        val db = HashMap<String, TracksBridge.Look>()       // база треков OsmAnd: имя файла → оформление
+        var ready = false
+        val osmAnd = object : TracksBridge.Files by TracksBridge.Files.PLAIN {
+            override fun look(file: File) = db[file.name]
+            override fun setLook(file: File, look: TracksBridge.Look): Boolean { if (ready) db[file.name] = look; return ready }
+        }
+        fun sync() = TracksBridge(store, osm, baseFile, osmAnd).sync()
+        fun look(color: String?, width: String?) = TracksBridge.Look(color, width)
+        val t = addTrack("А")
+        val u = addTrack("Б", n = 2)
+        store.change("цвет") { put(store.track(t.id)!!.copy(color = "#FF0000", width = "bold")) }
+
+        assertEquals(0, sync().looks)                       // база OsmAnd ещё не прочитана — позже
+        ready = true
+        assertEquals(1, sync().looks)
+        assertEquals(look("#ff0000", "bold"), db["А.gpx"])
+        assertTrue(sync().isEmpty)
+
+        // правка в OsmAnd — в хранилище; «medium» — обычная толщина
+        db["А.gpx"] = look("#FF00AA00", "medium")
+        db["Б.gpx"] = look("#ff0000ff", "")
+        assertEquals(2, sync().storeLooks)
+        assertEquals("#00aa00" to null, store.track(t.id)!!.let { it.color to it.width })
+        assertEquals("#0000ff" to null, store.track(u.id)!!.let { it.color to it.width })
+        assertTrue(sync().isEmpty)
+
+        // база OsmAnd пересоздана: «не задано» цвет хранилища не стирает
+        db["А.gpx"] = look(null, null)
+        val r = sync()
+        assertEquals(1 to 0, r.looks to r.storeLooks)
+        assertEquals("#00aa00", db["А.gpx"]!!.color)
+
+        // оба изменили — хранилище; цвет убран в хранилище — убран и в OsmAnd
+        db["А.gpx"] = look("#111111", "thin")
+        store.change("цвет") { put(store.track(t.id)!!.copy(color = "#222222")) }
+        sync()
+        assertEquals("#222222" to "thin", store.track(t.id)!!.let { it.color to it.width })
+        assertEquals(look("#222222", "thin"), db["А.gpx"])
+        store.change("цвет") { put(store.track(t.id)!!.copy(color = null)) }
+        sync()
+        assertEquals(look(null, "thin"), db["А.gpx"])
+        assertTrue(sync().isEmpty)
+
+        // толщина числом — только на устройстве, смена цвета её не трогает
+        db["Б.gpx"] = look("#0000ff", "12")
+        store.change("цвет") { put(store.track(u.id)!!.copy(color = "#333333")) }
+        sync()
+        assertEquals(look("#333333", "12"), db["Б.gpx"])
+        assertEquals(null, store.track(u.id)!!.width)
+        assertTrue(sync().isEmpty)
+    }
 }

@@ -20,7 +20,7 @@ Checked tracks can be changed together: colour and width, folder, tag, status, w
 
 ## Colour and width {#look}
 
-In the track's card, in its menu or for the checked ones: a colour of its own and a line that is {ui:app_width_thin}, {ui:app_width_normal} or {ui:app_width_bold}. The values sync; the phone does not show them yet.
+In the track's card, in its menu or for the checked ones: a colour of its own and a line that is {ui:app_width_thin}, {ui:app_width_normal} or {ui:app_width_bold}. The values sync with the phone both ways: there it is the track's “Appearance”. A width set on the phone as a number stays on that phone.
 
 ## Recording {#recording}
 
