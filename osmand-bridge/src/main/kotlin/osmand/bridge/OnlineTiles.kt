@@ -23,9 +23,10 @@ data class TileSource(
     /** Сторона картинки в пикселях. */
     val tilePx: Int = 256,
 ) {
-    /** Адрес тайла; {-y} — счёт строк снизу (TMS). */
+    /** Адрес тайла; {-y} — счёт строк снизу (TMS), {w} — номер сервера Викимапии. */
     fun urlOf(z: Int, x: Int, y: Int): String = url.replace("{z}", "$z").replace("{x}", "$x").replace("{y}", "$y")
         .replace("{-y}", "${(1 shl z) - 1 - y}")
+        .replace("{w}", "${x % 4 + y % 4 * 4}")
         .replace("{s}", if (subdomains.isEmpty()) "a" else subdomains[(x + y) % subdomains.size])
 
     companion object {

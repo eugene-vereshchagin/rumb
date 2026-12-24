@@ -52,6 +52,7 @@ class LayerInfo(
             base("osm-hot", "OSM Humanitarian", null, "$OSM, HOT, OSM France", "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", 19, ABC),
             base("cyclosm", "CyclOSM", null, "$OSM, CyclOSM, OSM France", "https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png", 18, ABC),
             base("opnv", "ÖPNVKarte", null, "$OSM, memomaps.de (CC BY-SA)", "https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png", 17),
+            lines("wikimapia", "Wikimapia (CC BY-SA)", "https://i{w}.wikimapia.org/?x={x}&y={y}&zoom={z}&type=hybrid&lng=1", 19),
             lines("osm-gps", OSM, "https://gps.tile.openstreetmap.org/lines/{z}/{x}/{y}.png", 19),
             trails("wmt-hiking", "hiking"), trails("wmt-cycling", "cycling"), trails("wmt-mtb", "mtb"), trails("wmt-riding", "riding"),
             lines("snow", "$OSM, OpenSnowMap (CC BY-SA)", "https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png", 18),
@@ -68,16 +69,34 @@ class LayerInfo(
 
 fun AppSettings.layerCatalog(): List<LayerInfo> = LayerInfo.CATALOG + customLayers.map(LayerInfo::of)
 
-/** Что на карте, верхний слой — первым: линии, под ними рельеф, в самом низу — выбранная карта (кроме карты OsmAnd). */
+/** Что на карте, верхний слой — первым: линии, рельеф, вторая карта, в самом низу — выбранная (кроме карты OsmAnd). */
 fun AppSettings.shownLayers(): List<Pair<LayerInfo, LayerState>> {
     val byId = layerCatalog().associateBy { it.id }
     val on = layers.filter { it.on }.mapNotNull { st -> byId[st.id]?.let { it to st } }
     fun of(k: LayerKind) = on.filter { it.first.kind == k }
-    return of(LayerKind.LINES) + of(LayerKind.TERRAIN) + of(LayerKind.BASE).take(1)
+    return of(LayerKind.LINES) + of(LayerKind.TERRAIN) + listOfNotNull(secondMap()?.let { it to LayerState(it.id, overOpacity(it.id)) }) +
+        // нижняя карта непрозрачна: сквозь неё смотреть не на что
+        of(LayerKind.BASE).take(1).map { (l, st) -> l to st.copy(opacity = 1f) }
 }
 
 /** Выбранная карта; null — карта OsmAnd. */
-fun AppSettings.baseMap(): LayerInfo? = shownLayers().lastOrNull()?.first?.takeIf { it.kind == LayerKind.BASE }
+fun AppSettings.baseMap(): LayerInfo? {
+    val maps = layerCatalog().filter { it.kind == LayerKind.BASE }.associateBy { it.id }
+    return layers.firstOrNull { it.on && it.id in maps }?.let { maps[it.id] }
+}
+
+/** Вторая карта поверх выбранной. */
+fun AppSettings.secondMap(): LayerInfo? = overMap?.let { id -> layerCatalog().firstOrNull { it.id == id && it.kind == LayerKind.BASE } }?.takeIf { it.id != baseMap()?.id }
+
+private fun AppSettings.overOpacity(id: String) = layers.firstOrNull { it.id == id }?.opacity ?: OVER_OPACITY
+private const val OVER_OPACITY = 0.5f
+
+/** Положить вторую карту (null — убрать): сразу полупрозрачной, иначе она просто закроет первую. */
+fun AppSettings.withSecondMap(id: String?): AppSettings {
+    if (id == null) return copy(overMap = null)
+    val old = layers.firstOrNull { it.id == id }?.opacity ?: 1f
+    return copy(overMap = id, layers = layers.filter { it.id != id } + LayerState(id, if (old < 1f) old else OVER_OPACITY, on = false))
+}
 
 /** Вернуться к карте OsmAnd. */
 fun AppSettings.withOsmandMap(): AppSettings {
@@ -85,22 +104,34 @@ fun AppSettings.withOsmandMap(): AppSettings {
     return copy(layers = layers.map { if (it.id in base) it.copy(on = false) else it })
 }
 
-/** Подписи и значки карты OsmAnd: не нужны, когда её целиком закрывает карта со своими названиями. */
-fun AppSettings.osmandLabels(): Boolean = shownLayers().none { (l, st) -> l.kind == LayerKind.BASE && l.labels && st.opacity >= 1f }
+/** Подписи и значки карты OsmAnd: не нужны, если названия есть на картах, которые её закрывают. */
+fun AppSettings.osmandLabels(): Boolean {
+    val base = baseMap(); val over = secondMap()
+    return if (base == null) over == null || !over.labels || overOpacity(over.id) < 1f else !base.labels && over?.labels != true
+}
 
 fun AppSettings.layerOn(id: String) = shownLayers().any { it.first.id == id }
 
 /** Включить или выключить слой; карта (BASE) заменяет прежнюю, выключенная — возвращает карту OsmAnd. */
 fun AppSettings.withLayer(id: String, on: Boolean): AppSettings {
-    if (!on) return copy(layers = layers.map { if (it.id == id) it.copy(on = false) else it })
+    val over = overMap.takeIf { it != id }
+    if (!on) return copy(overMap = over, layers = layers.map { if (it.id == id) it.copy(on = false) else it })
     val info = layerCatalog().firstOrNull { it.id == id } ?: return this
     val s = if (info.kind == LayerKind.BASE) withOsmandMap() else this
-    return s.copy(layers = listOf(LayerState(id, layers.firstOrNull { it.id == id }?.opacity ?: info.opacity)) + s.layers.filter { it.id != id })
+    return s.copy(overMap = over, layers = listOf(LayerState(id, layers.firstOrNull { it.id == id }?.opacity ?: info.opacity)) + s.layers.filter { it.id != id })
 }
 
 fun AppSettings.withLayerOpacity(id: String, opacity: Float) = copy(layers = layers.map { if (it.id == id) it.copy(opacity = opacity) else it })
 
-fun AppSettings.withoutCustomLayer(id: String) = copy(customLayers = customLayers.filter { it.id != id }, layers = layers.filter { it.id != id })
+fun AppSettings.withoutCustomLayer(id: String) =
+    copy(customLayers = customLayers.filter { it.id != id }, layers = layers.filter { it.id != id }, overMap = overMap.takeIf { it != id })
+
+/** До 0.5.2 второй карты не было: полупрозрачная карта лежала над картой OsmAnd или над другой картой — она и становится второй. */
+internal fun AppSettings.splitOldMaps(): AppSettings {
+    val top = baseMap() ?: return this
+    if (layers.first { it.id == top.id }.opacity >= 1f) return this
+    return copy(overMap = top.id, layers = layers.map { if (it.id == top.id) it.copy(on = false) else it })
+}
 
 /** Слои для ядра: снизу вверх. */
 fun AppSettings.mapLayers(): List<MapLayer> = shownLayers().asReversed().map { (i, st) -> MapLayer(i.id, st.opacity, i.tiles, i.terrain) }

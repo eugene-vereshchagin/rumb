@@ -30,8 +30,9 @@ Menu → {ui:app_layers} (or the quick settings button on the map). Everything t
 
 {{< shot file="map-layers" title="Map layers" >}}Satellite chosen; the names come from the OsmAnd map, your points are on top.{{< /shot >}}
 
-- **{ui:app_layers_base}.** {ui:app_layer_osmand} is your downloaded maps, no internet needed. Instead of it you can choose satellite images (Esri, Sentinel-2) or an online map: Soviet General Staff maps (1 km and 500 m), OpenTopoMap, Esri Topo, OpenStreetMap, OSM Humanitarian, CyclOSM, ÖPNVKarte. To go back, choose {ui:app_layer_osmand} again. Make the chosen map transparent and the OsmAnd map shows through it.
-- **{ui:app_layers_lines}.** The eye turns each one on and off: public GPS tracks, hiking, cycling and horse routes, ski pistes, railways, sea marks; below them, hillshade, slope and colour by height from downloaded files. Each has its own transparency. Your points and tracks are always on top.
+- **{ui:app_layers_base}.** {ui:app_layer_osmand} is your downloaded maps, no internet needed. Instead of it you can choose satellite images (Esri, Sentinel-2) or an online map: Soviet General Staff maps (1 km and 500 m), OpenTopoMap, Esri Topo, OpenStreetMap, OSM Humanitarian, CyclOSM, ÖPNVKarte. To go back, choose {ui:app_layer_osmand} again.
+- **{ui:app_layers_second}** puts one more map, half transparent, over the chosen one: for example, OpenStreetMap over a General Staff map.
+- **{ui:app_layers_lines}.** The eye turns each one on and off: Wikimapia outlines and names, public GPS tracks, hiking, cycling and horse routes, ski pistes, railways, sea marks; below them, hillshade, slope and colour by height from downloaded files. Each has its own transparency. Your points and tracks are always on top.
 - {ui:app_layer_add} takes any map with an address like `https://…/{z}/{x}/{y}.png`; use `{-y}` if rows are counted from the bottom.
 
 No layer needs a key or registration. Images are downloaded only for the place on the screen, saved to disk and then visible offline; after 30 days they are refreshed when there is a chance. {ui:app_online_offline} shows only what is saved. The same place shows how much space is used and has {ui:app_layers_cache_clear}. Whose maps they are is written in the bottom right corner. Each [profile](/docs/driving/) has its own layers.

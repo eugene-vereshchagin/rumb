@@ -55,9 +55,11 @@ import osmand.app.i18n.tr
 import osmand.app.baseMap
 import osmand.app.layerCatalog
 import osmand.app.layerOn
+import osmand.app.secondMap
 import osmand.app.shownLayers
 import osmand.app.withLayer
 import osmand.app.withOsmandMap
+import osmand.app.withSecondMap
 import osmand.app.withLayerOpacity
 import osmand.app.withoutCustomLayer
 import osmand.bridge.MercatorMath
@@ -82,12 +84,14 @@ fun LayersPanel(s: AppSettings, map: MapController, onChange: ((AppSettings) -> 
             if (kind != LayerKind.BASE) SectionDivider()
             SectionTitle(t(kind.titleKey))
             if (kind == LayerKind.BASE) LayerRow(t("app_layer_osmand"), t("app_layer_osmand_descr"), on = base == null, choice = true) { onChange { it.withOsmandMap() } }
+            if (kind == LayerKind.LINES) SecondMap(s, catalog, onChange)
             for (l in catalog.filter { it.kind == kind }) {
-                val on = s.layerOn(l.id)
                 val choice = kind == LayerKind.BASE
+                val on = if (choice) base?.id == l.id else s.layerOn(l.id)
                 LayerRow(l.title(t), l.descrKey?.let { t(it) } ?: if (l.custom) l.tiles!!.url else null, on, choice,
                     onDelete = if (l.custom) ({ onChange { it.withoutCustomLayer(l.id) } }) else null) { onChange { it.withLayer(l.id, choice || !on) } }
-                if (on) Transparency(s.layers.first { it.id == l.id }.opacity) { v -> onChange { it.withLayerOpacity(l.id, v) } }
+                // выбранная карта непрозрачна, прозрачность — у того, что лежит поверх
+                if (on && !choice) Transparency(s.layers.first { it.id == l.id }.opacity) { v -> onChange { it.withLayerOpacity(l.id, v) } }
             }
             if (kind == LayerKind.BASE) TextButton(onClick = { adding = true }, modifier = Modifier.padding(start = 8.dp)) {
                 Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_add"))
@@ -132,6 +136,17 @@ private fun LayerRow(title: String, descr: String?, on: Boolean, choice: Boolean
         }
         if (onDelete != null) RowIcon(Icons.Filled.Delete, tr("shared_string_delete"), onClick = onDelete)
     }
+
+/** Вторая карта поверх выбранной: например, OpenStreetMap на Генштаб. */
+@Composable
+private fun SecondMap(s: AppSettings, catalog: List<LayerInfo>, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+    val t = LocalStrings.current
+    val second = s.secondMap()
+    val maps = catalog.filter { it.kind == LayerKind.BASE && it.id != s.baseMap()?.id }
+    ChoiceRow<String?>(t("app_layers_second"), listOf(Choice<String?>(null, t("app_layers_second_none"))) + maps.map { Choice<String?>(it.id, it.title(t), it.descrKey?.let { k -> t(k) }) },
+        second?.id) { id -> onChange { it.withSecondMap(id) } }
+    if (second != null) Transparency(s.layers.firstOrNull { it.id == second.id }?.opacity ?: 1f) { v -> onChange { it.withLayerOpacity(second.id, v) } }
+}
 
 @Composable
 private fun Transparency(opacity: Float, onOpacity: (Float) -> Unit) =

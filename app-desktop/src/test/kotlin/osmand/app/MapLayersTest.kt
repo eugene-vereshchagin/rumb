@@ -34,8 +34,36 @@ class MapLayersTest {
         assertTrue(base.withLayer("esri-sat", true).osmandLabels())
         val topo = base.withLayer("opentopo", true)
         assertFalse(topo.osmandLabels())
-        assertTrue(topo.withLayerOpacity("opentopo", 0.5f).osmandLabels())
         assertTrue(topo.withOsmandMap().osmandLabels())
+        // полупрозрачная карта над картой OsmAnd — названия нужны, над снимком — двоились бы
+        val over = base.withSecondMap("osm")
+        assertTrue(over.osmandLabels())
+        assertFalse(over.withLayerOpacity("osm", 1f).osmandLabels())
+        assertFalse(over.withLayer("esri-sat", true).osmandLabels())
+        assertTrue(base.withLayer("esri-sat", true).withSecondMap("sentinel").osmandLabels())
+    }
+
+    @Test
+    fun secondMapLiesOverTheChosenOne() {
+        val s = base.withLayer("genshtab-1km", true).withLayer("hillshade", true).withSecondMap("osm").withLayer("wikimapia", true)
+        assertEquals(listOf("wikimapia", "hillshade", "osm", "genshtab-1km"), s.ids())
+        assertEquals(listOf(1f, 0.5f), s.mapLayers().take(2).map { it.opacity })
+        assertEquals("genshtab-1km", s.baseMap()?.id)
+        // первой выбрали ту же карту — второй больше нет
+        assertEquals(listOf("wikimapia", "hillshade", "osm"), s.withLayer("osm", true).ids())
+        assertEquals(null, s.withLayer("osm", true).secondMap())
+        assertEquals("genshtab-1km", s.withSecondMap(null).ids().last())
+        assertEquals(null, s.withLayer("osm", false).secondMap())
+        // хранится; «нет» — тоже
+        val f = java.nio.file.Files.createTempFile("settings", ".properties").toFile()
+        try {
+            s.save(f); assertEquals(s.ids(), AppSettings.load(f).ids())
+            s.withSecondMap(null).save(f); assertEquals(null, AppSettings.load(f).secondMap())
+        } finally { f.delete() }
+        // 0.5.1: полупрозрачная карта над другой
+        val old = reload("map.layers" to "osm:0.4:1;esri-sat:1.0:1")
+        assertEquals(listOf("osm", "esri-sat"), old.ids()); assertEquals("osm", old.secondMap()?.id)
+        assertEquals(0.4f, old.mapLayers().last().opacity)
     }
 
     @Test
@@ -59,7 +87,9 @@ class MapLayersTest {
         val a = reload("map.online" to "esri-sat", "map.onlineOverlay" to "false", "map.terrain.overlay" to "SLOPE", "map.terrain.opacity" to "0.35")
         assertEquals(listOf(LayerState("slope", 0.35f), LayerState("esri-sat", 1f)), a.layers)
         val b = reload("map.online" to "opentopo", "map.onlineOverlay" to "true", "map.onlineOpacity" to "0.7", "map.terrain.overlay" to "NONE")
-        assertEquals(listOf(LayerState("opentopo", 0.7f)), b.layers)
+        // полупрозрачная карта поверх карты OsmAnd — теперь вторая
+        assertEquals(null, b.baseMap()); assertEquals("opentopo", b.secondMap()?.id)
+        assertEquals(listOf("opentopo" to 0.7f), b.mapLayers().map { it.id to it.opacity })
         assertEquals(emptyList(), reload().layers)
     }
 
@@ -71,6 +101,7 @@ class MapLayersTest {
             val t = osmand.app.i18n.Strings.load(lang)
             for (l in LayerInfo.CATALOG) for (k in listOfNotNull(l.nameKey, l.descrKey)) assertTrue(t.raw(k) != null, "$lang $k")
         }
+        assertEquals("https://i6.x/2/1/3", TileSource("x", "https://i{w}.x/{x}/{y}/{z}").urlOf(3, 2, 1))
         assertEquals("https://a/3/2/6", TileSource("x", "https://a/{z}/{x}/{-y}").urlOf(3, 2, 1))
         assertFalse(TileSource.validUrl("https://a/{z}/{x}.png")); assertFalse(TileSource.validUrl("file:///{z}/{x}/{y}"))
     }

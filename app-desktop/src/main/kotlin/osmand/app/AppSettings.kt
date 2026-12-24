@@ -228,6 +228,8 @@ data class AppSettings(
     /** Онлайн-подложка: id источника (пусто — нет), поверх карты или вместо, прозрачность, только кэш. */
     /** Слои над картой, верхний — первым ([MapLayers.kt]); выключенные помнят прозрачность. */
     val layers: List<LayerState> = emptyList(),
+    /** Вторая карта: полупрозрачно поверх выбранной; null — нет. */
+    val overMap: String? = null,
     val customLayers: List<CustomLayer> = emptyList(),
     /** Слои — только из сохранённого, ничего не качать. */
     val onlineOffline: Boolean = false,
@@ -350,6 +352,7 @@ data class AppSettings(
         p["map.utmGrid"] = utmGrid.toString()
         p["map.wiki"] = wikiLayer.toString()
         p["map.layers"] = LayerCodec.encode(layers)
+        p["map.over"] = overMap.orEmpty()
         p["online.custom"] = LayerCodec.encodeCustom(customLayers)
         p["online.offline"] = onlineOffline.toString()
         p["tracks.coloring"] = trackColoring.name
@@ -583,6 +586,7 @@ data class AppSettings(
                 utmGrid = p.getProperty("map.utmGrid")?.toBoolean() ?: false,
                 wikiLayer = p.getProperty("map.wiki")?.toBoolean() ?: false,
                 layers = p.getProperty("map.layers")?.let(LayerCodec::decode) ?: LayerCodec.migrate(p::getProperty),
+                overMap = p.getProperty("map.over")?.takeIf { it.isNotEmpty() },
                 customLayers = LayerCodec.decodeCustom(p.getProperty("online.custom").orEmpty()),
                 onlineOffline = p.getProperty("online.offline")?.toBoolean() ?: false,
                 trackColoring = TrackColoring.entries.firstOrNull { it.name == p.getProperty("tracks.coloring") } ?: TrackColoring.NONE,
@@ -617,7 +621,7 @@ data class AppSettings(
                 autoZoom = b("nav.autoZoom") ?: false,
                 keepScreenOn = b("nav.keepScreenOn") ?: false,
                 location = osmand.app.location.LocationConfig.decode(p.getProperty("location")),
-            )
+            ).let { if (p.getProperty("map.over") == null) it.splitOldMaps() else it }
         }
     }
 }
