@@ -6,7 +6,7 @@ weight: 80
 
 ## Name and folder {#name}
 
-A track has a permanent id, separate from the file name. The name, the folder and the “deleted” mark are metadata; they sync separately from the contents. So renaming on one device doesn't produce copies on another.
+A track has a permanent id, separate from the file name. The name, the folder and the “deleted” mark are metadata; they sync separately from the contents. So renaming on one device doesn't produce copies on another. The “Импорт” (Import) folder is always there, even when empty: imported tracks go into it.
 
 Two kinds: **recorded** — the contents don't change, only the name, folder, tags and status can be edited; **plan** — the contents can be edited. If the same thing was edited on two devices, on sync Rumb asks which version to keep: {ui:app_sync_mine} or {ui:app_sync_theirs}.
 

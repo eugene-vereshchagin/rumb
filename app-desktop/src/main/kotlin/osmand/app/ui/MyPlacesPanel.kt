@@ -698,7 +698,7 @@ private fun TracksList(
                 TrackRow(tr, settings, onSettings, t, withFolder = true) { sel.trackId = tr.id }
             }
         } else {
-            val byFolder = filtered.groupBy { it.folder }.toSortedMap(compareBy { it.lowercase() })
+            val byFolder = trackFolders(filtered, standing = !narrowed && !sel.ignored)
             for ((folder, list) in byFolder) {
                 val open = folder in sel.openFolders || narrowed
                 val shown = list.count { it.id in settings.visibleTracks }
@@ -713,12 +713,13 @@ private fun TracksList(
                             Text(folder.ifEmpty { t("app_root_folder") }, style = MaterialTheme.typography.titleSmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             // чужие папки (общие репозитории) и корень — нет
-                            if (hovered && folder.isNotEmpty() && folder != Ignored.FOLDER && list.none { osmand.app.places.SharedIds.unwrap(it.id) != null })
+                            if (hovered && list.isNotEmpty() && folder.isNotEmpty() && folder != Ignored.FOLDER && list.none { osmand.app.places.SharedIds.unwrap(it.id) != null })
                                 IgnoreButton(sel.ignored) { places.ignoreTrackFolder(folder, on = !sel.ignored) }
                             Text(if (shown > 0 && !sel.ignored) "$shown / ${list.size}" else "${list.size}", style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             // показать или скрыть всю папку (то, что видно в списке)
-                            if (!sel.ignored) IconButton(onClick = {
+                            if (list.isEmpty()) Spacer(Modifier.size(48.dp))
+                            else if (!sel.ignored) IconButton(onClick = {
                                 val ids = list.map { it.id }.toSet()
                                 onSettings { s -> s.copy(visibleTracks = if (shown == list.size) s.visibleTracks - ids else s.visibleTracks + ids) }
                             }) {
@@ -737,6 +738,15 @@ private fun TracksList(
         if (filtered.isEmpty()) item { Text(t("app_nothing_found"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (!narrowed) data.ignored?.let { off -> item(key = "ignored") { IgnoredRow(off.tracks.size) { sel.openIgnored(off) } } }
     }
+}
+
+/**
+ * Папки треков со списками. Папка трека — строка в самом треке, пустых не бывает; но «Импорт»
+ * ([standing]) стоит в списке всегда: туда ложится всё новое. Есть «Импорт/…» — лишней не надо.
+ */
+internal fun trackFolders(tracks: List<Track>, standing: Boolean): Map<String, List<Track>> {
+    val by = tracks.groupBy { it.folder }
+    return (if (standing && by.keys.none(::isImportFolder)) by + (IMPORT_GROUP_NAME to emptyList()) else by).toSortedMap(compareBy { it.lowercase() })
 }
 
 /** Вход в папку «Игнор» — последней строкой обычного списка. */
@@ -1091,7 +1101,7 @@ private fun TrackCard(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Text(t("app_route_edit")) }
             OutlinedTextField(name, { name = it }, label = { Text(t("shared_string_name")) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
-            val folders = (data.tracks.map { it.folder } + Ignored.FOLDER).distinct().sorted()
+            val folders = (data.tracks.map { it.folder } + IMPORT_GROUP_NAME + Ignored.FOLDER).distinct().sorted()
             ChoiceRow(t("app_folder"), folders.map { Choice(it, it.ifEmpty { t("app_root_folder") }) }, folder) { folder = it }
             var newFolder by remember(tr.id) { mutableStateOf(false) }
             TextButton(onClick = { newFolder = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
