@@ -35,15 +35,47 @@ data class TileSource(
     }
 }
 
+/** Кэш тайлов источника на диске; ядро карты не нужно. */
+class TileCache(private val source: TileSource, private val cacheDir: File) {
+    /** Сколько тайлов скачано и сколько не удалось (для подсказки в интерфейсе). */
+    val downloaded = AtomicLong(); val failed = AtomicLong()
+
+    fun file(z: Int, x: Int, y: Int) = File(cacheDir, "${source.id}/$z/$x/$y.tile")
+
+    /** Свежий ответ уже в кэше (в том числе «такой картинки нет»). */
+    fun cached(z: Int, x: Int, y: Int) = file(z, x, y).let { it.isFile && System.currentTimeMillis() - it.lastModified() < FRESH_MS }
+
+    /** Байты тайла: из кэша или из сети; пустой файл в кэше — на сервере такого тайла нет. */
+    fun bytes(z: Int, x: Int, y: Int, cacheOnly: Boolean): ByteArray? {
+        val f = file(z, x, y)
+        val old = if (f.isFile) runCatching { f.readBytes() }.getOrNull() else null
+        val fresh = old != null && System.currentTimeMillis() - f.lastModified() < FRESH_MS
+        val b = if (fresh || cacheOnly) old else OnlineTileProvider.fetch(source.urlOf(z, x, y))?.also { b ->
+            downloaded.incrementAndGet()
+            runCatching {
+                f.parentFile.mkdirs()
+                val tmp = File.createTempFile("tile", ".part", f.parentFile)
+                tmp.writeBytes(b)
+                if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) tmp.delete() }
+            }
+        } ?: old.also { failed.incrementAndGet() }
+        return b?.takeIf { it.isNotEmpty() }
+    }
+
+    companion object {
+        /** Старше — при случае перекачать; без сети годится и старый. */
+        private const val FRESH_MS = 30L * 24 * 3600 * 1000
+    }
+}
+
 /**
  * Тайлы из сети с кэшем на диске (`<cacheDir>/<id>/<z>/<x>/<y>`): ядро просит тайл — берём из
  * кэша, нет — качаем (если [offline] не включён). Как TileSourceProxyProvider в OsmAnd для Android.
  */
-class OnlineTileProvider(private val source: TileSource, private val cacheDir: File, @Volatile var offline: Boolean) :
+class OnlineTileProvider(private val source: TileSource, cacheDir: File, @Volatile var offline: Boolean) :
     interface_ImageMapLayerProvider() {
 
-    /** Сколько тайлов скачано и сколько не удалось (для подсказки в интерфейсе). */
-    val downloaded = AtomicLong(); val failed = AtomicLong()
+    private val cache = TileCache(source, cacheDir)
 
     override fun getDesiredStubsStyle(): MapStubStyle = MapStubStyle.Unspecified
     override fun getMinZoom(): ZoomLevel = ZoomLevel.swigToEnum(source.minZoom)
@@ -58,28 +90,9 @@ class OnlineTileProvider(private val source: TileSource, private val cacheDir: F
     override fun getAlphaChannelPresence(): AlphaChannelPresence =
         if (source.transparent) AlphaChannelPresence.Present else AlphaChannelPresence.NotPresent
 
-    fun file(z: Int, x: Int, y: Int) = File(cacheDir, "${source.id}/$z/$x/$y.tile")
-
-    /** Байты тайла: из кэша или из сети; пустой файл в кэше — на сервере такого тайла нет. */
-    fun bytes(z: Int, x: Int, y: Int, cacheOnly: Boolean): ByteArray? {
-        val f = file(z, x, y)
-        val old = if (f.isFile) runCatching { f.readBytes() }.getOrNull() else null
-        val fresh = old != null && System.currentTimeMillis() - f.lastModified() < FRESH_MS
-        val b = if (fresh || offline || cacheOnly) old else fetch(source.urlOf(z, x, y))?.also { b ->
-            downloaded.incrementAndGet()
-            runCatching {
-                f.parentFile.mkdirs()
-                val tmp = File.createTempFile("tile", ".part", f.parentFile)
-                tmp.writeBytes(b)
-                if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) tmp.delete() }
-            }
-        } ?: old.also { failed.incrementAndGet() }
-        return b?.takeIf { it.isNotEmpty() }
-    }
-
     override fun obtainImageData(request: IMapTiledDataProvider.Request, out: SWIGTYPE_p_QByteArray): Long {
         val z = request.zoom.swigValue(); val x = request.tileId.x; val y = request.tileId.y
-        val b = bytes(z, x, y, request.cacheOnly) ?: return 0
+        val b = cache.bytes(z, x, y, offline || request.cacheOnly) ?: return 0
         val img = runCatching { javax.imageio.ImageIO.read(b.inputStream()) }.getOrNull() ?: return 0
         val w = img.width; val h = img.height
         // сырые пиксели RGBA (как Bitmap.copyPixelsToBuffer в Android)
@@ -99,8 +112,6 @@ class OnlineTileProvider(private val source: TileSource, private val cacheDir: F
     companion object {
         /** Общий заголовок для серверов тайлов (правила OSM требуют назвать приложение). */
         const val USER_AGENT = "Rumb (+https://rumb.dmesg.online)"
-        /** Старше — при случае перекачать; без сети годится и старый. */
-        private const val FRESH_MS = 30L * 24 * 3600 * 1000
         private val EMPTY = ByteArray(0)
         /** Указатель на QByteArray: в нашей сборке ядра нет обёртки SwigUtilities, только сама функция. */
         private val QBYTES_PTR = SWIGTYPE_p_QByteArray::class.java.getDeclaredField("swigCPtr").apply { isAccessible = true }

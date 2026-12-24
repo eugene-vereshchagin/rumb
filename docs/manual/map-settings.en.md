@@ -38,6 +38,17 @@ Menu → {ui:app_layers} (or the quick settings button on the map). Everything t
 
 No layer needs a key or registration. Images are downloaded only for the place on the screen, saved to disk and then visible offline; after 30 days they are refreshed when there is a chance. {ui:app_online_offline} shows only what is saved. The same place shows how much space is used and has {ui:app_layers_cache_clear}. Whose maps they are is written in the bottom right corner. Each [profile](/docs/driving/) has its own layers.
 
+## A map on the phone without internet {#offline}
+
+Menu → {ui:app_offline}. Images of the chosen area are downloaded into one `.sqlitedb` file.
+
+1. **{ui:app_offline_map}**: Sentinel-2 satellite, OpenTopoMap or your own map by address. Esri and OpenStreetMap forbid downloading in advance, so they are not here.
+2. **{ui:app_offline_where}**: everything on the screen; an outline you click on the map; a strip along the route you built or a track (1–20 km on each side). The frame on the map shows what goes into the file.
+3. **Detail**: down to which Z level. Each next level has four times more images. For Sentinel-2 going beyond Z14 adds almost nothing: the imagery is 10 m per pixel.
+4. {ui:app_offline_start} You can save straight to a USB stick. A stopped download continues if you start it with the same area.
+
+On the phone: Rumb menu → “Import map from file” → choose the file in memory or on a USB stick → select the map in the list. Files that SASPlanet saves for OsmAnd work there too.
+
 ## Everything else {#other}
 
 Map style (all OsmAnd styles and {ui:app_style_road}), day and night, terrain ({ui:relief_3d} with vertical exaggeration up to ×5 and shadows), {ui:rendering_attr_contourLines_name} and {ui:show_borders_of_downloaded_maps} are OsmAnd settings, carried over as they are. Terrain and contour files are downloaded in [“Maps”](/docs/maps-download/).

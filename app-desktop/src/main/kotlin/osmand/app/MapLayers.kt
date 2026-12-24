@@ -22,6 +22,8 @@ class LayerInfo(
     val tiles: TileSource? = null, val terrain: TerrainOverlay? = null, val opacity: Float = 1f,
     /** На картинках есть свои названия (карта, а не снимок). */
     val labels: Boolean = false,
+    /** Сколько картинок за раз можно скачать впрок (0 — правила источника не разрешают или неизвестны) и пауза между ними. */
+    val offlineTiles: Int = 0, val offlinePauseMs: Long = 200,
 ) {
     val custom: Boolean get() = id.startsWith(CUSTOM)
 
@@ -29,11 +31,15 @@ class LayerInfo(
         const val CUSTOM = "my-"
         private const val OSM = "© OpenStreetMap"
         private val PHOTOS = setOf("esri-sat", "sentinel")
+        // Проверено 25.12.2026. Sentinel-2 cloudless 2024 — CC BY-NC-SA, сервер ограничивает частоту; OpenTopoMap — можно, если
+        // не нагружать массовыми загрузками. Нельзя: Esri (exportTilesAllowed=false), OpenStreetMap (офлайн запрещён правилами);
+        // у остальных разрешения не нашли.
+        private val OFFLINE = mapOf("sentinel" to 20_000, "opentopo" to 3_000)
         private val ABC = listOf("a", "b", "c")
 
         private fun base(id: String, name: String?, nameKey: String?, credit: String, url: String, maxZoom: Int, sub: List<String> = emptyList()) =
             LayerInfo(id, LayerKind.BASE, name, nameKey, "app_layer_" + id.replace('-', '_') + "_descr", credit, TileSource(id, url, maxZoom = maxZoom, subdomains = sub),
-                labels = id !in PHOTOS)
+                labels = id !in PHOTOS, offlineTiles = OFFLINE[id] ?: 0, offlinePauseMs = if (id == "opentopo") 500 else 200)
         private fun lines(id: String, credit: String, url: String, maxZoom: Int, px: Int = 256) =
             LayerInfo(id, LayerKind.LINES, null, "app_layer_" + id.replace('-', '_'), null, credit, TileSource(id, url, maxZoom = maxZoom, transparent = true, tilePx = px))
         private fun trails(id: String, kind: String) = lines(id, "$OSM, Waymarked Trails", "https://tile.waymarkedtrails.org/$kind/{z}/{x}/{y}.png", 18)
@@ -63,7 +69,7 @@ class LayerInfo(
             terrain("height", "altitude", TerrainOverlay.HEIGHT),
         )
 
-        fun of(c: CustomLayer) = LayerInfo(c.id, LayerKind.BASE, c.name, null, null, "", TileSource(c.id, c.url, maxZoom = 19, transparent = true))
+        fun of(c: CustomLayer) = LayerInfo(c.id, LayerKind.BASE, c.name, null, null, "", TileSource(c.id, c.url, maxZoom = 19, transparent = true), offlineTiles = 20_000)
     }
 }
 

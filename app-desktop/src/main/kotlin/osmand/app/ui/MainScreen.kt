@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.ui.graphics.Color
@@ -130,6 +131,7 @@ enum class Panel(val titleKey: String, val perProfile: Boolean = false) {
     OSM_NOTES("app_osm_notes"),
     MAPS("shared_string_maps"),
     LAYERS("app_layers", perProfile = true),
+    OFFLINE("app_offline"),
     CONFIGURE_MAP("app_cfg_map_title", perProfile = true),
     CONFIGURE_SCREEN("app_cfg_screen_title", perProfile = true),
     POINTS_SETTINGS("app_cfg_points_title"),
@@ -159,6 +161,8 @@ class ScreenState {
     /** Перенос своей точки: крестик в центре, «Применить». */
     val pointMove = PointMoveState()
     val route = RoutePlanState()
+    /** Скачивание карты для телефона. */
+    val offline = OfflineState()
     /** Панель быстрых кнопок открыта. */
     var quickOpen by mutableStateOf(false)
     /** Окно записи трека открыто. */
@@ -348,6 +352,8 @@ fun MainScreen(
                 MenuItem(tr("app_route"), Icons.Filled.Directions, tr("app_menu_route_hint"), selected = screen.panel == Panel.ROUTE) { open(Panel.ROUTE) }
                 MenuItem(tr("app_measure"), Icons.Filled.Straighten, "Ctrl+M", selected = screen.measure.active) { closeMenu(); screen.panel = null; screen.measure.toggle() }
                 MenuItem(tr("shared_string_maps"), Icons.Filled.Map, tr("app_menu_maps_hint"), "${installed.size}", screen.panel == Panel.MAPS) { open(Panel.MAPS) }
+                MenuItem(tr("app_offline"), Icons.Filled.PhoneAndroid, tr("app_menu_offline_hint"), screen.offline.job?.let { "${screen.offline.progress * 100 / it.total.coerceAtLeast(1)} %" },
+                    screen.panel == Panel.OFFLINE) { open(Panel.OFFLINE) }
                 MenuSection(tr("shared_string_settings"))
                 val profile = tr(s.profile.titleKey)
                 MenuItem(tr("app_cfg_map"), Icons.Filled.Palette, tr("app_menu_cfg_map_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_MAP) { open(Panel.CONFIGURE_MAP) }
@@ -421,6 +427,8 @@ fun MainScreen(
                     map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.route.insertVia(ll) } }
                     return@MapView
                 }
+                // в контуре скачивания — убрать последнюю вершину
+                if (screen.panel == Panel.OFFLINE && screen.offline.drawing) { screen.offline.outline = screen.offline.outline.dropLast(1); return@MapView }
                 // своя точка под мышью — меню точки (как в OsmAnd), иначе меню места
                 val radius = 18.0 * density.density
                 map.pick(pos.x, pos.y, radius.toInt()) { ll, syms, upp ->
@@ -446,6 +454,11 @@ fun MainScreen(
                 // в линейке щелчок ставит точку
                 if (screen.measure.active) {
                     map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.measure.add(ll.first, ll.second) } }
+                    return@MapView
+                }
+                // контур скачивания — вершины щелчками
+                if (screen.panel == Panel.OFFLINE && screen.offline.drawing) {
+                    map.locate(pos.x, pos.y) { ll, _ -> if (ll != null) uiScope.launch { screen.offline.outline += ll } }
                     return@MapView
                 }
                 // в маршруте щелчок ставит следующую точку
@@ -1056,6 +1069,7 @@ fun MainScreen(
                             screen.places.newPoint(f.lat, f.lon, f.name)
                             screen.panel = Panel.MY_PLACES
                         })
+                        Panel.OFFLINE -> OfflinePanel(screen.offline, screen.route, s, map, places)
                         Panel.VISITS -> CleanupPanel(places, map, s, screen.visits, screen.cleanup)
                         Panel.MAPS -> MapsPanel(maps, onSelectArea = { screen.areaSelect = true; screen.panel = null }, onSelectMine = {
                             uiScope.launch {
