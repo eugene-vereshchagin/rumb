@@ -180,4 +180,35 @@ class FavoritesBridgeTest {
         val plan3 = FavoritesBridge.plan(listOf(s.copy(name = "Из хранилища")), groups, loaded, base, trustOsmAnd = false)
         assertEquals("Из хранилища", plan3.osmandPut.single().fav.name)
     }
+
+    /** В «Игнор» — из OsmAnd уходит, в хранилище цела; обратно — появляется снова. */
+    @Test fun ignoredFolderLeavesOsmAndButStaysInStore() {
+        val first = FavoritesBridge.plan(listOf(p1), groups, emptyList(), emptyMap())
+        val favs = applyToFavs(emptyList(), first)
+        val ign = listOf(food.copy(name = "Игнор/Еда"))
+        val out = FavoritesBridge.plan(listOf(p1), ign, favs, first.base)
+        assertEquals(1, out.osmandDelete.size); assertTrue(out.storePut.isEmpty()); assertTrue(out.base.isEmpty())
+        val gone = applyToFavs(favs, out)
+        // дальше тихо — и с новой базой, и со старой (сбой между записью в OsmAnd и базой)
+        for (b in listOf(out.base, first.base)) {
+            val again = FavoritesBridge.plan(listOf(p1), ign, gone, b)
+            assertTrue(again.isEmpty, "$again"); assertEquals(0, again.deletesInStore)
+        }
+        val back = FavoritesBridge.plan(listOf(p1), groups, gone, out.base)
+        assertEquals("Еда", back.osmandPut.single().fav.category); assertTrue(back.storePut.isEmpty())
+    }
+
+    /** Полторы тысячи точек уходят в «Игнор» без вопроса: это не удаление. */
+    @Test fun ignoringManyIsNotHeld() {
+        val many = (1..1500).map { p1.copy(id = "m$it", name = "Т$it") }
+        val first = FavoritesBridge.plan(many, groups, emptyList(), emptyMap())
+        val out = FavoritesBridge.plan(many, listOf(food.copy(name = "Игнор")), applyToFavs(emptyList(), first), first.base)
+        assertEquals(1500, out.osmandDelete.size); assertFalse(out.tooManyDeletes); assertTrue(out.storePut.isEmpty())
+    }
+
+    @Test fun ignoredNames() {
+        assertTrue(Ignored.folder("Игнор")); assertTrue(Ignored.folder("Игнор/Импорт/Чужое"))
+        for (n in listOf("", null, "Игнорируемое", "Планы/Игнор")) assertFalse(Ignored.folder(n), "$n")
+        assertEquals("Игнор/Импорт", Ignored.put("Импорт")); assertEquals("Импорт", Ignored.back(Ignored.put("Импорт")))
+    }
 }

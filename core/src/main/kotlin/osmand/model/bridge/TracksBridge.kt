@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import osmand.model.Group
+import osmand.model.Ignored
 import osmand.model.LogEntry
 import osmand.model.Track
 import osmand.model.TrackKind
@@ -132,17 +133,17 @@ class TracksBridge(
         // --- решения
         val writes = ArrayList<Pair<Track, String?>>()   // трек и путь, который он занимал (заменить)
         val moves = ArrayList<Triple<String, String, String>>()   // id, откуда, куда
-        val removes = ArrayList<String>()
+        val removes = ArrayList<Pair<String, String>>()           // id, файл
         val renamed = ArrayList<Track>()
         val content = ArrayList<Pair<Track, String>>()
         val deleted = ArrayList<Track>()
         val wptEdits = ArrayList<Pair<Track, String>>()   // пройденный трек изменён в OsmAnd: искать новые <wpt>
 
         for ((id, e) in base) {
-            val t = store.track(id)?.takeUnless { it.deleted }
+            val t = store.track(id)?.takeUnless { it.deleted || Ignored.track(it) }   // «Игнора» в OsmAnd нет
             val path = cur[id]
             if (t == null) {
-                if (path != null) removes += path
+                if (path != null) removes += id to path
                 continue
             }
             val storeChanged = t.sha256 != e.storeSha
@@ -178,7 +179,7 @@ class TracksBridge(
         // новые треки хранилища: файл с тем же содержимым на месте — его и берём
         val known = base.keys
         for (t in store.allTracks) {
-            if (t.deleted || t.id in known) continue
+            if (t.deleted || Ignored.track(t) || t.id in known) continue
             val p = place(t, owner)
             val f = File(dir, p)
             if (p in onDisk && p !in owner && runCatching { sha256(f) == outSha(t, withPoints) }.getOrDefault(false)) {
@@ -260,7 +261,10 @@ class TracksBridge(
 
         // --- папка OsmAnd
         var nWritten = 0; var nMoved = 0; var nRemoved = 0
-        for (path in removes) if (files.remove(File(dir, path))) nRemoved++ else errors += "не удалён $path"
+        for ((id, path) in removes) if (files.remove(File(dir, path))) nRemoved++ else {
+            errors += "не удалён $path"
+            newBase[id] = base.getValue(id).copy(path = path)   // иначе в следующий раз он сошёл бы за новый трек
+        }
         for ((id, from, _) in moves) {
             val t = store.track(id)!!
             owner.remove(from)

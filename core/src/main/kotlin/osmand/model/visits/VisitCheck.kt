@@ -1,5 +1,6 @@
 package osmand.model.visits
 
+import osmand.model.Ignored
 import osmand.model.LogEntry
 import osmand.model.Point
 import osmand.model.PointStatus
@@ -19,10 +20,10 @@ object VisitCheck {
     fun stats(store: DataStore, trackIds: Collection<String>, config: VisitConfig = VisitConfig(),
               progress: (Int) -> Unit = {}): Map<String, Map<String, VisitStats>> {
         val groups = store.allGroups.associateBy { it.id }
-        val points = store.allPoints.filter { !it.deleted && it.groupId?.let { g -> groups[g]?.from } == null }
+        val points = store.allPoints.filter { !it.deleted && it.groupId?.let { g -> groups[g]?.from } == null && !Ignored.point(it, groups) }
         val out = HashMap<String, Map<String, VisitStats>>()
         trackIds.forEachIndexed { i, id ->
-            val t = store.track(id)?.takeIf { !it.deleted && it.kind == TrackKind.RECORDED } ?: return@forEachIndexed
+            val t = store.track(id)?.takeIf { !it.deleted && !Ignored.track(it) && it.kind == TrackKind.RECORDED } ?: return@forEachIndexed
             runCatching {
                 val tl = store.trackFile(t.id).inputStream().buffered().use { GpxReader.readTimeline(it) }
                 val v = VisitFinder.find(points, tl) { VisitRules.radius(it.icon ?: it.groupId?.let { g -> groups[g]?.icon }, config) }
@@ -36,10 +37,11 @@ object VisitCheck {
     /** Предложения из посчитанных визитов: без отклонённых и уже записанных в журнал. */
     fun suggestions(store: DataStore, stats: Map<String, Map<String, VisitStats>>, config: VisitConfig = VisitConfig()): List<Suggestion> {
         val rejected = store.visitDecisions.rejected
+        val groups = store.allGroups.associateBy { it.id }
         return stats.flatMap { (trackId, byPoint) ->
-            if (store.track(trackId)?.deleted != false) return@flatMap emptyList()
+            if (store.track(trackId)?.takeUnless { it.deleted || Ignored.track(it) } == null) return@flatMap emptyList()
             byPoint.mapNotNull { (pid, v) ->
-                val p = store.point(pid)?.takeIf { !it.deleted && it.groupId?.let { g -> store.group(g)?.from } == null } ?: return@mapNotNull null
+                val p = store.point(pid)?.takeIf { !it.deleted && it.groupId?.let { g -> groups[g]?.from } == null && !Ignored.point(it, groups) } ?: return@mapNotNull null
                 if (Suggestion.key(pid, trackId) in rejected) return@mapNotNull null
                 if (p.log.any { it.trackId == trackId }) return@mapNotNull null
                 VisitRules.suggest(p, trackId, v, config)

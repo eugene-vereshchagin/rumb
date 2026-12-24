@@ -50,6 +50,24 @@ class PlacesControllerTest {
         assertTrue(File(dir, "store/points/a.json").readText().contains("\"deleted\": true"))
     }
 
+    /** «Игнор»: папка со вложенными уходит из данных целиком и возвращается на место. */
+    @Test
+    fun ignoreFolderAndBack() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        c.saveGroups(listOf(osmand.model.Group("i", "Импорт"), osmand.model.Group("l", "Импорт/Чужое/Ладога", from = "Друг"), osmand.model.Group("y", "Импорт/Яндекс")), "папки").join()
+        c.savePoints(listOf(point("a").copy(groupId = "l"), point("b").copy(groupId = "y")), "точки").join()
+        c.ignoreFolder("Импорт/Чужое", on = true).join()   // промежуточная папка: самой группы нет
+        val d = c.data.value
+        assertEquals(listOf("b"), d.points.map { it.id }); assertEquals(setOf("i", "y"), d.groups.map { it.id }.toSet())
+        assertEquals(listOf("a"), d.ignored!!.points.map { it.id }); assertEquals("Игнор/Импорт/Чужое/Ладога", d.ignored!!.groups.single().name)
+        assertEquals("Игнор/Импорт/Чужое/Ладога", d.groupById["l"]!!.name)
+        assertEquals(listOf("b"), c.markers(d, emptySet(), 20).map { c.shownPoints[it.id].id })
+        assertTrue("Папка «Импорт/Чужое» — в «Игнор»" in history())
+        c.ignoreFolder("Игнор/Импорт/Чужое", on = false).join()
+        assertNull(c.data.value.ignored); assertEquals(2, c.data.value.points.size)
+        assertEquals("Импорт/Чужое/Ладога", c.data.value.groupById["l"]!!.name)
+    }
+
     @Test
     fun importSortMoveRememberUndo() = runBlocking {
         waitFor("хранилище") { File(dir, "store/.git").isDirectory }

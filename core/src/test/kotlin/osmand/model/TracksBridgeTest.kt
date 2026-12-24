@@ -200,4 +200,42 @@ ${if (wpt) """  <wpt lat="1.5" lon="2.5"><name>Родник</name></wpt>
         assertEquals("<a><wpt", strip("<a><wpt"))
         assertEquals("x<", strip("x<wpt>…</wpt><"))
     }
+
+    /** Больше [TracksBridge.MAX_DELETES] треков уходят в «Игнор» и возвращаются; в хранилище все целы. */
+    @Test fun ignoredFolderLeavesOsmAndAndComesBack() {
+        val ts = (1..5).map { addTrack("Т$it", "Импорт/Чужое", n = it) }
+        val own = addTrack("Свой", "rec", n = 6)
+        bridge().sync()
+        store.change("в игнор") { Ignored.moveTracks(store, "Импорт", Ignored.put("Импорт")).forEach { put(it) } }
+        assertEquals("Игнор/Импорт/Чужое", store.track(ts[0].id)!!.folder)
+        val r = bridge().sync()
+        assertEquals(5, r.removed, r.toString()); assertEquals(0, r.storeDeleted + r.storeNew)
+        assertEquals(listOf("rec/Свой.gpx"), files()); assertTrue(bridge().sync().isEmpty)
+        assertTrue(store.allTracks.none { it.deleted }); assertEquals("rec", store.track(own.id)!!.folder)
+        store.change("обратно") { Ignored.moveTracks(store, "Игнор/Импорт", "Импорт").forEach { put(it) } }
+        assertEquals(5, bridge().sync().written); assertEquals(6, files().size)
+    }
+
+    /** Файл не удалился — в следующий раз он не новый трек. */
+    @Test fun fileThatWouldNotGoIsNotANewTrack() {
+        val t = addTrack("Т", "Чужое"); bridge().sync()
+        store.change("в игнор") { put(t.copy(folder = "Игнор/Чужое")) }
+        val stuck = object : TracksBridge.Files by TracksBridge.Files.PLAIN { override fun remove(file: File) = false }
+        assertEquals(1, TracksBridge(store, osm, baseFile, stuck).sync().errors.size)
+        val r = bridge().sync()
+        assertEquals(0, r.storeNew); assertEquals(1, r.removed); assertEquals(1, store.allTracks.size)
+    }
+
+    /** Папка точек туда и обратно; если прежнее имя за это время занято — точки сливаются в неё. */
+    @Test fun groupsMoveWithNestedAndMergeOnReturn() {
+        val a = Group("a", "Импорт/Чужое"); val b = Group("b", "Импорт/Чужое/Ладога", from = "Друг"); val other = Group("o", "Импорт/Чужоеземье")
+        store.change("г") { put(a); put(b); put(other); put(Point("p", 1.0, 2.0, "П", groupId = "b")) }
+        fun move(f: String, to: String) { val (g, p) = Ignored.moveGroups(store, f, to); store.change("м") { g.forEach { put(it) }; p.forEach { put(it) } } }
+        move("Импорт/Чужое", "Игнор/Импорт/Чужое")
+        assertEquals("Игнор/Импорт/Чужое/Ладога", store.group("b")!!.name); assertEquals("Импорт/Чужоеземье", store.group("o")!!.name)
+        assertTrue(Ignored.point(store.point("p")!!, store.allGroups.associateBy { it.id }))
+        store.change("новая") { put(Group("n", "Импорт/Чужое/Ладога")) }
+        move("Игнор/Импорт/Чужое", "Импорт/Чужое")
+        assertEquals("n", store.point("p")!!.groupId); assertTrue(store.group("b")!!.deleted); assertEquals("Импорт/Чужое", store.group("a")!!.name)
+    }
 }

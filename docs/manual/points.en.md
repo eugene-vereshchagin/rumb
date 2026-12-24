@@ -25,6 +25,12 @@ weight: 70
 
 The folder list, the counts and the list search leave archived points out. At the bottom of a folder there is “Archived: N” with {ui:app_archived_show}. To keep them visible, use the folder's pencil, {ui:app_folder_show_archived}; the setting works on the computer and the phone and does not affect the map.
 
+### The “Игнор” folder {#ignored}
+
+“Игнор” means “ignored”: it is for things you do not want to see but would rather not throw away. Hover over a folder of points or tracks and press {ui:app_ignore}: it goes to “Игнор” with its nested folders. Its items are no longer on the map, in lists, counts, search, the big cleanup or on the phone, but they stay in the storage, and importing them again adds nothing.
+
+To look inside, use the last line of the list, “Игнор”. A folder there has {ui:app_ignore_back}, which puts it back where it was. Single points are moved as usual with {ui:app_to_group}; a track is moved in its card, with the folder field.
+
 ## Several points at once {#batch}
 
 A click on the icon or Ctrl+click checks a point. Checked points get a status in one click; {ui:app_to_group}, {ui:app_add_tag}, {ui:app_cleanup_delete} go through one window; “All found” checks the whole filter result.

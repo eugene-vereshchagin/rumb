@@ -542,7 +542,7 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     LaunchedEffect(s.sharedRepos) { places.setSharedRepos(s.sharedRepos) }
     LaunchedEffect(s.newPointStatus) { screen.places.newStatus = s.newPointStatus }
     // выбранная точка или новая, ещё не сохранённая; в поиске — найденное место
-    val selected = (screen.places.draft ?: screen.places.pointId?.let { id -> data.points.firstOrNull { it.id == id } })
+    val selected = (screen.places.draft ?: screen.places.pointId?.let { id -> data.points.firstOrNull { it.id == id } ?: data.ignored?.points?.firstOrNull { it.id == id } })
         ?.takeIf { screen.panel == Panel.MY_PLACES }
     val found = screen.search.selected?.takeIf { screen.panel == Panel.SEARCH }
     // в «Был тут?» — точка из выбранного предложения

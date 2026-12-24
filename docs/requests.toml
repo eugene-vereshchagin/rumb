@@ -119,6 +119,12 @@ ru = "Обе версии плана маршрута, если его изме�
 en = "Keeping both versions of a route plan changed on two devices: for now you have to pick one."
 
 [[request]]
+page = "points#ignored"
+status = "done"
+ru = "Папка «Игнор» для точек и треков, которые лежат мёртвым грузом и не попадают ни в разбор, ни в подсчёт (24.12.2026)."
+en = "An “Ignored” folder for points and tracks that are just dead weight: left out of sorting and of the counts (24.12.2026)."
+
+[[request]]
 page = "sync#connect"
 status = "open"
 ru = "Вход в GitHub по коду вместо токена."

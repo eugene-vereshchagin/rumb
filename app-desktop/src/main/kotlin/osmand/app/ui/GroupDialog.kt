@@ -41,7 +41,7 @@ import osmand.model.newId
 fun GroupDialog(group: Group?, parent: String?, data: PlacesData, places: PlacesController, onDismiss: () -> Unit, onSaved: (Group) -> Unit = {}) {
     val t = LocalStrings.current
     TrackPopup()
-    val own = remember(data.revision) { data.groups.filter { !it.deleted && it.from == null } }
+    val own = remember(data.revision) { data.allGroups.filter { !it.deleted && it.from == null } }
     var name by remember { mutableStateOf(group?.name?.substringAfterLast('/') ?: "") }
     var path by remember { mutableStateOf(group?.name?.substringBeforeLast('/', "") ?: parent.orEmpty()) }
     var icon by remember { mutableStateOf(group?.icon ?: "special_star") }

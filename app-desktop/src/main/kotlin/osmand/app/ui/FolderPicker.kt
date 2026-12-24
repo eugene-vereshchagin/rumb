@@ -103,7 +103,7 @@ private fun FolderDot(g: Group?) {
 fun GroupPicker(data: PlacesData, groupId: String?, sel: PlacesSelection, places: PlacesController? = null, onPick: (String?) -> Unit) {
     val t = LocalStrings.current
     val counts = remember(data.points) { data.points.groupingBy { it.groupId }.eachCount() }
-    val live = data.groups.filter { !it.deleted }
+    val live = data.allGroups.filter { !it.deleted }
     val current = live.firstOrNull { it.id == groupId }
     var all by remember { mutableStateOf(false) }
     var create by remember { mutableStateOf(false) }

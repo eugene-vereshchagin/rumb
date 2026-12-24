@@ -35,6 +35,13 @@ class VisitCheckTest {
                 val st = VisitCheck.stats(s, listOf("t1"))
                 val sg = VisitCheck.suggestions(s, st)
                 assertEquals(setOf("p1", "p3"), sg.map { it.pointId }.toSet(), sg.toString())
+                // «Игнор»: ни его точек, ни его треков в предложениях нет
+                s.change("игнор") { put(Group("i", "Игнор")); put(s.point("p3")!!.copy(groupId = "i")) }
+                assertEquals(listOf("p1"), VisitCheck.suggestions(s, st).map { it.pointId })
+                assertEquals(setOf("p1"), VisitCheck.stats(s, listOf("t1")).getValue("t1").keys)
+                s.change("игнор") { put(s.point("p3")!!.copy(groupId = null)); put(t.copy(folder = "Игнор/x")) }
+                assertTrue(VisitCheck.suggestions(s, st).isEmpty() && VisitCheck.stats(s, listOf("t1")).isEmpty())
+                s.change("обратно") { put(t) }
                 val p1 = sg.first { it.pointId == "p1" }
                 assertEquals(PointStatus.VERIFIED, p1.to); assertTrue(p1.confident)
                 val before = VisitCheck.apply(s, listOf(p1), "Был тут", { "Был рядом" })
