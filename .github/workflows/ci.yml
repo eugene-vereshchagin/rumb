@@ -168,20 +168,16 @@ jobs:
         working-directory: rumb
         run: |
           . scripts/third-party.lock
-          rel=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))" "$WIN_JDK_RELEASE")
-          get() { # os ext dir
-            url="https://api.adoptium.net/v3/binary/version/$rel/$1/x64/jdk/hotspot/normal/eclipse"
-            sum=$(curl -fsSL "https://api.adoptium.net/v3/assets/release_name/eclipse/$rel?architecture=x64&image_type=jdk&os=$1&jvm_impl=hotspot" \
-              | python3 -c "import json,sys; print(json.load(sys.stdin)['binaries'][0]['package']['checksum'])")
-            curl -fsSLo "/tmp/jdk.$2" "$url"
-            echo "$sum  /tmp/jdk.$2" | sha256sum -c
+          get() { # файл sha256 куда
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/$1" "$WIN_JDK_URL/$1"
+            echo "$2  $RUNNER_TEMP/$1" | sha256sum -c
             mkdir -p "$3"
-            if [ "$2" = zip ]; then unzip -q /tmp/jdk.zip -d "$3"; else tar -xzf /tmp/jdk.tar.gz -C "$3"; fi
+            case $1 in *.zip) unzip -q "$RUNNER_TEMP/$1" -d "$3";; *) tar -xzf "$RUNNER_TEMP/$1" -C "$3";; esac
           }
-          get windows zip /tmp/winjdk
-          get linux tar.gz /tmp/linjdk
-          echo "WIN_JDK=$(ls -d /tmp/winjdk/*)" >> "$GITHUB_ENV"
-          echo "JLINK=$(ls -d /tmp/linjdk/*)/bin/jlink" >> "$GITHUB_ENV"
+          get "$WIN_JDK_WINDOWS" "$WIN_JDK_WINDOWS_SHA256" "$RUNNER_TEMP/winjdk"
+          get "$WIN_JDK_LINUX" "$WIN_JDK_LINUX_SHA256" "$RUNNER_TEMP/linjdk"
+          echo "WIN_JDK=$(ls -d "$RUNNER_TEMP"/winjdk/*)" >> "$GITHUB_ENV"
+          echo "JLINK=$(ls -d "$RUNNER_TEMP"/linjdk/*)/bin/jlink" >> "$GITHUB_ENV"
       - name: Переносная сборка (zip)
         working-directory: rumb
         run: scripts/package-windows.sh
