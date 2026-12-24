@@ -68,6 +68,30 @@ class PlacesControllerTest {
         assertEquals("Импорт/Чужое/Ладога", c.data.value.groupById["l"]!!.name)
     }
 
+    /** Пачка треков: цвет и папка, отмена возвращает только своё, опустевшая папка остаётся. */
+    @Test
+    fun bulkTracksColorMoveUndo() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        val gpx = File(dir, "t.gpx").apply { writeText("<gpx version=\"1.1\"><trk><trkseg><trkpt lat=\"1\" lon=\"1\"/><trkpt lat=\"1\" lon=\"2\"/></trkseg></trk></gpx>") }
+        val id = c.saveRecordedTrack(gpx, "Т")!!
+        val t = osmand.app.i18n.Strings.load("ru")
+        fun now() = c.data.value.tracks.single { it.id == id }
+        val home = now().folder
+        val sel = osmand.app.ui.PlacesSelection()
+        with(osmand.app.ui.PlacesBulkForTest) { color(sel, c, listOf(now()), "#a71de1") }
+        waitFor("цвет") { now().color == "#a71de1" }
+        assertEquals(0xFFA71DE1.toInt(), PlacesController.trackColor(now()))
+        val undoColor = sel.undo!!
+        with(osmand.app.ui.PlacesBulkForTest) { move(sel, c, listOf(now()), "Походы", t) }
+        waitFor("папка") { now().folder == "Походы" }
+        assertTrue(home in c.data.value.trackFolders)
+        undoColor.undo()
+        waitFor("отмена цвета") { now().color == null }
+        assertEquals("Походы", now().folder)
+        sel.undo!!.undo()
+        waitFor("отмена папки") { now().folder == home }
+    }
+
     @Test
     fun importSortMoveRememberUndo() = runBlocking {
         waitFor("хранилище") { File(dir, "store/.git").isDirectory }

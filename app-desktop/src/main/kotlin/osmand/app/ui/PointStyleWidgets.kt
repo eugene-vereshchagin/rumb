@@ -61,7 +61,7 @@ import osmand.app.places.Translit
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ColorRow(title: String, color: String?, groupColor: String?, data: PlacesData, onSelect: (String?) -> Unit) {
+fun ColorRow(title: String, color: String?, groupColor: String?, data: PlacesData, baseHint: String = "app_color_of_group", onSelect: (String?) -> Unit) {
     val current = MarkerIcons.parseColor(color)
     val palette = MarkerIcons.PALETTE.mapNotNull(MarkerIcons::parseColor)
     // свои цвета — по частоте, кроме совпадающих с палитрой
@@ -73,7 +73,7 @@ fun ColorRow(title: String, color: String?, groupColor: String?, data: PlacesDat
         Spacer(Modifier.height(6.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val groupArgb = MarkerIcons.parseColor(groupColor) ?: MarkerIcons.DEFAULT_COLOR
-            Hint(tr("app_color_of_group")) { Swatch(groupArgb, current == null, ofGroup = true) { onSelect(null) } }
+            Hint(tr(baseHint)) { Swatch(groupArgb, current == null, ofGroup = true) { onSelect(null) } }
             (palette + own).forEach { c ->
                 Swatch(c, current != null && (current or 0xFF000000.toInt()) == c) { onSelect(MarkerIcons.formatColor(c)) }
             }

@@ -515,7 +515,8 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
         linesRev++
     }
     // выбранный трек — поверх остальных, толще и с тёмной обводкой
-    val selTrack = screen.places.trackId?.takeIf { screen.panel == Panel.MY_PLACES }
+    val selTrack = (screen.places.trackId ?: screen.places.focus?.takeIf { id -> screen.places.pointId == null && data.tracks.any { it.id == id } })
+        ?.takeIf { screen.panel == Panel.MY_PLACES }
     // в «Большой чистке» на вкладке «Треки» — выбранные треки (план и запись по нему)
     val cleanupTracks = screen.cleanup.tracksShown.takeIf { screen.panel == Panel.VISITS && screen.cleanup.tab == 4 }.orEmpty()
     LaunchedEffect(selTrack, cleanupTracks, linesRev, px, s.trackColoring) {
@@ -549,6 +550,8 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     val visit = screen.visits.shown?.takeIf { screen.panel == Panel.VISITS && screen.cleanup.tab == 0 }?.let { v -> data.points.firstOrNull { it.id == v.pointId } }
     // в «Стоянках» — место выбранной стоянки
     val stop = screen.cleanup.stopShown?.takeIf { screen.panel == Panel.VISITS && screen.cleanup.tab == 3 }
+    // показанная из списка точек (без карточки) — только кольцо, тащить её нельзя
+    val focused = screen.places.focus?.takeIf { selected == null && screen.places.trackId == null && screen.panel == Panel.MY_PLACES }?.let { id -> data.points.firstOrNull { it.id == id } }
     // у булавок кольцо — вокруг головки, а не на острие (как в MarkerIcons.render: головка на 0.95 размера выше)
     val ringLift = if (ownPin) (s.pointSize * px * 0.95f).toInt() else 0
     // выбранную точку можно тащить мышью; пока не сохранили — кольцо на новом месте и пунктир от старого
@@ -570,11 +573,12 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
         }
         map.setLayer("cleanup-dupes", emptyList(), dots, osmand.bridge.LayerOrder.TARGETS)
     }
-    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, moved, found, visit?.id, stop, dupFocus?.id, px, ringLift) {
+    LaunchedEffect(selected?.id, selected?.lat, selected?.lon, moved, focused, found, visit?.id, stop, dupFocus?.id, px, ringLift) {
         when {
             selected != null -> (moved ?: (selected.lat to selected.lon)).let { (la, lo) ->
                 map.setHighlight(la, lo, MarkerIcons.ring((44 * px).toInt(), 0xFF2E6B4F.toInt(), if (moved != null) 0 else ringLift))
             }
+            focused != null -> map.setHighlight(focused.lat, focused.lon, MarkerIcons.ring((44 * px).toInt(), 0xFF2E6B4F.toInt(), ringLift))
             visit != null -> map.setHighlight(visit.lat, visit.lon, MarkerIcons.ring((44 * px).toInt(), 0xFFD84315.toInt(), ringLift))
             found != null -> map.setHighlight(found.lat, found.lon, MarkerIcons.pin((30 * px).toInt(), 0xFFD84315.toInt()))
             stop != null -> map.setHighlight(stop.first, stop.second, MarkerIcons.pin((30 * px).toInt(), 0xFFD84315.toInt()))

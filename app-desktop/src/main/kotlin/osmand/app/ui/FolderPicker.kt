@@ -146,7 +146,9 @@ fun GroupPicker(data: PlacesData, groupId: String?, sel: PlacesSelection, places
 @Composable
 fun FolderDialog(
     title: String, live: List<Group>, counts: Map<String?, Int>, selected: String?,
-    onDismiss: () -> Unit, onNew: (() -> Unit)? = null, onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit, onNew: (() -> Unit)? = null,
+    /** Цветные кружки папок (у папок треков цвета нет) и название строки «без папки». */
+    dots: Boolean = true, none: String? = null, onSelect: (String?) -> Unit,
 ) {
     val t = LocalStrings.current
     TrackPopup()
@@ -172,10 +174,10 @@ fun FolderDialog(
                 // постоянная высота: окно не прыгает при поиске и раскрытии
                 LazyColumn(Modifier.height(400.dp)) {
                     if (q.isEmpty()) item(key = "none") {
-                        FolderLine(t("app_no_group"), null, null, counts[null] ?: 0, 0, selected == null, null, dot = false) { onSelect(null) }
+                        FolderLine(none ?: t("app_no_group"), null, null, counts[null] ?: 0, 0, selected == null, null, dot = false) { onSelect(null) }
                     }
                     items(rows, key = { it.path }) { r ->
-                        FolderLine(r.path.substringAfterLast('/'), if (q.isEmpty()) null else r.group?.parents?.ifEmpty { null }, r.group,
+                        FolderLine(r.path.substringAfterLast('/'), if (q.isEmpty()) null else r.group?.parents?.ifEmpty { null }, r.group.takeIf { dots },
                             counts[r.group?.id].takeIf { r.group != null }, r.depth, r.group != null && r.group.id == selected,
                             if (r.hasChildren) (r.path in open) else null, onToggle = { toggle(r.path) }) {
                             if (r.group != null) onSelect(r.group.id) else toggle(r.path)

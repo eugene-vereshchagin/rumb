@@ -116,6 +116,8 @@ data class SharedRepo(val id: String, val name: String, val url: String) {
  */
 object SharedIds {
     fun wrap(repo: String, id: String) = "s~$repo~$id"
+    /** Общий репозиторий, из которого запись или папка; null — своя. */
+    fun repo(id: String?): String? = id?.let { unwrap(it)?.first }
     fun unwrap(id: String): Pair<String, String>? {
         if (!id.startsWith("s~")) return null
         val rest = id.substring(2)
@@ -612,6 +614,22 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         publish()
     }
 
+    /**
+     * Несколько треков одним коммитом (свои); из общих репозиториев — по одному. Папка, из которой
+     * унесли последний трек, остаётся: если записи о ней нет (от старой программы), она заводится.
+     */
+    fun saveTracks(list: List<Track>, message: String) = scope.launch {
+        val (own, other) = list.partition { SharedIds.unwrap(it.id) == null }
+        store?.takeIf { own.isNotEmpty() }?.let { s ->
+            val recorded = s.allTrackFolders.filter { !it.deleted }.map { it.name }
+            val folders = own.filter { t -> s.track(t.id)?.folder != t.folder }.flatMap { t -> listOfNotNull(s.track(t.id)?.folder, t.folder) }
+                .distinct().filter { it.isNotEmpty() && it !in recorded }
+            s.change(message) { own.forEach { put(it) }; folders.forEach { put(osmand.model.TrackFolders.record(it)) } }
+        }
+        other.forEach { saveTrack(it, message).join() }
+        publish()
+    }
+
     /** План маршрута из GPX [gpx]: новый трек-план или новое содержимое существующего [id]. */
     fun savePlanTrack(id: String, name: String, gpx: java.io.File) = scope.launch {
         val s = store ?: return@launch
@@ -1096,7 +1114,7 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         val owners = ArrayList<Pair<String, MapTrackLine>>()
         val out = d.tracks.filter { it.id in visible }.flatMap { t ->
             val shape = runCatching { geometry.load(fileOf(t.id) ?: s.trackFile(t.id), t.sha256) }.getOrNull() ?: return@flatMap emptyList()
-            val color = if (t.kind == osmand.model.TrackKind.PLAN) PLAN_COLOR else TRACK_COLOR
+            val color = trackColor(t)
             shape.segments.map { (xs, ys) -> MapTrackLine(id++, xs, ys, color, widthPx).also { owners += t.id to it } }
         }
         shownLines = owners
@@ -1171,5 +1189,8 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
     companion object {
         const val TRACK_COLOR = 0xFFE5397A.toInt()
         const val PLAN_COLOR = 0xFF3D7BE5.toInt()
+
+        /** Цвет линии трека: свой или обычный для вида. */
+        fun trackColor(t: Track): Int = MarkerIcons.parseColor(t.color) ?: if (t.kind == osmand.model.TrackKind.PLAN) PLAN_COLOR else TRACK_COLOR
     }
 }
