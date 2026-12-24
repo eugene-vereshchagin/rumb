@@ -56,6 +56,7 @@ import osmand.app.places.PlacesController
 import osmand.app.places.PlacesData
 import osmand.app.places.Translit
 import osmand.model.Group
+import osmand.model.Roots
 
 /** Имя папки без родительских: «Импорт/Чужие треки/ladoga» → «ladoga». */
 val Group.leaf: String get() = name.substringAfterLast('/')
@@ -63,15 +64,14 @@ val Group.leaf: String get() = name.substringAfterLast('/')
 /** Папки над этой: «Импорт › Чужие треки»; у папки в корне — пусто. */
 val Group.parents: String get() = name.substringBeforeLast('/', "").replace("/", " › ")
 
-internal fun isImportFolder(path: String) = path == IMPORT_GROUP_NAME || path.startsWith("$IMPORT_GROUP_NAME/")
-
 /**
  * Папки быстрыми кнопками: недавно выбранные, затем самые наполненные из корня. Вложенные и
  * «Импорт» сами сюда не лезут — они в окне со всеми папками. Текущей [current] здесь нет.
  */
 internal fun quickFolders(live: List<Group>, counts: Map<String?, Int>, recent: List<String>, current: String?, max: Int = 4): List<Group> {
     val byId = live.associateBy { it.id }
-    val top = live.filter { '/' !in it.name && !isImportFolder(it.name) }.sortedByDescending { counts[it.id] ?: 0 }
+    val imports = Roots(live).importGroups
+    val top = live.filter { '/' !in it.name && !imports.has(it.name) }.sortedByDescending { counts[it.id] ?: 0 }
     return (recent.mapNotNull { byId[it] } + top).distinctBy { it.id }.filter { it.id != current }.take(max)
 }
 
@@ -83,7 +83,8 @@ internal fun folderTree(live: List<Group>, open: Set<String>): List<FolderRow> {
     val byPath = live.associateBy { it.name }
     val paths = live.flatMap { it.name.split('/').runningReduce { a, b -> "$a/$b" } }.distinct()
     val parents = paths.mapNotNull { p -> p.substringBeforeLast('/', "").ifEmpty { null } }.toSet()
-    return paths.sortedWith(compareBy<String> { isImportFolder(it) }.thenBy { it.lowercase().replace('/', '\u0001') })
+    val imports = Roots(live).importGroups
+    return paths.sortedWith(compareBy<String> { imports.has(it) }.thenBy { it.lowercase().replace('/', '\u0001') })
         .filter { p -> p.split('/').runningReduce { a, b -> "$a/$b" }.dropLast(1).all { it in open } }
         .map { FolderRow(it, byPath[it], it.count { c -> c == '/' }, it in parents) }
 }
@@ -134,7 +135,7 @@ fun GroupPicker(data: PlacesData, groupId: String?, sel: PlacesSelection, places
     }
     // новая папка — рядом с текущей (не внутри «Импорт»: туда своё не кладут); сразу выбрана
     if (create && places != null) {
-        val cur = current?.takeIf { it.from == null && !isImportFolder(it.name) }
+        val cur = current?.takeIf { it.from == null && !data.roots.importGroups.has(it.name) }
         GroupDialog(null, cur?.name?.substringBeforeLast('/', "").orEmpty(), data, places, onDismiss = { create = false }) { g -> create = false; pick(g.id) }
     }
     if (all) FolderDialog(t("shared_string_group"), live, counts, groupId, onDismiss = { all = false },

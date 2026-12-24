@@ -95,6 +95,8 @@ data class Group(
     val deleted: Boolean = false,
     /** Данные друга: от кого (такие точки «Был тут?» не трогает). */
     val from: String? = null,
+    /** Особая папка ([FolderRole]); имя у неё любое. */
+    val role: String? = null,
 )
 
 /**
@@ -102,7 +104,13 @@ data class Group(
  * трек ([Track.folder]) — путь тот же, что [name] («/» между уровнями). См. [TrackFolders].
  */
 @Serializable
-data class TrackFolder(val id: String, val name: String, val deleted: Boolean = false)
+data class TrackFolder(
+    val id: String,
+    val name: String,
+    val deleted: Boolean = false,
+    /** Особая папка ([FolderRole]); имя у неё любое. */
+    val role: String? = null,
+)
 
 /** Вид трека: пройденный (запись) или план. */
 @Serializable

@@ -59,7 +59,7 @@ class PlacesControllerTest {
         c.ignoreFolder("Импорт/Чужое", on = true).join()   // промежуточная папка: самой группы нет
         val d = c.data.value
         assertEquals(listOf("b"), d.points.map { it.id }); assertEquals(setOf("i", "y"), d.groups.map { it.id }.toSet())
-        assertEquals(listOf("a"), d.ignored!!.points.map { it.id }); assertEquals("Игнор/Импорт/Чужое/Ладога", d.ignored!!.groups.single().name)
+        assertEquals(listOf("a"), d.ignored!!.points.map { it.id }); assertEquals("Игнор/Импорт/Чужое/Ладога", d.ignored!!.groups.single { it.role == null }.name)
         assertEquals("Игнор/Импорт/Чужое/Ладога", d.groupById["l"]!!.name)
         assertEquals(listOf("b"), c.markers(d, emptySet(), 20).map { c.shownPoints[it.id].id })
         assertTrue("Папка «Импорт/Чужое» — в «Игнор»" in history())
@@ -119,7 +119,12 @@ class PlacesControllerTest {
         c.saveTrack(c.data.value.tracks.single().copy(folder = ""), "в корень").join()
         assertEquals(listOf("Архив/Импорт"), c.data.value.trackFolders)
         c.ignoreTrackFolder("Архив/Импорт", on = true).join()
-        assertTrue(c.data.value.trackFolders.isEmpty()); assertEquals(listOf("Игнор/Архив/Импорт"), c.data.value.ignored!!.trackFolders)
+        assertTrue(c.data.value.trackFolders.isEmpty()); assertEquals(listOf("Игнор", "Игнор/Архив/Импорт"), c.data.value.ignored!!.trackFolders)
+        c.deleteTrackFolder("Игнор").join(); assertTrue(c.data.value.trackFolders.isEmpty())   // не пуст — нельзя
+        // переименованный «Игнор» остаётся «Игнором»
+        c.renameTrackFolder("Игнор", "Чулан").join(); assertTrue(c.data.value.trackFolders.isEmpty())
+        assertEquals(listOf("Чулан", "Чулан/Архив/Импорт"), c.data.value.ignored!!.trackFolders)
+        c.renameTrackFolder("Чулан", "Игнор").join()
         c.ignoreTrackFolder("Игнор/Архив/Импорт", on = false).join()
         c.deleteTrackFolder("Архив/Импорт").join(); assertTrue(c.data.value.trackFolders.isEmpty())
     }

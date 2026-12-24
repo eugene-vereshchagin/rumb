@@ -23,7 +23,9 @@ import osmand.model.Track
 import osmand.model.importer.ImportProgress
 import osmand.model.importer.ImportReport
 import osmand.model.importer.OsmAndImporter
+import osmand.model.groupRoot
 import osmand.model.store.DataStore
+import osmand.model.trackRoot
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.hypot
@@ -40,7 +42,10 @@ data class PlacesData(
     val allGroups: List<Group> = groups,
     /** Свои папки треков из хранилища, в том числе пустые. */
     val trackFolders: List<String> = emptyList(),
+    val folderRecords: List<osmand.model.TrackFolder> = emptyList(),
 ) {
+    /** Особые папки — по отметкам в данных. */
+    val roots: osmand.model.Roots by lazy { osmand.model.Roots(allGroups, folderRecords) }
     val groupById: Map<String, Group> by lazy { allGroups.associateBy { it.id } }
     fun group(p: Point) = p.groupId?.let { groupById[it] }
 }
@@ -205,25 +210,27 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
 
     private fun publish() {
         val s = store ?: return
+        osmand.model.Roots.upgrade(s)
         val sp = ArrayList<Point>(); val sg = ArrayList<Group>(); val st = ArrayList<Track>()
         for ((repo, ss) in shared) {
             val name = sharedNames[repo] ?: repo
             sg += Group(SharedIds.wrap(repo, ""), name, from = name)
-            ss.allGroups.filter { !it.deleted }.forEach { g -> sg += g.copy(id = SharedIds.wrap(repo, g.id), name = "$name/${g.name}", from = name) }
+            ss.allGroups.filter { !it.deleted }.forEach { g -> sg += g.copy(id = SharedIds.wrap(repo, g.id), name = "$name/${g.name}", from = name, role = null) }
             ss.allPoints.filter { !it.deleted }.forEach { p -> sp += p.copy(id = SharedIds.wrap(repo, p.id), groupId = SharedIds.wrap(repo, p.groupId ?: "")) }
             ss.allTracks.filter { !it.deleted }.forEach { t -> st += t.copy(id = SharedIds.wrap(repo, t.id), folder = if (t.folder.isEmpty()) name else "$name/${t.folder}") }
         }
-        val byId = s.allGroups.associateBy { it.id }
+        val roots = osmand.model.Roots.of(s)
+        val records = s.allTrackFolders.filter { !it.deleted }
         val groups = (s.allGroups.filter { !it.deleted } + sg).sortedBy { it.name.lowercase() }
-        val (offG, onG) = groups.partition { SharedIds.unwrap(it.id) == null && Ignored.folder(it.name) }
-        val (offP, onP) = s.allPoints.filter { !it.deleted }.partition { Ignored.point(it, byId) }
-        val (offT, onT) = s.allTracks.filter { !it.deleted }.partition { Ignored.track(it) }
-        val (offF, onF) = osmand.model.TrackFolders.all(s).partition { Ignored.folder(it) }
+        val (offG, onG) = groups.partition { SharedIds.unwrap(it.id) == null && roots.ignoredGroups.has(it.name) }
+        val (offP, onP) = s.allPoints.filter { !it.deleted }.partition { roots.ignored(it) }
+        val (offT, onT) = s.allTracks.filter { !it.deleted }.partition { roots.ignored(it) }
+        val (offF, onF) = osmand.model.TrackFolders.all(s).partition { roots.ignoredTracks.has(it) }
         val rev = _data.value.revision + 1
         _data.value = PlacesData(
-            points = onP + sp, groups = onG, tracks = onT + st, revision = rev, allGroups = groups, trackFolders = onF,
-            ignored = if (offP.isEmpty() && offT.isEmpty() && offG.isEmpty() && offF.isEmpty()) null
-                else PlacesData(offP, offG, offT, rev, allGroups = groups, trackFolders = offF),
+            points = onP + sp, groups = onG, tracks = onT + st, revision = rev, allGroups = groups, trackFolders = onF, folderRecords = records,
+            ignored = if (offP.isEmpty() && offT.isEmpty() && offG.all { it.role == osmand.model.FolderRole.IGNORED } && offF.all { it in roots.ignoredTracks.paths }) null
+                else PlacesData(offP, offG, offT, rev, allGroups = groups, trackFolders = offF, folderRecords = records),
         )
         statusChanged()
         // статус точки поменяли руками — предложения пересчитать
@@ -636,8 +643,9 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
 
     /** «Был тут?» по одному треку: визиты добавляются к уже посчитанным. */
     private suspend fun checkTrack(s: DataStore, tr: Track) {
+        val roots = osmand.model.Roots.of(s)
         val groups = s.allGroups.associateBy { it.id }
-        val points = s.allPoints.filter { !it.deleted && it.groupId?.let { g -> groups[g]?.from } == null && !Ignored.point(it, groups) }
+        val points = s.allPoints.filter { !it.deleted && it.groupId?.let { g -> groups[g]?.from } == null && !roots.ignored(it) }
         val v = withContext(Dispatchers.Default) {
             runCatching {
                 val tl = s.trackFile(tr.id).inputStream().buffered().use { osmand.model.gpx.GpxReader.readTimeline(it) }
@@ -661,28 +669,36 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
     /** Папку точек [path] (со вложенными) — в «Игнор» ([on]) или обратно на прежнее место. */
     fun ignoreFolder(path: String, on: Boolean) = scope.launch {
         val s = store ?: return@launch
-        val (g, p) = Ignored.moveGroups(s, path, if (on) Ignored.put(path) else Ignored.back(path))
-        if (g.isNotEmpty()) s.change(ignoreMessage("Папка", path, on)) { g.forEach { put(it) }; p.forEach { put(it) } }
+        val root = osmand.model.Roots.of(s).ignoredGroups
+        val (g, p) = Ignored.moveGroups(s, path, if (on) root.put(path) else root.back(path))
+        if (g.isNotEmpty()) s.change(ignoreMessage("Папка", path, on, root)) {
+            if (on) groupRoot(s, osmand.model.FolderRole.IGNORED)
+            g.forEach { put(it) }; p.forEach { put(it) }
+        }
         publish()
     }
 
     /** То же с папкой треков. */
     fun ignoreTrackFolder(path: String, on: Boolean) = scope.launch {
         val s = store ?: return@launch
-        moveTrackFolder(s, path, if (on) Ignored.put(path) else Ignored.back(path), ignoreMessage("Папка треков", path, on))
+        val root = osmand.model.Roots.of(s).ignoredTracks
+        moveTrackFolder(s, path, if (on) root.put(path) else root.back(path), ignoreMessage("Папка треков", path, on, root), ignore = on)
         publish()
     }
 
-    private fun moveTrackFolder(s: DataStore, from: String, to: String, message: String) {
+    private fun moveTrackFolder(s: DataStore, from: String, to: String, message: String, ignore: Boolean = false) {
         val tracks = Ignored.moveTracks(s, from, to)
         val folders = osmand.model.TrackFolders.move(s, from, to)
-        if (tracks.isNotEmpty() || folders.isNotEmpty()) s.change(message) { tracks.forEach { put(it) }; folders.forEach { put(it) } }
+        if (tracks.isNotEmpty() || folders.isNotEmpty()) s.change(message) {
+            if (ignore) trackRoot(s, osmand.model.FolderRole.IGNORED)
+            tracks.forEach { put(it) }; folders.forEach { put(it) }
+        }
     }
 
     /** Новая папка треков (пустая); уже есть — ничего. */
     fun newTrackFolder(path: String) = scope.launch {
         val p = osmand.model.TrackFolders.clean(path)
-        if (p.isNotEmpty()) store?.change("Папка треков «$p»: новая") { put(osmand.model.TrackFolders.record(p)) }
+        if (p.isNotEmpty() && p !in store?.let { osmand.model.TrackFolders.all(it) }.orEmpty()) store?.change("Папка треков «$p»: новая") { put(osmand.model.TrackFolders.record(p)) }
         publish()
     }
 
@@ -697,19 +713,19 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
     /** Удалить пустую папку треков; с треками внутри — нельзя. */
     fun deleteTrackFolder(path: String) = scope.launch {
         val s = store ?: return@launch
-        if (s.allTracks.none { !it.deleted && it.folder == path }) s.allTrackFolders.filter { !it.deleted && it.name == path }
+        if (osmand.model.TrackFolders.removable(s, path)) s.allTrackFolders.filter { !it.deleted && it.name == path }
             .takeIf { it.isNotEmpty() }?.let { l -> s.change("Папка треков «$path»: удалена") { l.forEach { put(it.copy(deleted = true)) } } }
         publish()
     }
 
-    private fun ignoreMessage(what: String, path: String, on: Boolean) =
-        if (on) "$what «$path» — в «Игнор»" else "$what «${Ignored.back(path)}» — обратно из «Игнора»"
+    private fun ignoreMessage(what: String, path: String, on: Boolean, root: osmand.model.FolderRoot) =
+        if (on) "$what «$path» — в «${root.main}»" else "$what «${root.back(path)}» — обратно из «${root.main}»"
 
     fun saveGroup(g: Group, message: String) = scope.launch {
         val u = SharedIds.unwrap(g.id)
         if (u != null) {
             if (u.second.isNotEmpty()) shared[u.first]?.change(message) {
-                put(g.copy(id = u.second, name = g.name.substringAfter('/'), from = null))
+                put(g.copy(id = u.second, name = g.name.substringAfter('/'), from = null, role = shared[u.first]?.group(u.second)?.role))
             }
         } else store?.change(message) { put(g) }
         publish()
@@ -728,10 +744,11 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         if (_visits.value.running) return
         scope.launch {
             val s = store ?: return@launch
+            val roots = osmand.model.Roots.of(s)
             val groups = s.allGroups.associateBy { it.id }
             // точки друзей — не мои планы: «Был тут?» их не трогает
-            val points = s.allPoints.filter { !it.deleted && it.groupId?.let { g -> groups[g]?.from } == null && !Ignored.point(it, groups) }
-            val tracks = s.allTracks.filter { !it.deleted && !Ignored.track(it) && it.kind == osmand.model.TrackKind.RECORDED }
+            val points = s.allPoints.filter { !it.deleted && it.groupId?.let { g -> groups[g]?.from } == null && !roots.ignored(it) }
+            val tracks = s.allTracks.filter { !it.deleted && !roots.ignored(it) && it.kind == osmand.model.TrackKind.RECORDED }
             val files = tracks.associate { it.id to s.trackFile(it.id) }
             _visits.value = _visits.value.copy(running = true, done = 0, total = tracks.size)
             val result = withContext(Dispatchers.Default) {
@@ -755,12 +772,13 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
 
     /** Предложения из посчитанных визитов при текущих статусах, без отклонённых и уже записанных в журнал. */
     private fun suggestions(s: DataStore): List<osmand.model.visits.Suggestion> {
+        val roots = osmand.model.Roots.of(s)
         val rejected = s.visitDecisions.rejected
         val groups = s.allGroups.associateBy { it.id }
         return visitStats.flatMap { (trackId, byPoint) ->
-            if (s.track(trackId)?.takeUnless { it.deleted || Ignored.track(it) } == null) return@flatMap emptyList()
+            if (s.track(trackId)?.takeUnless { it.deleted || roots.ignored(it) } == null) return@flatMap emptyList()
             byPoint.mapNotNull { (pid, v) ->
-                val p = s.point(pid)?.takeIf { !it.deleted && it.groupId?.let { g -> groups[g]?.from } == null && !Ignored.point(it, groups) } ?: return@mapNotNull null
+                val p = s.point(pid)?.takeIf { !it.deleted && it.groupId?.let { g -> groups[g]?.from } == null && !roots.ignored(it) } ?: return@mapNotNull null
                 if (osmand.model.visits.Suggestion.key(pid, trackId) in rejected) return@mapNotNull null
                 if (p.log.any { it.trackId == trackId }) return@mapNotNull null
                 osmand.model.visits.VisitRules.suggest(p, trackId, v, visitConfig)
@@ -911,7 +929,8 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         if (_stops.value.running) return
         scope.launch {
             val s = store ?: return@launch
-            val tracks = s.allTracks.filter { !it.deleted && !Ignored.track(it) && it.kind == osmand.model.TrackKind.RECORDED }
+            val roots = osmand.model.Roots.of(s)
+            val tracks = s.allTracks.filter { !it.deleted && !roots.ignored(it) && it.kind == osmand.model.TrackKind.RECORDED }
             val files = tracks.associate { it.id to s.trackFile(it.id) }
             _stops.value = _stops.value.copy(running = true, done = 0, total = tracks.size)
             val found = withContext(Dispatchers.Default) {
@@ -971,7 +990,8 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         if (_plans.value.running) return
         scope.launch {
             val s = store ?: return@launch
-            val live = s.allTracks.filter { !it.deleted && !Ignored.track(it) }
+            val roots = osmand.model.Roots.of(s)
+            val live = s.allTracks.filter { !it.deleted && !roots.ignored(it) }
             val plans = live.filter { it.kind == osmand.model.TrackKind.PLAN }
             val recs = live.filter { it.kind == osmand.model.TrackKind.RECORDED }
             _plans.value = _plans.value.copy(running = true, done = 0, total = plans.size)
@@ -1089,11 +1109,12 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
      */
     suspend fun coverage(): List<Pair<Double, Double>> = withContext(ioDispatcher) {
         val s = store ?: return@withContext emptyList()
+        val roots = osmand.model.Roots.of(s)
         val cells = HashMap<Long, Pair<Double, Double>>()
         fun add(x: Int, y: Int) { cells.putIfAbsent((x.toLong() shr 18 shl 20) or (y.toLong() shr 18), MercatorMath.lat(y) to MercatorMath.lon(x)) }
         val groups = s.allGroups.associateBy { it.id }
-        s.allPoints.filter { !it.deleted && !Ignored.point(it, groups) }.forEach { add(MercatorMath.x31(it.lon), MercatorMath.y31(it.lat)) }
-        s.allTracks.filter { !it.deleted && !Ignored.track(it) }.forEach { t ->
+        s.allPoints.filter { !it.deleted && !roots.ignored(it) }.forEach { add(MercatorMath.x31(it.lon), MercatorMath.y31(it.lat)) }
+        s.allTracks.filter { !it.deleted && !roots.ignored(it) }.forEach { t ->
             val shape = runCatching { geometry.load(fileOf(t.id) ?: s.trackFile(t.id), t.sha256) }.getOrNull() ?: return@forEach
             for ((xs, ys) in shape.segments) for (i in xs.indices) add(xs[i], ys[i])
         }

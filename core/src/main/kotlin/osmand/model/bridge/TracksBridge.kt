@@ -6,15 +6,16 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
+import osmand.model.FolderRole
 import osmand.model.Group
-import osmand.model.Ignored
 import osmand.model.LogEntry
+import osmand.model.Roots
 import osmand.model.Track
 import osmand.model.TrackFolders
 import osmand.model.TrackKind
-import osmand.model.cleanup.ImportSort
 import osmand.model.gpx.GpxReader
 import osmand.model.importer.OsmAndImporter
+import osmand.model.groupRoot
 import osmand.model.newId
 import osmand.model.store.DataStore
 import java.io.File
@@ -115,6 +116,8 @@ class TracksBridge(
     }
 
     private fun syncImpl(): Report {
+        Roots.upgrade(store)
+        val roots = Roots.of(store)
         val base = loadBase(baseFile)
         val hadDir = dir.isDirectory
         val onDisk = scan()
@@ -148,7 +151,7 @@ class TracksBridge(
         val wptEdits = ArrayList<Pair<Track, String>>()   // пройденный трек изменён в OsmAnd: искать новые <wpt>
 
         for ((id, e) in base) {
-            val t = store.track(id)?.takeUnless { it.deleted || Ignored.track(it) }   // «Игнора» в OsmAnd нет
+            val t = store.track(id)?.takeUnless { it.deleted || roots.ignored(it) }   // «Игнора» в OsmAnd нет
             val path = cur[id]
             if (t == null) {
                 if (path != null) removes += id to path
@@ -187,7 +190,7 @@ class TracksBridge(
         // новые треки хранилища: файл с тем же содержимым на месте — его и берём
         val known = base.keys
         for (t in store.allTracks) {
-            if (t.deleted || Ignored.track(t) || t.id in known) continue
+            if (t.deleted || roots.ignored(t) || t.id in known) continue
             val p = place(t, owner)
             val f = File(dir, p)
             if (p in onDisk && p !in owner && runCatching { sha256(f) == outSha(t, withPoints) }.getOrDefault(false)) {
@@ -234,8 +237,7 @@ class TracksBridge(
                 }
                 for (t in deleted) put(t.copy(deleted = true, log = t.log + LogEntry(now, "удалён в OsmAnd ($who)")))
                 var importGroup: Group? = null
-                fun importGroup(): Group = importGroup ?: (store.allGroups.firstOrNull { !it.deleted && it.name == ImportSort.TRACK_POINTS }
-                    ?: Group(id = newId(), name = ImportSort.TRACK_POINTS).also { put(it) }).also { importGroup = it }
+                fun importGroup(): Group = importGroup ?: groupRoot(store, FolderRole.TRACK_POINTS).also { importGroup = it }
                 for ((t, add) in newWpts) {
                     for (p in OsmAndImporter.trackPoints(t, add, importGroup().id))
                         put(p.copy(log = p.log + LogEntry(now, "путевая точка трека «${t.name}», добавлена в OsmAnd ($who)")))
@@ -315,13 +317,14 @@ class TracksBridge(
      * папки OsmAnd — следы прежних имён, а не данные. Пропало сразу много — создать заново.
      */
     private fun syncFolders(hadDir: Boolean): Int {
+        val roots = Roots.of(store)
         val file = File(baseFile.parentFile, baseFile.nameWithoutExtension + "-folders.json")
         val names = ListSerializer(String.serializer())
         val base = if (file.isFile) runCatching { DataStore.json.decodeFromString(names, file.readText()).toSet() }.getOrNull() else null
         fun path(d: File) = d.relativeTo(dir).path.replace(File.separatorChar, '/')
         fun dirs() = if (!dir.isDirectory) emptyList() else dir.walkBottomUp().onEnter { d -> d == dir || (!d.name.startsWith(".") && !(d.parentFile == dir && d.name in skipFolders)) }
             .filter { it.isDirectory && it != dir }.toList()
-        fun wanted() = TrackFolders.all(store).filterNot { Ignored.folder(it) }.mapTo(HashSet()) { TrackFolders.clean(it) }
+        fun wanted() = TrackFolders.all(store).filterNot { roots.ignoredTracks.has(it) }.mapTo(HashSet()) { TrackFolders.clean(it) }
         var n = 0
         val want = wanted()
         val now = dirs().mapTo(HashSet()) { path(it) }
@@ -329,10 +332,10 @@ class TracksBridge(
         // из OsmAnd в хранилище
         val gone = if (!hadDir || base == null) emptyList() else store.allTrackFolders.filter {
             val p = TrackFolders.clean(it.name)
-            !it.deleted && p in want && p in base && p !in now && !TrackFolders.hasTracks(store, it.name)
+            !it.deleted && p in want && p in base && p !in now && TrackFolders.removable(store, it.name) && !TrackFolders.hasTracks(store, it.name)
         }.takeIf { it.size <= MAX_DELETES }.orEmpty()
         val fresh = if (base == null) emptyList() else dirs().filter { it.list().isNullOrEmpty() }.map { path(it) }
-            .filter { it !in want && it !in base && !Ignored.folder(it) }
+            .filter { it !in want && it !in base && !roots.ignoredTracks.has(it) }
         if (gone.isNotEmpty() || fresh.isNotEmpty()) {
             store.change("$who: папки треков — новых ${fresh.size}, удалено ${gone.size}") {
                 gone.forEach { put(it.copy(deleted = true)) }

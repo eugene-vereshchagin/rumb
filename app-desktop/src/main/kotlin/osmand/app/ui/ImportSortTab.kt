@@ -66,16 +66,13 @@ internal fun importFolders(data: PlacesData): List<ImportFolder> =
 
 /** Без пути источника — подпапка импорта из имени группы: «Импорт/Телефон Васи/Plans» → «Телефон Васи › Plans». */
 private fun importSubfolder(data: PlacesData, p: Point): String =
-    data.group(p)?.name?.removePrefix(IMPORT_GROUP_NAME)?.trim('/')?.split('/')?.filter { it.isNotBlank() }
+    data.group(p)?.name?.let { data.roots.importGroups.back(it) }?.split('/')?.filter { it.isNotBlank() }
         ?.joinToString(ImportSort.SEP).orEmpty()
 
 internal fun isImportPoint(data: PlacesData, p: Point): Boolean {
     val g = data.group(p) ?: return false
-    return g.from == null && g.name.startsWith(IMPORT_GROUP_NAME) && !p.id.startsWith("s~")
+    return g.from == null && data.roots.importGroups.has(g.name) && !p.id.startsWith("s~")
 }
-
-/** Группа импорта — новые точки, которые разбираются по своим группам. */
-internal const val IMPORT_GROUP_NAME = osmand.model.cleanup.ImportSort.GROUP_NAME
 
 /**
  * Разбор импорта: папки источника («Яндекс › Еда»), у выбранной точки — группы кнопками
@@ -87,7 +84,7 @@ internal fun ImportSortTab(places: PlacesController, map: MapController, data: P
     val t = LocalStrings.current
     val focus = remember { FocusRequester() }
     val remembered = remember(data.revision) { places.importGroups() }
-    val groups = remember(data.revision) { data.groups.filter { !it.deleted && it.from == null && !it.name.startsWith(IMPORT_GROUP_NAME) } }
+    val groups = remember(data.revision) { data.groups.filter { !it.deleted && it.from == null && !data.roots.importGroups.has(it.name) } }
     val counts = remember(data.revision) { data.points.filter { !it.deleted }.groupingBy { it.groupId }.eachCount() }
     val folder = folders.firstOrNull { it.source == sel.impSource } ?: folders.firstOrNull()
     val point = folder?.let { f -> f.points.firstOrNull { it.id == sel.impPointId } ?: f.points.getOrNull(sel.impIndex.coerceIn(0, f.points.size - 1)) }

@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import osmand.model.Group
-import osmand.model.Ignored
+import osmand.model.Roots
 import osmand.model.Point
 import osmand.model.PointStatus
 import osmand.model.newId
@@ -58,7 +58,7 @@ data class BridgeBase(val store: Fav, val osmand: Fav)
  *
  * Сама сверка ничего не меняет, а возвращает [Plan]: применяет его приложение (OsmAnd — через
  * свои механизмы, хранилище — одним коммитом), а потом записывает новую базу. Точек папки
- * [Ignored.FOLDER] в OsmAnd нет.
+ * «Игнор» ([Roots]) в OsmAnd нет.
  */
 object FavoritesBridge {
     /**
@@ -135,6 +135,7 @@ object FavoritesBridge {
             if (favs[was].category != folder && f.category == folder) { favById[id] = i; dupFavs += was } else dupFavs += i
         }
 
+        val roots = Roots(groupById.values)
         val put = ArrayList<ToOsmAnd>(); val del = ArrayList<Int>(dupFavs); val store = ArrayList<Point>()
         val newBase = HashMap<String, BridgeBase>()
         var delOsm = dupFavs.size; var delStore = 0
@@ -142,7 +143,7 @@ object FavoritesBridge {
         val ids = LinkedHashSet<String>().apply { addAll(pointById.keys); addAll(favById.keys); addAll(base.keys) }
         for (id in ids) {
             // папки «Игнор» в OsmAnd нет: точка оттуда уходит без удаления в хранилище, а вернётся как новая
-            val s = pointById[id]?.takeIf { !it.deleted && !Ignored.point(it, groupById) }
+            val s = pointById[id]?.takeIf { !it.deleted && !roots.ignored(it) }
             val fi = favById[id]
             val f = fi?.let { favs[it].norm() }
             val b = base[id]

@@ -100,7 +100,7 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
                         }, modifier = Modifier.padding(top = 8.dp)) { Text(t("app_import_friend_folder")) }
                     }
                     OutlinedTextField(friend, { friend = it }, singleLine = true, label = { Text(t("app_import_friend_name")) }, modifier = Modifier.fillMaxWidth())
-                    IntoField(into) { into = it; intoEdited = true }
+                    IntoField(places.data.value.roots.importGroups.main, into) { into = it; intoEdited = true }
                 } else if (s == null) {
                     run {
                         Text(t("app_import_hint"), style = MaterialTheme.typography.bodyMedium)
@@ -115,7 +115,7 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
                                 scope.launch { SystemDialogs.folder(t("app_import_osmand"))?.let { path = it; suggest(it) } }
                             }, modifier = Modifier.padding(top = 8.dp)) { Text(t("app_browse")) }
                         }
-                        IntoField(into) { into = it; intoEdited = true }
+                        IntoField(places.data.value.roots.importGroups.main, into) { into = it; intoEdited = true }
                         Text(t("app_import_note"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -139,8 +139,8 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
 
 /** Подпапка «Импорт»: под полем — полный путь, куда ляжет импорт. */
 @Composable
-private fun IntoField(into: String, onChange: (String) -> Unit) {
+private fun IntoField(root: String, into: String, onChange: (String) -> Unit) {
     val t = LocalStrings.current
     OutlinedTextField(into, onChange, singleLine = true, label = { Text(t("app_import_into")) }, modifier = Modifier.fillMaxWidth(),
-        supportingText = { Text(t("app_import_into_hint", ImportSort.folder(into))) })
+        supportingText = { Text(t("app_import_into_hint", ImportSort.folder(root, into))) })
 }

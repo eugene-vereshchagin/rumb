@@ -185,7 +185,7 @@ class FavoritesBridgeTest {
     @Test fun ignoredFolderLeavesOsmAndButStaysInStore() {
         val first = FavoritesBridge.plan(listOf(p1), groups, emptyList(), emptyMap())
         val favs = applyToFavs(emptyList(), first)
-        val ign = listOf(food.copy(name = "Игнор/Еда"))
+        val ign = listOf(food.copy(name = "Чулан/Еда"), Group("x", "Чулан", role = FolderRole.IGNORED))
         val out = FavoritesBridge.plan(listOf(p1), ign, favs, first.base)
         assertEquals(1, out.osmandDelete.size); assertTrue(out.storePut.isEmpty()); assertTrue(out.base.isEmpty())
         val gone = applyToFavs(favs, out)
@@ -202,13 +202,15 @@ class FavoritesBridgeTest {
     @Test fun ignoringManyIsNotHeld() {
         val many = (1..1500).map { p1.copy(id = "m$it", name = "Т$it") }
         val first = FavoritesBridge.plan(many, groups, emptyList(), emptyMap())
-        val out = FavoritesBridge.plan(many, listOf(food.copy(name = "Игнор")), applyToFavs(emptyList(), first), first.base)
+        val out = FavoritesBridge.plan(many, listOf(food.copy(name = "Чулан", role = FolderRole.IGNORED)), applyToFavs(emptyList(), first), first.base)
         assertEquals(1500, out.osmandDelete.size); assertFalse(out.tooManyDeletes); assertTrue(out.storePut.isEmpty())
     }
 
     @Test fun ignoredNames() {
-        assertTrue(Ignored.folder("Игнор")); assertTrue(Ignored.folder("Игнор/Импорт/Чужое"))
-        for (n in listOf("", null, "Игнорируемое", "Планы/Игнор")) assertFalse(Ignored.folder(n), "$n")
-        assertEquals("Игнор/Импорт", Ignored.put("Импорт")); assertEquals("Импорт", Ignored.back(Ignored.put("Импорт")))
+        val r = Roots(listOf(Group("x", "Чулан", role = FolderRole.IGNORED), Group("i", "Игнор"))).ignoredGroups
+        assertTrue(r.has("Чулан")); assertTrue(r.has("Чулан/Импорт/Чужое"))
+        for (n in listOf("", null, "Чуланчик", "Планы/Чулан", "Игнор")) assertFalse(r.has(n), "$n")   // имя ничего не значит
+        assertEquals("Чулан/Импорт", r.put("Импорт")); assertEquals("Импорт", r.back(r.put("Импорт")))
+        assertEquals("Игнор", Roots(emptyList()).ignoredGroups.main)
     }
 }

@@ -23,13 +23,26 @@ object TrackFolders {
     fun hasTracks(store: DataStore, path: String): Boolean =
         store.allTracks.any { !it.deleted && inside(it.folder, path) }
 
+    /**
+     * Можно ли убрать папку: в ней нет треков, а у особой ([FolderRole]) — и вложенных папок: без
+     * отметки их содержимое перестало бы быть «Игнором».
+     */
+    fun removable(store: DataStore, path: String): Boolean {
+        val special = store.allTrackFolders.any { !it.deleted && it.name == path && it.role != null }
+        return if (special) !hasTracks(store, path) && all(store).none { it != path && inside(it, path) }
+        else store.allTracks.none { !it.deleted && it.folder == path }
+    }
+
     fun inside(path: String, folder: String) = path == folder || path.startsWith("$folder/")
 
     /** Записи папок для переноса [from] (со вложенными) в [to]; сами треки — [Ignored.moveTracks]. */
     fun move(store: DataStore, from: String, to: String): List<TrackFolder> {
         val old = all(store).filter { inside(it, from) }
-        val new = old.map { clean(to + it.removePrefix(from)) }.filter { it.isNotEmpty() }.toSet()
+        val live = store.allTrackFolders.filter { !it.deleted }.associateBy { it.name }
+        // отметка особой папки переезжает вместе с ней
+        val roles = old.associate { clean(to + it.removePrefix(from)) to live[it]?.role }.filterKeys { it.isNotEmpty() }
+        val new = roles.keys
         val recorded = store.allTrackFolders.filter { !it.deleted && it.name in old && it.name !in new }
-        return recorded.map { it.copy(deleted = true) } + new.map { record(it) }
+        return recorded.map { it.copy(deleted = true, role = null) } + new.map { record(it).copy(role = roles[it] ?: live[it]?.role) }
     }
 }

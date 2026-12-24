@@ -11,6 +11,10 @@ import osmand.model.Track
 import osmand.model.TrackKind
 import osmand.model.gpx.GpxReader
 import osmand.model.gpx.GpxWaypoint
+import osmand.model.FolderRole
+import osmand.model.Roots
+import osmand.model.groupRoot
+import osmand.model.trackRoot
 import osmand.model.newId
 import osmand.model.store.DataStore
 import java.io.File
@@ -52,8 +56,10 @@ class OsmAndImporter(
      * что и откуда прилетело; `null` — как в источнике (первичный перенос своих данных).
      */
     fun import(root: File, progress: ImportProgress = ImportProgress { _, _, _ -> }, into: String? = null): ImportReport {
-        val base = into?.let { ImportSort.folder(it) }
-        fun under(name: String) = if (base == null) name else listOf(base, name).filter { it.isNotEmpty() }.joinToString("/")
+        val roots = Roots.of(store)
+        val base = into?.let { ImportSort.folder(roots.importGroups.main, it) }
+        val trackBase = into?.let { ImportSort.folder(roots.importTracks.main, it) }
+        fun under(name: String, base0: String? = base) = if (base0 == null) name else listOf(base0, name).filter { it.isNotEmpty() }.joinToString("/")
         val favDir = File(root, "favorites").takeIf { it.isDirectory }
         val trackDir = File(root, "tracks").takeIf { it.isDirectory }
         val favFiles = (favDir ?: root.takeIf { trackDir == null })
@@ -74,6 +80,8 @@ class OsmAndImporter(
             // импортируются все, а повторный импорт пропускает столько, сколько уже есть
             val known = store.allPoints.filter { !it.deleted }.groupingBy { pointKey(it.lat, it.lon, it.name, it.time) }
                 .eachCount().toMutableMap()
+            // папка импорта — тоже новая папка, если её не было
+            fun importRoot(): Group = store.allGroups.size.let { n -> groupRoot(store, FolderRole.IMPORT).also { groupByName[it.name] = it; gAdded += store.allGroups.size - n } }
             fun ensureGroup(name: String, d: GpxPointsGroup?): Group {
                 groupByName[name]?.let { return it }
                 val g = Group(newId(), name, d?.color, d?.icon, d?.background, d?.pinned ?: false, d?.hidden ?: false)
@@ -81,6 +89,10 @@ class OsmAndImporter(
                 groupByName[name] = g
                 gAdded++
                 return g
+            }
+            if (base != null) {
+                if (favFiles.isNotEmpty()) importRoot()
+                if (trackFiles.isNotEmpty()) trackRoot(store, FolderRole.IMPORT)
             }
             for (f in favFiles) {
                 progress.update(done, total, f.name)
@@ -117,7 +129,7 @@ class OsmAndImporter(
                     val t = Track(
                         id = newId(),
                         name = f.name.removeSuffix(".gpx"),
-                        folder = under(folder),
+                        folder = under(folder, trackBase),
                         kind = if (top in planFolders) TrackKind.PLAN else TrackKind.RECORDED,
                         sha256 = sha,
                         sizeBytes = f.length(),
@@ -129,7 +141,8 @@ class OsmAndImporter(
                     val wpts = f.inputStream().buffered().use { GpxReader.readFavorites(it) }.waypoints
                         .filter { !take(known, pointKey(it.lat, it.lon, it.name, it.time)) }
                     if (wpts.isNotEmpty()) {
-                        val g = ensureGroup(base ?: ImportSort.GROUP_NAME, null)
+                        val root = importRoot()
+                        val g = if (base == null) root else ensureGroup(base, null)
                         for (p in trackPoints(t, wpts, g.id, folder)) { put(p); pAdded++ }
                     }
                 }.onFailure { errors += "$rel: ${it.message}" }

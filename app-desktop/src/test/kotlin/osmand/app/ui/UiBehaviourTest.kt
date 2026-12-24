@@ -92,10 +92,10 @@ class UiBehaviourTest {
 
     @Test
     fun quickFoldersPreferRecent() {
-        val g = listOf(Group("a", "А"), Group("b", "Б"), Group("c", "Б/В"), Group("i", "Импорт/Х"))
+        val g = listOf(Group("a", "А"), Group("b", "Б"), Group("c", "Б/В"), Group("i", "Я/Х"), Group("im", "Аимпорт", role = "import"), Group("ix", "Аимпорт/Х"))
         val n = mapOf<String?, Int>("a" to 1, "b" to 5, "c" to 9, "i" to 99)
         assertEquals(listOf("b", "a"), quickFolders(g, n, emptyList(), null).map { it.id })
         assertEquals(listOf("i", "b"), quickFolders(g, n, listOf("i"), "a").map { it.id })
-        assertEquals(listOf("А", "Б", "Импорт"), folderTree(g, emptySet()).map { it.path })
+        assertEquals(listOf("А", "Б", "Я", "Аимпорт"), folderTree(g, emptySet()).map { it.path })
     }
 }

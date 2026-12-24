@@ -31,6 +31,8 @@ The folder list, the counts and the list search leave archived points out. At th
 
 To look inside, use the last line of the list, “Игнор”. A folder there has {ui:app_ignore_back}, which puts it back where it was. Single points are moved as usual with {ui:app_to_group}; a track is moved in its card, with the folder field.
 
+“Игнор” can be renamed with the pencil like any other folder: the app does not recognise it by name. The same goes for the import folder.
+
 ## Several points at once {#batch}
 
 A click on the icon or Ctrl+click checks a point. Checked points get a status in one click; {ui:app_to_group}, {ui:app_add_tag}, {ui:app_cleanup_delete} go through one window; “All found” checks the whole filter result.

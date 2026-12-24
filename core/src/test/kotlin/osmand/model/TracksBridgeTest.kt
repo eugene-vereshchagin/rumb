@@ -1,7 +1,6 @@
 package osmand.model
 
 import osmand.model.bridge.TracksBridge
-import osmand.model.cleanup.ImportSort
 import osmand.model.store.DataStore
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -135,7 +134,7 @@ ${if (wpt) """  <wpt lat="1.5" lon="2.5"><name>Родник</name></wpt>
         assertEquals("Запись", t.name); assertEquals("rec", t.folder)
         val pts = store.allPoints.filter { it.source?.trackId == t.id }
         assertEquals(2, pts.size)
-        assertEquals(ImportSort.TRACK_POINTS, store.group(pts.first().groupId!!)!!.name)
+        assertEquals("Импорт/Точки из треков", store.group(pts.first().groupId!!)!!.name)
         assertFalse("<wpt" in File(osm, "rec/Запись.gpx").readText())
         assertTrue("<wpt" in store.trackFile(t.id).readText(), "в хранилище GPX — как был")
         assertTrue(bridge().sync().isEmpty)
@@ -161,7 +160,7 @@ ${if (wpt) """  <wpt lat="1.5" lon="2.5"><name>Родник</name></wpt>
         assertEquals(2, r.trackPoints, r.toString())
         val pa = store.allPoints.single { it.source?.trackId == a.id }
         assertEquals("Скамейка", pa.name); assertEquals(1.7, pa.lat)
-        assertEquals(ImportSort.TRACK_POINTS, store.group(pa.groupId!!)?.name)
+        assertEquals("Импорт/Точки из треков", store.group(pa.groupId!!)?.name)
         assertEquals(3, store.allPoints.count { it.source?.trackId == b.id })
         // в файлах OsmAnd <wpt> больше нет (они теперь избранное), сам трек в хранилище не тронут
         assertFalse("<wpt" in File(osm, "Прогулка.gpx").readText())
@@ -206,7 +205,7 @@ ${if (wpt) """  <wpt lat="1.5" lon="2.5"><name>Родник</name></wpt>
         val ts = (1..5).map { addTrack("Т$it", "Импорт/Чужое", n = it) }
         val own = addTrack("Свой", "rec", n = 6)
         bridge().sync()
-        store.change("в игнор") { Ignored.moveTracks(store, "Импорт", Ignored.put("Импорт")).forEach { put(it) } }
+        store.change("в игнор") { trackRoot(store, FolderRole.IGNORED); Ignored.moveTracks(store, "Импорт", "Игнор/Импорт").forEach { put(it) } }
         assertEquals("Игнор/Импорт/Чужое", store.track(ts[0].id)!!.folder)
         val r = bridge().sync()
         assertEquals(5, r.removed, r.toString()); assertEquals(0, r.storeDeleted + r.storeNew)
@@ -219,7 +218,7 @@ ${if (wpt) """  <wpt lat="1.5" lon="2.5"><name>Родник</name></wpt>
     /** Файл не удалился — в следующий раз он не новый трек. */
     @Test fun fileThatWouldNotGoIsNotANewTrack() {
         val t = addTrack("Т", "Чужое"); bridge().sync()
-        store.change("в игнор") { put(t.copy(folder = "Игнор/Чужое")) }
+        store.change("в игнор") { trackRoot(store, FolderRole.IGNORED); put(t.copy(folder = "Игнор/Чужое")) }
         val stuck = object : TracksBridge.Files by TracksBridge.Files.PLAIN { override fun remove(file: File) = false }
         assertEquals(1, TracksBridge(store, osm, baseFile, stuck).sync().errors.size)
         val r = bridge().sync()
@@ -229,11 +228,11 @@ ${if (wpt) """  <wpt lat="1.5" lon="2.5"><name>Родник</name></wpt>
     /** Папка точек туда и обратно; если прежнее имя за это время занято — точки сливаются в неё. */
     @Test fun groupsMoveWithNestedAndMergeOnReturn() {
         val a = Group("a", "Импорт/Чужое"); val b = Group("b", "Импорт/Чужое/Ладога", from = "Друг"); val other = Group("o", "Импорт/Чужоеземье")
-        store.change("г") { put(a); put(b); put(other); put(Point("p", 1.0, 2.0, "П", groupId = "b")) }
+        store.change("г") { groupRoot(store, FolderRole.IGNORED); put(a); put(b); put(other); put(Point("p", 1.0, 2.0, "П", groupId = "b")) }
         fun move(f: String, to: String) { val (g, p) = Ignored.moveGroups(store, f, to); store.change("м") { g.forEach { put(it) }; p.forEach { put(it) } } }
         move("Импорт/Чужое", "Игнор/Импорт/Чужое")
         assertEquals("Игнор/Импорт/Чужое/Ладога", store.group("b")!!.name); assertEquals("Импорт/Чужоеземье", store.group("o")!!.name)
-        assertTrue(Ignored.point(store.point("p")!!, store.allGroups.associateBy { it.id }))
+        assertTrue(Roots.of(store).ignored(store.point("p")!!))
         store.change("новая") { put(Group("n", "Импорт/Чужое/Ладога")) }
         move("Игнор/Импорт/Чужое", "Импорт/Чужое")
         assertEquals("n", store.point("p")!!.groupId); assertTrue(store.group("b")!!.deleted); assertEquals("Импорт/Чужое", store.group("a")!!.name)

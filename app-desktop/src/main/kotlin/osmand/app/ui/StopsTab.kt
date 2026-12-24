@@ -86,7 +86,7 @@ internal fun StopsTab(places: PlacesController, map: MapController, s: AppSettin
         sel.stopIndex = list.indexOf(current)
         map.showPoint(current.lat, current.lon, 16f)
     }
-    val groups = remember(data.revision) { data.groups.filter { !it.deleted && it.from == null && !it.name.startsWith(IMPORT_GROUP_NAME) } }
+    val groups = remember(data.revision) { data.groups.filter { !it.deleted && it.from == null && !data.roots.importGroups.has(it.name) } }
     val counts = remember(data.revision) { data.points.filter { !it.deleted }.groupingBy { it.groupId }.eachCount() }
     val shown = remember(groups, sel.recentGroups, s.visits.verifyGroups) {
         (s.visits.verifyGroups.toList() + sel.recentGroups + groups.sortedByDescending { counts[it.id] ?: 0 }.map { it.id })

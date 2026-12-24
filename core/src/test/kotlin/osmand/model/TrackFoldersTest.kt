@@ -55,15 +55,15 @@ class TrackFoldersTest {
     @Test fun phoneGetsAndReturnsEmptyFolders() {
         // первая сверка: старые пустые папки телефона — не данные, их убирает; travel не трогает
         File(osm, "Старое имя").mkdirs(); File(osm, "travel/x").mkdirs(); File(osm, "Чужое").apply { mkdirs() }.resolve("заметка.txt").writeText("x")
-        folder("Импорт"); folder("Игнор/Хлам")
+        folder("Импорт"); store.change("и") { trackRoot(store, FolderRole.IGNORED) }; folder("Игнор/Хлам")
         assertFalse(bridge().sync().isEmpty)
         assertTrue(File(osm, "Импорт").isDirectory); assertFalse(File(osm, "Игнор").exists())
         assertFalse(File(osm, "Старое имя").exists()); assertTrue(File(osm, "travel/x").isDirectory); assertTrue(File(osm, "Чужое/заметка.txt").isFile)
-        assertEquals(setOf("Импорт", "Игнор/Хлам"), live()); assertTrue(bridge().sync().isEmpty)
+        assertEquals(setOf("Импорт", "Игнор", "Игнор/Хлам"), live()); assertTrue(bridge().sync().isEmpty)
         // на телефоне: новая пустая — в хранилище, удалённая — удалена
         File(osm, "Планы/2027").mkdirs(); File(osm, "Импорт").delete()
         bridge().sync()
-        assertEquals(setOf("Планы/2027", "Игнор/Хлам"), live()); assertTrue(bridge().sync().isEmpty)
+        assertEquals(setOf("Планы/2027", "Игнор", "Игнор/Хлам"), live()); assertTrue(bridge().sync().isEmpty)
         // удалена в хранилище — убрана с телефона; папка с треком — никогда
         track("a", "Планы/2027"); bridge().sync(); folder("Планы/2027", deleted = true); bridge().sync()
         assertTrue(File(osm, "Планы/2027/a.gpx").isFile)

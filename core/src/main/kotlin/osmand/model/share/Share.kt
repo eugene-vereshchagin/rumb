@@ -9,6 +9,9 @@ import osmand.model.gpx.GpxReader
 import osmand.model.importer.GpsBabel
 import osmand.model.importer.OsmAndImporter
 import osmand.model.importer.OziExplorer
+import osmand.model.FolderRole
+import osmand.model.groupRoot
+import osmand.model.trackRoot
 import osmand.model.newId
 import osmand.model.shape
 import osmand.model.store.DataStore
@@ -116,7 +119,10 @@ class FriendImport(private val store: DataStore) {
     /** Файл или папка; [progress] — (сделано, всего, текущий файл). */
     fun import(src: File, friend: String, progress: ((Int, Int, String) -> Unit)? = null, into: String? = null): FriendImportReport {
         val who = friend.trim().ifEmpty { ImportSort.suggestSub(src) }
-        val root = ImportSort.folder(into?.takeIf { it.isNotBlank() } ?: who)
+        val dest = into?.takeIf { it.isNotBlank() } ?: who
+        val roots = osmand.model.Roots.of(store)
+        val root = ImportSort.folder(roots.importGroups.main, dest)
+        val trackDir = ImportSort.folder(roots.importTracks.main, dest)
         val files = if (src.isDirectory) src.walkTopDown().onEnter { !it.name.startsWith(".") }.filter { it.isFile && !it.name.startsWith(".") }
             .sortedBy { it.path }.toList() else listOf(src)
         var added = 0; var skipped = 0; var groups = 0; var tracks = 0; var tracksSkipped = 0
@@ -132,6 +138,7 @@ class FriendImport(private val store: DataStore) {
                 val knownTracks = store.allTracks.filter { !it.deleted }.mapTo(HashSet()) { it.sha256 }
                 fun groupFor(name: String, d: osmand.model.gpx.GpxPointsGroup? = null): Group {
                     byName[name]?.let { return it }
+                    groupRoot(store, FolderRole.IMPORT)
                     val g = Group(newId(), name, d?.color, d?.icon, d?.background, from = who)
                     put(g); byName[name] = g; groups++
                     return g
@@ -148,7 +155,8 @@ class FriendImport(private val store: DataStore) {
                     if (stats.points == 0) return
                     val sha = OsmAndImporter.sha256(gpx)
                     if (!knownTracks.add(sha)) { tracksSkipped++; return }
-                    put(Track(newId(), name, folder = listOf(root, sub).filter { it.isNotEmpty() }.joinToString("/"),
+                    trackRoot(store, FolderRole.IMPORT)
+                    put(Track(newId(), name, folder = listOf(trackDir, sub).filter { it.isNotEmpty() }.joinToString("/"),
                         kind = TrackKind.PLAN, tags = listOf("от: $who"), sha256 = sha, sizeBytes = gpx.length(), stats = stats), gpx)
                     tracks++
                 }

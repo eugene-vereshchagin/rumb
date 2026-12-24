@@ -210,11 +210,12 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
         fun size(sub: String) = File(dir, sub).walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1_000_000
         val commits = runCatching { git.log().call().count() }.getOrDefault(-1)
         val host = runCatching { git.repository.config.getString("remote", "origin", "url")?.let { java.net.URI(it).host } }.getOrNull()
+        val roots = osmand.model.Roots.of(this)
         return buildString {
             appendLine("точек: ${live.size} (удалённых ${points.size - live.size}), с фото ${live.count { it.photos.isNotEmpty() }}, без группы ${live.count { it.groupId == null }}")
             appendLine("  по статусам: " + live.groupingBy { it.status?.name ?: "нет" }.eachCount().entries.sortedByDescending { it.value }.joinToString { "${it.key} ${it.value}" })
             appendLine("  с метками: ${live.count { it.tags.isNotEmpty() }}, разных меток ${live.flatMap { it.tags }.distinct().size}")
-            appendLine("групп: ${groups.values.count { !it.deleted }} (чужих ${groups.values.count { !it.deleted && it.from != null }}, импорт ${groups.values.count { !it.deleted && it.name.startsWith("Импорт") }})")
+            appendLine("групп: ${groups.values.count { !it.deleted }} (чужих ${groups.values.count { !it.deleted && it.from != null }}, импорт ${groups.values.count { !it.deleted && roots.importGroups.has(it.name) }})")
             appendLine("треков: ${liveTracks.size} (удалённых ${tracks.size - liveTracks.size}), по видам: " +
                 liveTracks.groupingBy { it.kind.name }.eachCount().entries.joinToString { "${it.key} ${it.value}" } +
                 ", точек в треках ${liveTracks.sumOf { it.stats.points.toLong() }}, повреждённых ${liveTracks.count { it.stats.damaged }}")

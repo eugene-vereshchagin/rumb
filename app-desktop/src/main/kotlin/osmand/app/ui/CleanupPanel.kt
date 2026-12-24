@@ -148,7 +148,7 @@ fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, v
 /** Пары дублей своих точек: «старая» слева (не из импорта, раньше создана). */
 private fun duplicatePairs(places: PlacesController, data: PlacesData, sel: CleanupSelection): List<DuplicatePair> {
     val own = data.points.filter { !it.deleted && data.group(it)?.from == null && !it.id.startsWith("s~") }
-    fun isImport(p: Point) = data.group(p)?.name?.startsWith(IMPORT_GROUP_NAME) == true
+    fun isImport(p: Point) = data.roots.importGroups.has(data.group(p)?.name)
     return Duplicates.find(own, near = sel.dupRadius, distinct = places.distinctPairs())
         .map { pr ->
             val swap = (isImport(pr.a) && !isImport(pr.b)) ||

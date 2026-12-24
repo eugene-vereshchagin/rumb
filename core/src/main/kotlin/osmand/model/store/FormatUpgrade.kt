@@ -1,5 +1,6 @@
 package osmand.model.store
 
+import osmand.model.FolderRole
 import osmand.model.Group
 import osmand.model.Point
 import osmand.model.PointSource
@@ -8,7 +9,7 @@ import osmand.model.cleanup.Duplicates
 import osmand.model.cleanup.ImportSort
 import osmand.model.gpx.GpxReader
 import osmand.model.importer.OsmAndImporter
-import osmand.model.newId
+import osmand.model.groupRoot
 import osmand.model.withStatus
 
 /** Что сделал перевод хранилища на формат 20.12.2026. */
@@ -51,7 +52,7 @@ object FormatUpgrade {
             }
             // точки треков
             val hasTrackPoints = live.values.mapNotNull { it.source?.trackId }.toSet()
-            var importGroup: Group? = store.allGroups.firstOrNull { !it.deleted && it.name == ImportSort.GROUP_NAME }
+            var importGroup: Group? = null
             for (t in store.allTracks.filter { !it.deleted && it.stats.waypoints > 0 && it.id !in hasTrackPoints }) {
                 val f = store.trackFile(t.id).takeIf { it.isFile } ?: continue
                 val wpts = f.inputStream().buffered().use { GpxReader.readFavorites(it) }.waypoints
@@ -66,7 +67,7 @@ object FormatUpgrade {
                         put(p); live[p.id] = p; linked++
                         continue
                     }
-                    val g = importGroup ?: Group(newId(), ImportSort.GROUP_NAME, "#9e9e9e", "special_star").also { put(it); importGroup = it }
+                    val g = importGroup ?: groupRoot(store, FolderRole.IMPORT).also { importGroup = it }
                     val p = OsmAndImporter.trackPoints(t, listOf(w), g.id).single()
                     put(p); live[p.id] = p; tp++
                 }

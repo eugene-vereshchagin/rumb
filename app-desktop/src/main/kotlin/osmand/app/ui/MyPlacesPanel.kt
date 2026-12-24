@@ -109,7 +109,6 @@ import osmand.app.places.Translit
 import osmand.model.shape
 import osmand.model.Point
 import osmand.model.newId
-import osmand.model.Ignored
 import osmand.model.PointStatus
 import osmand.model.withStatus
 import osmand.model.Track
@@ -176,8 +175,10 @@ class PlacesSelection {
     /** Открыть «Игнор» [data]; его корневая папка раскрыта сразу. */
     fun openIgnored(data: PlacesData) {
         checked = emptySet(); ignored = true
-        val root = data.groups.firstOrNull { it.name == Ignored.FOLDER }?.id ?: "/${Ignored.FOLDER}"
-        if (root !in openGroups) openGroups.add(root)
+        for (path in data.roots.ignoredGroups.main.split('/').runningReduce { a, b -> "$a/$b" }) {
+            val key = data.groups.firstOrNull { it.name == path }?.id ?: "/$path"
+            if (key !in openGroups) openGroups.add(key)
+        }
     }
 
     /** Закрыть открытую карточку (true — была открыта). */
@@ -268,7 +269,7 @@ fun MyPlacesPanel(
             onOpenPoint = { p -> sel.trackId = null; sel.pointId = p.id; map.showPoint(p.lat, p.lon) })
         else -> Column(Modifier.fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
-            if (inIgnored) IgnoredBar(sel)
+            if (inIgnored) IgnoredBar(sel, data)
             PrimaryTabRow(selectedTabIndex = sel.tab) {
                 Tab(sel.tab == 0, onClick = { sel.tab = 0 }, text = { Text(tr("app_tab_points", data.points.size)) })
                 Tab(sel.tab == 1, onClick = { sel.tab = 1 }, text = { Text(tr("app_tab_tracks", data.tracks.size)) })
@@ -504,7 +505,7 @@ private fun PointsList(
                         depth = depth,
                         onEdit = if (g != null && g.from == null) ({ sel.editGroup = g }) else null, ignored = sel.ignored,
                         onAdd = if (g == null || g.from == null) ({ sel.newFolderIn = path }) else null,
-                        onIgnore = if (path != Ignored.FOLDER && data.groups.none { osmand.app.places.SharedIds.unwrap(it.id) != null && (it.name == path || it.name.startsWith("$path/")) })
+                        onIgnore = if (path !in data.roots.ignoredGroups.paths && data.groups.none { osmand.app.places.SharedIds.unwrap(it.id) != null && (it.name == path || it.name.startsWith("$path/")) })
                             ({ sel.checked = emptySet(); places.ignoreFolder(path, on = !sel.ignored) }) else null,
                     )
                 }
@@ -529,7 +530,7 @@ private fun PointsList(
             }
         }
         if (filtered.isEmpty()) item { Text(t("app_nothing_found"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (!narrowed) data.ignored?.let { off -> item(key = "ignored") { IgnoredRow(off.points.size) { sel.openIgnored(off) } } }
+        if (!narrowed) data.ignored?.let { off -> item(key = "ignored") { IgnoredRow(data.roots.ignoredGroups.main, off.points.size) { sel.openIgnored(off) } } }
     }
     if (sel.checked.isNotEmpty()) BulkBar(data, sel, filtered, places)
     }
@@ -702,7 +703,7 @@ private fun TracksList(
     LazyColumn(Modifier.fillMaxSize()) {
         if (sel.byDate) {
             items(filtered.sortedByDescending { it.stats.start ?: it.stats.end ?: "" }, key = { it.id }) { tr ->
-                TrackRow(tr, settings, onSettings, t, withFolder = true) { sel.trackId = tr.id }
+                TrackRow(tr, settings, onSettings, t, withFolder = true, ignored = sel.ignored) { sel.trackId = tr.id }
             }
         } else {
             // папки — из данных, и пустые тоже; при отборе — только с найденным
@@ -728,9 +729,10 @@ private fun TracksList(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             // чужие папки (общие репозитории) и корень — нет
                             if (hovered && folder in data.trackFolders) {
-                                if (folder != Ignored.FOLDER) IgnoreButton(sel.ignored) { places.ignoreTrackFolder(folder, on = !sel.ignored) }
-                                if (list.isEmpty()) FolderAction(t("shared_string_delete"), Icons.Filled.Delete) { places.deleteTrackFolder(folder) }
-                                if (!sel.ignored) FolderAction(t("app_folder_edit"), Icons.Filled.Edit) { edit = folder }
+                                if (folder !in data.roots.ignoredTracks.paths) IgnoreButton(sel.ignored) { places.ignoreTrackFolder(folder, on = !sel.ignored) }
+                                if (list.isEmpty() && (data.folderRecords.none { it.name == folder && it.role != null } ||
+                                    data.trackFolders.none { it != folder && osmand.model.TrackFolders.inside(it, folder) })) FolderAction(t("shared_string_delete"), Icons.Filled.Delete) { places.deleteTrackFolder(folder) }
+                                FolderAction(t("shared_string_rename"), Icons.Filled.Edit) { edit = folder }
                             }
                             Text(if (shown > 0 && !sel.ignored) "$shown / ${list.size}" else "${list.size}", style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -748,12 +750,12 @@ private fun TracksList(
                     }
                 }
                 if (open) items(list.sortedByDescending { it.stats.start ?: it.name }, key = { it.id }) { tr ->
-                    TrackRow(tr, settings, onSettings, t) { sel.trackId = tr.id }
+                    TrackRow(tr, settings, onSettings, t, ignored = sel.ignored) { sel.trackId = tr.id }
                 }
             }
         }
         if (filtered.isEmpty()) item { Text(t("app_nothing_found"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        if (!narrowed) data.ignored?.let { off -> item(key = "ignored") { IgnoredRow(off.tracks.size) { sel.openIgnored(off) } } }
+        if (!narrowed) data.ignored?.let { off -> item(key = "ignored") { IgnoredRow(data.roots.ignoredTracks.main, off.tracks.size) { sel.openIgnored(off) } } }
     }
 }
 
@@ -765,7 +767,7 @@ private fun TrackFolderDialog(path: String, taken: List<String>, onDismiss: () -
     var text by remember { mutableStateOf(path) }
     val full = osmand.model.TrackFolders.clean(text)
     val busy = full != path && taken.any { it.equals(full, ignoreCase = true) && !it.equals(path, ignoreCase = true) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(t(if (path.isEmpty()) "app_folder_new" else "app_folder_edit")) },
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(t(if (path.isEmpty()) "app_folder_new" else "shared_string_rename")) },
         text = {
             val focus = remember { FocusRequester() }
             OutlinedTextField(text, { text = it }, label = { Text(t("app_folder_path")) }, singleLine = true, isError = busy,
@@ -783,23 +785,23 @@ private fun FolderAction(label: String, icon: androidx.compose.ui.graphics.vecto
 
 /** Вход в папку «Игнор» — последней строкой обычного списка. */
 @Composable
-private fun IgnoredRow(count: Int, onClick: () -> Unit) {
+private fun IgnoredRow(name: String, count: Int, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 12.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Filled.Block, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(10.dp))
-        Text(Ignored.FOLDER, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         Text("$count", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 /** Заголовок открытой папки «Игнор»: назад и что это такое. */
 @Composable
-private fun IgnoredBar(sel: PlacesSelection) {
+private fun IgnoredBar(sel: PlacesSelection, data: PlacesData) {
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { sel.ignored = false; sel.checked = emptySet() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("shared_string_back")) }
         Column(Modifier.weight(1f)) {
-            Text(Ignored.FOLDER, style = MaterialTheme.typography.titleSmall)
+            Text((if (sel.tab == 1) data.roots.ignoredTracks else data.roots.ignoredGroups).main, style = MaterialTheme.typography.titleSmall)
             Text(tr("app_ignored_descr"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -819,10 +821,9 @@ private fun IgnoreButton(back: Boolean, onClick: () -> Unit) {
 @Composable
 private fun TrackRow(
     tr: Track, settings: AppSettings, onSettings: ((AppSettings) -> AppSettings) -> Unit, t: Strings,
-    withFolder: Boolean = false, onClick: () -> Unit,
+    withFolder: Boolean = false, ignored: Boolean = false, onClick: () -> Unit,
 ) {
-    val visible = tr.id in settings.visibleTracks
-    val ignored = Ignored.track(tr)   // на карте не бывает
+    val visible = tr.id in settings.visibleTracks   // «Игнор» на карте не бывает: [ignored] — без галочки
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = if (ignored) 28.dp else 4.dp, end = 12.dp, top = if (ignored) 6.dp else 0.dp,
         bottom = if (ignored) 6.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
         if (!ignored) Checkbox(visible, onCheckedChange = { v ->
@@ -1133,13 +1134,13 @@ private fun TrackCard(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Text(t("app_route_edit")) }
             OutlinedTextField(name, { name = it }, label = { Text(t("shared_string_name")) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
-            val folders = (data.tracks.map { it.folder } + data.trackFolders + Ignored.FOLDER).distinct().sorted()
+            val folders = (data.tracks.map { it.folder } + data.trackFolders + data.roots.ignoredTracks.main).distinct().sorted()
             ChoiceRow(t("app_folder"), folders.map { Choice(it, it.ifEmpty { t("app_root_folder") }) }, folder) { folder = it }
             var newFolder by remember(tr.id) { mutableStateOf(false) }
             TextButton(onClick = { newFolder = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Icon(Icons.Filled.CreateNewFolder, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(t("app_folder_new"), maxLines = 1)
             }
-            if (newFolder) NewTrackFolderDialog(folder.trim().trim('/'), onDismiss = { newFolder = false }) { folder = it; places.newTrackFolder(it); newFolder = false }
+            if (newFolder) NewTrackFolderDialog(folder.trim().trim('/'), data.roots.importTracks, onDismiss = { newFolder = false }) { folder = it; places.newTrackFolder(it); newFolder = false }
             OutlinedTextField(folder, { folder = it }, label = { Text(t("app_folder_path")) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             ChoiceRow(t("app_track_kind"), listOf(Choice(TrackKind.RECORDED, t("app_kind_recorded")), Choice(TrackKind.PLAN, t("app_kind_plan"))), kind) {
@@ -1241,10 +1242,10 @@ fun <T> AutoSave(key: Any, value: T, saved: T, enabled: Boolean, delayMs: Long =
 
 /** Новая папка трека: название — внутри [parent] (галочкой) или в корне; результат — полный путь. */
 @Composable
-private fun NewTrackFolderDialog(parent: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+private fun NewTrackFolderDialog(parent: String, imports: osmand.model.FolderRoot, onDismiss: () -> Unit, onDone: (String) -> Unit) {
     val t = LocalStrings.current
     var name by remember { mutableStateOf("") }
-    var inside by remember { mutableStateOf(parent.isNotEmpty() && !parent.startsWith(IMPORT_GROUP_NAME)) }
+    var inside by remember { mutableStateOf(parent.isNotEmpty() && !imports.has(parent)) }
     val full = listOf(if (inside) parent else "", name.trim().replace("/", "-")).filter { it.isNotEmpty() }.joinToString("/")
     AlertDialog(onDismissRequest = onDismiss,
         title = { Text(t("app_folder_new")) },

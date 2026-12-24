@@ -12,15 +12,9 @@ object ImportSort {
     /** Разделитель частей пути источника. */
     const val SEP = " › "
 
-    /** Группа, куда попадает импорт до разбора (и её подгруппы). */
-    const val GROUP_NAME = "Импорт"
-
-    /** Путевые точки, добавленные в OsmAnd к готовым трекам. */
-    const val TRACK_POINTS = "$GROUP_NAME/Точки из треков"
-
-    /** Папка импорта: «Импорт/<sub>», пустая [sub] — сам «Импорт». */
-    fun folder(sub: String?): String =
-        sub?.trim()?.trim('/')?.takeIf { it.isNotEmpty() }?.let { "$GROUP_NAME/$it" } ?: GROUP_NAME
+    /** Подпапка [sub] папки импорта [root] ([osmand.model.Roots]); пустая — сама папка импорта. */
+    fun folder(root: String, sub: String?): String =
+        sub?.trim()?.trim('/')?.takeIf { it.isNotEmpty() }?.let { "$root/$it" } ?: root
 
     /** Подпапка импорта, которую предложить: имя папки или файла источника («Ladoga2004», «favorites»). */
     fun suggestSub(src: java.io.File): String =
