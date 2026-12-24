@@ -28,6 +28,8 @@ The country is taken from the map centre and the whole screen uses one language,
 
 Menu → {ui:app_layers} (or the quick settings button on the map). Everything that can be put on the map, in one list.
 
+{{< shot file="map-layers" title="Map layers" >}}Esri satellite under the labels of the main map, your points on top.{{< /shot >}}
+
 - At the top, **{ui:app_layers_shown}**: the eye removes a layer, the slider changes its transparency, the arrows change the order. The main map is always at the bottom; its labels, your points and tracks are always on top. If a layer has labels of its own and names double, hide the main map with its eye.
 - Below are the other layers; a click turns one on. {ui:app_layers_base}: Esri satellite, Sentinel-2, OpenTopoMap, Esri Topo, OpenStreetMap, OSM Humanitarian, CyclOSM, ÖPNVKarte. {ui:app_layers_lines}: public GPS tracks, hiking, cycling and horse routes, ski pistes, railways, sea marks. {ui:app_layers_terrain}: hillshade, slope, colour by height.
 - {ui:app_layer_add} takes any map with an address like `https://…/{z}/{x}/{y}.png`; use `{-y}` if rows are counted from the bottom.
