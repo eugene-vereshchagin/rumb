@@ -16,17 +16,21 @@ import java.util.concurrent.atomic.AtomicLong
 
 /** Источник онлайн-тайлов: адрес с {z}/{x}/{y} (и {s} — поддомен из [subdomains]). */
 data class TileSource(
-    val id: String, val name: String, val url: String,
+    val id: String, val url: String,
     val minZoom: Int = 1, val maxZoom: Int = 19, val subdomains: List<String> = emptyList(),
+    /** Прозрачный слой (линии и знаки): прозрачность его картинок сохраняется. */
+    val transparent: Boolean = false,
+    /** Сторона картинки в пикселях. */
+    val tilePx: Int = 256,
 ) {
+    /** Адрес тайла; {-y} — счёт строк снизу (TMS). */
+    fun urlOf(z: Int, x: Int, y: Int): String = url.replace("{z}", "$z").replace("{x}", "$x").replace("{y}", "$y")
+        .replace("{-y}", "${(1 shl z) - 1 - y}")
+        .replace("{s}", if (subdomains.isEmpty()) "a" else subdomains[(x + y) % subdomains.size])
+
     companion object {
-        /** Встроенные источники (бесплатные, без ключа). */
-        val BUILT_IN = listOf(
-            TileSource("osm", "OpenStreetMap", "https://tile.openstreetmap.org/{z}/{x}/{y}.png", maxZoom = 19),
-            TileSource("opentopo", "OpenTopoMap", "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", maxZoom = 17, subdomains = listOf("a", "b", "c")),
-            TileSource("esri-sat", "Esri World Imagery", "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", maxZoom = 19),
-            TileSource("cyclosm", "CyclOSM", "https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png", maxZoom = 18, subdomains = listOf("a", "b", "c")),
-        )
+        /** Похоже ли на адрес тайлов: http(s) и все три места для номера. */
+        fun validUrl(url: String) = Regex("https?://[^/\\s]+/\\S+").matches(url) && "{z}" in url && "{x}" in url && ("{y}" in url || "{-y}" in url)
     }
 }
 
@@ -48,27 +52,28 @@ class OnlineTileProvider(private val source: TileSource, private val cacheDir: F
     override fun supportsNaturalObtainData() = true
     override fun supportsObtainImage() = false
     override fun supportsNaturalObtainDataAsync() = true
-    override fun getTileSize(): Long = 256
+    override fun getTileSize(): Long = source.tilePx.toLong()
     override fun getTileDensityFactor(): Float = 1f
-    override fun getAlphaChannelPresence(): AlphaChannelPresence = AlphaChannelPresence.NotPresent
+    override fun getAlphaChannelPresence(): AlphaChannelPresence =
+        if (source.transparent) AlphaChannelPresence.Present else AlphaChannelPresence.NotPresent
 
     fun file(z: Int, x: Int, y: Int) = File(cacheDir, "${source.id}/$z/$x/$y.tile")
 
-    /** Байты тайла: из кэша или из сети. */
+    /** Байты тайла: из кэша или из сети; пустой файл в кэше — на сервере такого тайла нет. */
     fun bytes(z: Int, x: Int, y: Int, cacheOnly: Boolean): ByteArray? {
         val f = file(z, x, y)
-        if (f.isFile) return runCatching { f.readBytes() }.getOrNull()
-        if (offline || cacheOnly) return null
-        val sub = if (source.subdomains.isEmpty()) "" else source.subdomains[(x + y) % source.subdomains.size]
-        val url = source.url.replace("{z}", "$z").replace("{x}", "$x").replace("{y}", "$y").replace("{s}", sub)
-        return runCatching {
-            val r = http.send(HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(20)).header("User-Agent", USER_AGENT).build(),
-                HttpResponse.BodyHandlers.ofByteArray())
-            if (r.statusCode() != 200 || r.body().isEmpty()) null else r.body()
-        }.getOrNull()?.also { b ->
+        val old = if (f.isFile) runCatching { f.readBytes() }.getOrNull() else null
+        val fresh = old != null && System.currentTimeMillis() - f.lastModified() < FRESH_MS
+        val b = if (fresh || offline || cacheOnly) old else fetch(source.urlOf(z, x, y))?.also { b ->
             downloaded.incrementAndGet()
-            runCatching { f.parentFile.mkdirs(); val tmp = File(f.path + ".part"); tmp.writeBytes(b); tmp.renameTo(f) }
-        } ?: run { failed.incrementAndGet(); null }
+            runCatching {
+                f.parentFile.mkdirs()
+                val tmp = File.createTempFile("tile", ".part", f.parentFile)
+                tmp.writeBytes(b)
+                if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) tmp.delete() }
+            }
+        } ?: old.also { failed.incrementAndGet() }
+        return b?.takeIf { it.isNotEmpty() }
     }
 
     override fun obtainImageData(request: IMapTiledDataProvider.Request, out: SWIGTYPE_p_QByteArray): Long {
@@ -81,7 +86,10 @@ class OnlineTileProvider(private val source: TileSource, private val cacheDir: F
         val argb = img.getRGB(0, 0, w, h, null, 0, w)
         for (i in argb.indices) {
             val c = argb[i]
-            px[i * 4] = (c shr 16).toByte(); px[i * 4 + 1] = (c shr 8).toByte(); px[i * 4 + 2] = c.toByte(); px[i * 4 + 3] = 0xFF.toByte()
+            // прозрачность — уже умноженная на цвет, как у Bitmap в Android
+            val a = if (source.transparent) c ushr 24 else 255
+            px[i * 4] = ((c shr 16 and 255) * a / 255).toByte(); px[i * 4 + 1] = ((c shr 8 and 255) * a / 255).toByte()
+            px[i * 4 + 2] = ((c and 255) * a / 255).toByte(); px[i * 4 + 3] = a.toByte()
         }
         net.osmand.core.jni.OsmAndCoreJNI.SwigUtilities_appendToQByteArray(QBYTES_PTR.getLong(out), px)
         return (h.toLong() shl 32) or w.toLong()
@@ -89,16 +97,26 @@ class OnlineTileProvider(private val source: TileSource, private val cacheDir: F
 
     companion object {
         /** Общий заголовок для серверов тайлов (правила OSM требуют назвать приложение). */
-        const val USER_AGENT = "Rumb/0.1 (desktop map app)"
+        const val USER_AGENT = "Rumb (+https://rumb.dmesg.online)"
+        /** Старше — при случае перекачать; без сети годится и старый. */
+        private const val FRESH_MS = 30L * 24 * 3600 * 1000
+        private val EMPTY = ByteArray(0)
         /** Указатель на QByteArray: в нашей сборке ядра нет обёртки SwigUtilities, только сама функция. */
         private val QBYTES_PTR = SWIGTYPE_p_QByteArray::class.java.getDeclaredField("swigCPtr").apply { isAccessible = true }
         private val http: HttpClient = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
             .connectTimeout(Duration.ofSeconds(10)).build()
 
-        /** Размер кэша источника, байт. */
-        fun cacheSize(cacheDir: File, id: String): Long = File(cacheDir, id).walk().filter { it.isFile }.sumOf { it.length() }
+        /** Картинка с сервера; пусто — её там нет (404); null — не получилось. */
+        fun fetch(url: String): ByteArray? = runCatching {
+            val r = http.send(HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(20)).header("User-Agent", USER_AGENT).build(),
+                HttpResponse.BodyHandlers.ofByteArray())
+            when (r.statusCode()) { 200 -> r.body(); 204, 404 -> EMPTY; else -> null }
+        }.getOrNull()
+
+        /** Размер кэша, байт. */
+        fun cacheSize(cacheDir: File): Long = cacheDir.walk().filter { it.isFile }.sumOf { it.length() }
     }
 }
 
-/** Онлайн-подложка: источник, как показывать, прозрачность (для наложения), только из кэша. */
-data class OnlineLayer(val source: TileSource?, val overlay: Boolean = false, val opacity: Float = 0.6f, val offline: Boolean = false)
+/** Слой над картой: картинки из сети ([tiles]) или рельеф из файлов высот ([terrain]); [opacity] — 0…1. */
+data class MapLayer(val id: String, val opacity: Float, val tiles: TileSource? = null, val terrain: TerrainOverlay? = null)

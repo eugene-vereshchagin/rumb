@@ -47,7 +47,8 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import osmand.app.AppSettings
 import osmand.app.DayNight
 import osmand.app.i18n.LocalStrings
-import osmand.bridge.TerrainOverlay
+import osmand.app.layerOn
+import osmand.app.withLayer
 
 /** Готовые виды карты: стиль и его настройки одним щелчком. */
 enum class LookPreset(val key: String, val style: String, val values: Map<String, String>) {
@@ -97,12 +98,12 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             POI_LABELS -> !style("hidePOILabels")
             CONTOURS -> (s.styleValues["contourLines"].takeUnless { it.isNullOrEmpty() } ?: CONTOURS_DEFAULT) != "disabled"
             RELIEF -> s.terrainRelief
-            HILLSHADE -> s.terrainOverlay == TerrainOverlay.HILLSHADE
+            HILLSHADE -> s.layerOn("hillshade")
             REGIONS -> s.downloadedRegions
             CENTER -> s.centerMark
             RINGS -> s.rings
             UTM_GRID -> s.utmGrid
-            SATELLITE -> s.onlineSource == "esri-sat"
+            SATELLITE -> s.layerOn("esri-sat")
             WIKI -> s.wikiLayer
             BUILDINGS -> !style("hideBuildings")
             HORSE -> style("horseRoutes")
@@ -125,12 +126,12 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             POI_LABELS -> style("hidePOILabels", !v)
             CONTOURS -> s.copy(styleValues = s.styleValues + ("contourLines" to if (v) CONTOURS_DEFAULT else "disabled"))
             RELIEF -> s.copy(terrainRelief = v)
-            HILLSHADE -> s.copy(terrainOverlay = if (v) TerrainOverlay.HILLSHADE else TerrainOverlay.NONE)
+            HILLSHADE -> s.withLayer("hillshade", v)
             REGIONS -> s.copy(downloadedRegions = v)
             CENTER -> s.copy(centerMark = v)
             RINGS -> s.copy(rings = v)
             UTM_GRID -> s.copy(utmGrid = v)
-            SATELLITE -> s.copy(onlineSource = if (v) "esri-sat" else "", onlineOverlay = false)
+            SATELLITE -> s.withLayer("esri-sat", v)
             WIKI -> s.copy(wikiLayer = v)
             BUILDINGS -> style("hideBuildings", !v)
             HORSE -> style("horseRoutes", v)
@@ -150,13 +151,17 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
  */
 @Composable
 fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, modifier: Modifier = Modifier,
-               onLanguage: () -> Unit = {}, onConfigure: () -> Unit = {}) {
+               onLanguage: () -> Unit = {}, onLayers: () -> Unit = {}, onConfigure: () -> Unit = {}) {
     val t = LocalStrings.current
     Surface(modifier.width(360.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(t("app_quick_show"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (q in QuickToggle.entries.filter { !it.trail }) Chip(t(q.key), q.isOn(s)) { v -> onChange { q.set(it, v) } }
+            }
+            androidx.compose.material3.OutlinedButton(onClick = onLayers) {
+                val n = s.layers.count { it.on }
+                Text(t("app_layers") + if (n > 0) " · $n" else "")
             }
             androidx.compose.material3.OutlinedButton(onClick = onLanguage) {
                 Text(t("map_locale") + ": " + if (s.labelsByCountry) t("app_labels_by_country_short") else t.mapLanguageName(s.labels.locale))

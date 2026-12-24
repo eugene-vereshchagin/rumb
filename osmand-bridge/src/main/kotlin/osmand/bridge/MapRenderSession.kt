@@ -138,11 +138,13 @@ class MapRenderSession(
     private var obfs = ObfsCollection()
     private var providers: Providers
     private val retired = ArrayList<Any>()
-    // онлайн-подложка (см. setOnline); объявлено до init — attachProviders читает
-    private var online = OnlineLayer(null)
-    private var onlineCache: File? = null
-    private var onlineProvider: OnlineTileProvider? = null
-    private var onlineProxy: IMapLayerProvider? = null
+    // слои над картой, снизу вверх (см. setLayers)
+    private var layers: List<MapLayer> = emptyList()
+    private var mainMap = true
+    private var layerCache: File? = null
+    private var layersOffline = false
+    private class Tiles(val provider: OnlineTileProvider, val proxy: IMapLayerProvider)
+    private val tiles = HashMap<TileSource, Tiles>()
 
     private val setupOptions = MapRendererSetupOptions()
     private val frameRequested = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -252,48 +254,66 @@ class MapRenderSession(
     }
 
     private fun attachProviders() {
-        if (symbols) renderer.addSymbolsProvider(providers.symbols)
-        if (online.source == null || online.overlay) renderer.setMapLayerProvider(0, providers.raster)
+        if (symbols && mainMap) renderer.addSymbolsProvider(providers.symbols)
+        if (mainMap) renderer.setMapLayerProvider(0, providers.raster)
         overlays?.reattach()
-        applyOnline()
     }
 
-    // Онлайн-подложка: вместо векторной картинки (слой 0; подписи и значки карты остаются) или поверх (слой ONLINE_LAYER)
-
-    fun setOnline(l: OnlineLayer, cacheDir: File) {
-        val old = online
-        online = l; onlineCache = cacheDir
-        if (old.source == l.source && old.overlay == l.overlay && onlineProvider != null) {
-            onlineProvider?.offline = l.offline
-            if (l.overlay) renderer.setMapLayerConfiguration(ONLINE_LAYER, MapLayerConfiguration().apply { setOpacityFactor(l.opacity) })
-            return
-        }
-        onlineProxy?.let { retired += it }; onlineProvider?.let { retired += it }
-        onlineProvider = null; onlineProxy = null
-        applyOnline()
+    /**
+     * Слои над картой, снизу вверх. Сама карта — всегда под ними (видна там, где тайла нет),
+     * подписи, значки и свои точки — над ними. [cacheDir] — тайлы на диске, [offline] — ничего не качать.
+     */
+    fun setLayers(list: List<MapLayer>, cacheDir: File, offline: Boolean) {
+        val old = layers
+        val same = cacheDir == layerCache && old.map { it.copy(opacity = 1f) } == list.map { it.copy(opacity = 1f) }
+        layers = list; layerCache = cacheDir; layersOffline = offline
+        tiles.values.forEach { it.provider.offline = offline }
+        if (same) list.forEachIndexed { i, l -> if (l.opacity != old[i].opacity) setOpacity(i, l) } else applyLayers(old.size)
     }
 
-    /** Сколько тайлов скачано / не удалось (для подсказки). */
-    fun onlineStats(): Pair<Long, Long> = onlineProvider?.let { it.downloaded.get() to it.failed.get() } ?: (0L to 0L)
+    /** Основная карта с подписями; выключают, когда её заменяет непрозрачный слой со своими подписями. */
+    fun setMainMap(on: Boolean) {
+        if (on == mainMap) return
+        mainMap = on
+        replaceProviders()
+    }
 
-    private fun applyOnline() {
-        val l = online
-        val cache = onlineCache ?: return
-        renderer.resetMapLayerProvider(ONLINE_LAYER)
-        val src = l.source
-        if (src == null) {
-            renderer.setMapLayerProvider(0, providers.raster)
-            return
+    private fun setOpacity(i: Int, l: MapLayer) {
+        renderer.setMapLayerConfiguration(FIRST_LAYER + i, MapLayerConfiguration().apply { setOpacityFactor(l.opacity) })
+    }
+
+    private fun applyLayers(was: Int) {
+        for (i in 0 until maxOf(was, layers.size)) renderer.resetMapLayerProvider(FIRST_LAYER + i)
+        val used = layers.mapNotNull { it.tiles }.toSet()
+        tiles.keys.filter { it !in used }.forEach { retired += tiles.remove(it)!! }
+        layers.forEachIndexed { i, l ->
+            val p = l.tiles?.let(::tilesFor) ?: l.terrain?.let(::terrainLayer) ?: return@forEachIndexed
+            renderer.setMapLayerProvider(FIRST_LAYER + i, p)
+            setOpacity(i, l)
         }
-        val prov = onlineProvider ?: OnlineTileProvider(src, cache, l.offline).also { onlineProvider = it }
-        val proxy = onlineProxy ?: prov.instantiateProxy(true).also { onlineProxy = it; prov.swigReleaseOwnership() }
-        if (l.overlay) {
-            renderer.setMapLayerProvider(0, providers.raster)
-            renderer.setMapLayerProvider(ONLINE_LAYER, proxy)
-            renderer.setMapLayerConfiguration(ONLINE_LAYER, MapLayerConfiguration().apply { setOpacityFactor(l.opacity) })
-        } else {
-            renderer.setMapLayerProvider(0, proxy)
+    }
+
+    private fun tilesFor(src: TileSource): IMapLayerProvider? {
+        val cache = layerCache ?: return null
+        return tiles.getOrPut(src) {
+            val prov = OnlineTileProvider(src, cache, layersOffline)
+            Tiles(prov, prov.instantiateProxy(true).also { prov.swigReleaseOwnership() })
+        }.proxy
+    }
+
+    /** Цветной слой по файлам высот (как TerrainLayer.createGeoTiffLayerProvider). */
+    private fun terrainLayer(kind: TerrainOverlay): IMapLayerProvider? {
+        val pal = terrain.paletteDir ?: return null
+        if (terrainCache == null) return null
+        val geo = geoTiffs()
+        fun f(name: String) = File(pal, name).absolutePath
+        val layer: IMapLayerProvider = when (kind) {
+            TerrainOverlay.HILLSHADE -> HillshadeRasterMapLayerProvider(geo, f("hillshade_main_default.txt"), f("hillshade_color_default.txt"))
+            TerrainOverlay.SLOPE -> SlopeRasterMapLayerProvider(geo, f("slope_default.txt"))
+            TerrainOverlay.HEIGHT -> HeightRasterMapLayerProvider(geo, f("height_altitude_default.txt"))
         }
+        retired += layer
+        return layer
     }
 
     // Рельеф: объёмный (поставщик высот) и цветной слой по файлам высот
@@ -325,8 +345,7 @@ class MapRenderSession(
     private fun applyTerrain() {
         val t = terrain
         if (terrainCache == null) return
-        val needData = t.relief || t.overlay != TerrainOverlay.NONE
-        val geo = if (needData) geoTiffs() else null
+        val geo = if (t.relief) geoTiffs() else null
         // объёмный рельеф (как MapRendererContext.recreateHeightmapProvider в OsmAnd)
         if (t.relief && geo != null) {
             val provider = SqliteHeightmapTileProvider(geo, renderer.elevationDataTileSize.toLong())
@@ -339,20 +358,7 @@ class MapRenderSession(
         } else {
             renderer.resetElevationDataProvider()
         }
-        // цветной слой (как TerrainLayer.createGeoTiffLayerProvider)
-        renderer.resetMapLayerProvider(TERRAIN_LAYER)
-        val pal = t.paletteDir
-        if (t.overlay != TerrainOverlay.NONE && geo != null && pal != null) {
-            fun f(name: String) = File(pal, name).absolutePath
-            val layer: IMapLayerProvider = when (t.overlay) {
-                TerrainOverlay.HILLSHADE -> HillshadeRasterMapLayerProvider(geo, f("hillshade_main_default.txt"), f("hillshade_color_default.txt"))
-                TerrainOverlay.SLOPE -> SlopeRasterMapLayerProvider(geo, f("slope_default.txt"))
-                else -> HeightRasterMapLayerProvider(geo, f("height_altitude_default.txt"))
-            }
-            retired += layer
-            renderer.setMapLayerProvider(TERRAIN_LAYER, layer)
-            renderer.setMapLayerConfiguration(TERRAIN_LAYER, MapLayerConfiguration().apply { setOpacityFactor(t.opacity) })
-        }
+        if (layers.any { it.terrain != null }) applyLayers(layers.size)
     }
 
     // Свои слои: точки и треки (см. MapOverlays)
@@ -746,9 +752,8 @@ class MapRenderSession(
     override fun close() {}
 
     companion object {
-        /** Слой рельефа — над картой (слой 0). */
-        const val TERRAIN_LAYER = 1
-        const val ONLINE_LAYER = 2
+        /** Слои — над картой (слой 0). */
+        const val FIRST_LAYER = 1
         const val SYMBOLS_UPDATE_INTERVAL_MS = 300
         private const val SYMBOLS_SETTLE_NANOS = 1_500_000_000L
         private val DEBUG_FRAMES = System.getProperty("osmand.debugFrames") != null

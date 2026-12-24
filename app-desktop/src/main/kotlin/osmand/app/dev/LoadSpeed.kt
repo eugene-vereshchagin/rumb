@@ -25,7 +25,8 @@ fun main(args: Array<String>) {
     val s = MapRenderSession(OsmAndCoreRuntime.defaultMapsDir(), MapLook(), OsmAndCoreRuntime.defaultStylesDir())
     s.setCamera(Camera(40.5263, 45.1570, 11.75f, azimuth = 0f, elevation = 30f))
     s.resize(w, h)
-    s.setTerrain(Terrain(relief = true, overlay = TerrainOverlay.HILLSHADE, paletteDir = Palettes.dir), File("build/geotiff-render"))
+    s.setTerrain(Terrain(relief = true, paletteDir = Palettes.dir), File("build/geotiff-render"))
+    s.setLayers(listOf(osmand.bridge.MapLayer("hillshade", 0.5f, terrain = TerrainOverlay.HILLSHADE)), File("build/tiles"), offline = true)
     // прогрев: шейдеры и т. п.
     val warm = System.nanoTime()
     while (s.renderFrame(readback = false) == null && System.nanoTime() - warm < 60e9) Thread.sleep(5)

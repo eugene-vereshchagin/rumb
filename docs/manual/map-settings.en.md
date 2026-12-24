@@ -24,8 +24,18 @@ The {ui:map_locale} button in “Quick buttons” (Ctrl+L), or {ui:shared_string
 
 The country is taken from the map centre and the whole screen uses one language, so near a border the neighbouring country is labelled the same way. The phone has no rules by country yet. Each [profile](/docs/driving/) has its own rules.
 
+## Map layers {#layers}
+
+Menu → {ui:app_layers} (or the quick settings button on the map). Everything that can be put on the map, in one list.
+
+- At the top, **{ui:app_layers_shown}**: the eye removes a layer, the slider changes its transparency, the arrows change the order. The main map is always at the bottom; its labels, your points and tracks are always on top. If a layer has labels of its own and names double, hide the main map with its eye.
+- Below are the other layers; a click turns one on. {ui:app_layers_base}: Esri satellite, Sentinel-2, OpenTopoMap, Esri Topo, OpenStreetMap, OSM Humanitarian, CyclOSM, ÖPNVKarte. {ui:app_layers_lines}: public GPS tracks, hiking, cycling and horse routes, ski pistes, railways, sea marks. {ui:app_layers_terrain}: hillshade, slope, colour by height.
+- {ui:app_layer_add} takes any map with an address like `https://…/{z}/{x}/{y}.png`; use `{-y}` if rows are counted from the bottom.
+
+No layer needs a key or registration. Images are downloaded only for the place on the screen, saved to disk and then visible offline; after 30 days they are refreshed when there is a chance. {ui:app_online_offline} shows only what is saved. The same place shows how much space is used and has {ui:app_layers_cache_clear}. Whose maps they are is written in the bottom right corner. Each [profile](/docs/driving/) has its own layers.
+
 ## Everything else {#other}
 
-Map style (all OsmAnd styles and {ui:app_style_road}), day and night, terrain ({ui:relief_3d} with vertical exaggeration up to ×5 and shadows; {ui:app_terrain_layer} — hillshade, slope or colour by height, with transparency), {ui:rendering_attr_contourLines_name} and {ui:show_borders_of_downloaded_maps} are OsmAnd settings, carried over as they are. Online base layers (OSM, OpenTopoMap, Esri satellite, CyclOSM) with a disk cache were added by Rumb. Terrain and contour files are downloaded in [“Maps”](/docs/maps-download/).
+Map style (all OsmAnd styles and {ui:app_style_road}), day and night, terrain ({ui:relief_3d} with vertical exaggeration up to ×5 and shadows), {ui:rendering_attr_contourLines_name} and {ui:show_borders_of_downloaded_maps} are OsmAnd settings, carried over as they are. Terrain and contour files are downloaded in [“Maps”](/docs/maps-download/).
 
 {{< see-also "features#desktop" "docs/search" "docs/maps-download" >}}

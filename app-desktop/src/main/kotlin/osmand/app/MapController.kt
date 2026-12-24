@@ -130,8 +130,9 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     fun setMapsDir(dir: File) { osmand.model.log.Log.i("map", "папка карт сменена"); thread.post { setMapsDir(dir) } }
     /** Рельеф (объёмный и цветной слой) по файлам высот папки карт. */
     fun setTerrain(t: osmand.bridge.Terrain) = osmand.model.log.Log.i("map", "рельеф: $t").let { thread.post { setTerrain(t, File(AppPaths.cacheDir, "geotiff-render")) } }
-    /** Онлайн-подложка; тайлы кэшируются в `<cache>/tiles`. */
-    fun setOnline(l: osmand.bridge.OnlineLayer) = osmand.model.log.Log.i("map", "онлайн-подложка: $l").let { thread.post { setOnline(l, File(AppPaths.cacheDir, "tiles")) } }
+    /** Слои над картой, снизу вверх; тайлы кэшируются в `<cache>/tiles`. */
+    fun setMainMap(on: Boolean) { thread.post { setMainMap(on) } }
+    fun setLayers(l: List<osmand.bridge.MapLayer>, offline: Boolean) { thread.post { setLayers(l, AppPaths.tilesDir, offline) } }
     /** Перечитать папку карт (после скачивания или удаления). */
     fun rescanMaps(obf: Boolean = true, heights: Boolean = true) = thread.post { setMapsDir(mapsDir, force = true, obf = obf, heights = heights) }
     fun goTo(camera: Camera) = jump { setCamera(camera) }

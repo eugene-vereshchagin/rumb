@@ -15,6 +15,9 @@ import java.util.Properties
  * (переменные XDG_* и там главнее — так работают тесты).
  */
 object AppPaths {
+    /** Сохранённые картинки слоёв карты. */
+    val tilesDir: java.io.File get() = java.io.File(cacheDir, "tiles")
+
     /** Имя приложения в путях (проект называется Rumb / Румб). */
     const val NAME = "rumb"
     /** Прежнее имя (до 18.12.2026): из этих папок данные переносятся при первом запуске. */
@@ -223,9 +226,12 @@ data class AppSettings(
     /** Дороги, которые маршрут объезжает. */
     val avoidRoads: List<AvoidRoad> = emptyList(),
     /** Онлайн-подложка: id источника (пусто — нет), поверх карты или вместо, прозрачность, только кэш. */
-    val onlineSource: String = "",
-    val onlineOverlay: Boolean = false,
-    val onlineOpacity: Float = 0.6f,
+    /** Слои над картой, верхний — первым ([MapLayers.kt]); выключенные помнят прозрачность. */
+    val layers: List<LayerState> = emptyList(),
+    val customLayers: List<CustomLayer> = emptyList(),
+    /** Основная карта с подписями — под слоями. */
+    val mainMap: Boolean = true,
+    /** Слои — только из сохранённого, ничего не качать. */
     val onlineOffline: Boolean = false,
     /** Слой «Википедия» (по скачанным `.wiki.obf`). */
     val wikiLayer: Boolean = false,
@@ -260,8 +266,6 @@ data class AppSettings(
     val terrainRelief: Boolean = true,
     val terrainExaggeration: Float = 1f,
     val terrainShadows: Boolean = true,
-    val terrainOverlay: osmand.bridge.TerrainOverlay = osmand.bridge.TerrainOverlay.NONE,
-    val terrainOpacity: Float = 0.5f,
     /** Скрытые элементы экрана: панели виджетов и кнопки. */
     val hidden: Set<ScreenElement> = emptySet(),
     /** Прокси для загрузок: «хост:порт» или пусто. */
@@ -347,9 +351,9 @@ data class AppSettings(
         p["map.rings"] = rings.toString()
         p["map.utmGrid"] = utmGrid.toString()
         p["map.wiki"] = wikiLayer.toString()
-        p["map.online"] = onlineSource
-        p["map.onlineOverlay"] = onlineOverlay.toString()
-        p["map.onlineOpacity"] = onlineOpacity.toString()
+        p["map.main"] = mainMap.toString()
+        p["map.layers"] = LayerCodec.encode(layers)
+        p["online.custom"] = LayerCodec.encodeCustom(customLayers)
         p["online.offline"] = onlineOffline.toString()
         p["tracks.coloring"] = trackColoring.name
         p["points.ownMarks"] = ownMarks.joinToString(",") { it.name }
@@ -369,8 +373,6 @@ data class AppSettings(
         p["map.terrain.relief"] = terrainRelief.toString()
         p["map.terrain.exaggeration"] = terrainExaggeration.toString()
         p["map.terrain.shadows"] = terrainShadows.toString()
-        p["map.terrain.overlay"] = terrainOverlay.name
-        p["map.terrain.opacity"] = terrainOpacity.toString()
         p["proxy"] = proxy
         styleValues.forEach { (k, v) -> p["style.$k"] = v }
         p["nav.orientation"] = mapOrientation.name
@@ -583,9 +585,9 @@ data class AppSettings(
                 rings = p.getProperty("map.rings")?.toBoolean() ?: false,
                 utmGrid = p.getProperty("map.utmGrid")?.toBoolean() ?: false,
                 wikiLayer = p.getProperty("map.wiki")?.toBoolean() ?: false,
-                onlineSource = p.getProperty("map.online") ?: "",
-                onlineOverlay = p.getProperty("map.onlineOverlay")?.toBoolean() ?: false,
-                onlineOpacity = p.getProperty("map.onlineOpacity")?.toFloatOrNull() ?: 0.6f,
+                mainMap = b("map.main") ?: true,
+                layers = p.getProperty("map.layers")?.let(LayerCodec::decode) ?: LayerCodec.migrate(p::getProperty),
+                customLayers = LayerCodec.decodeCustom(p.getProperty("online.custom").orEmpty()),
                 onlineOffline = p.getProperty("online.offline")?.toBoolean() ?: false,
                 trackColoring = TrackColoring.entries.firstOrNull { it.name == p.getProperty("tracks.coloring") } ?: TrackColoring.NONE,
                 ownMarks = p.getProperty("points.ownMarks")?.let { v -> v.split(',').mapNotNull { n -> OwnMark.entries.firstOrNull { it.name == n } }.toSet() }
@@ -612,8 +614,6 @@ data class AppSettings(
                 terrainRelief = b("map.terrain.relief") ?: true,
                 terrainExaggeration = (f("map.terrain.exaggeration") ?: 1f).coerceIn(0.5f, 5f),
                 terrainShadows = b("map.terrain.shadows") ?: true,
-                terrainOverlay = e("map.terrain.overlay", osmand.bridge.TerrainOverlay.entries.toTypedArray(), osmand.bridge.TerrainOverlay.NONE),
-                terrainOpacity = (f("map.terrain.opacity") ?: 0.5f).coerceIn(0.1f, 1f),
                 profile = AppProfile.of(p.getProperty("profile")) ?: AppProfile.BROWSE,
                 profileStash = def.profileStash,
                 mapOrientation = e("nav.orientation", MapOrientation.entries.toTypedArray(), MapOrientation.NORTH),
@@ -658,7 +658,7 @@ fun AppSettings.withRouteParam(profile: String, id: String, on: Boolean) =
 /** Рельеф для ядра по настройкам профиля; палитры — из ресурсов ([Palettes]). */
 fun AppSettings.terrain() = osmand.bridge.Terrain(
     relief = terrainRelief, exaggeration = terrainExaggeration, shadows = terrainShadows,
-    overlay = terrainOverlay, opacity = terrainOpacity, paletteDir = Palettes.dir,
+    paletteDir = Palettes.dir,
 )
 
 /** Палитры рельефа OsmAnd (resources/palettes) — файлами в кэше: ядру нужны пути. */

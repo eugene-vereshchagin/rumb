@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
@@ -127,6 +128,7 @@ enum class Panel(val titleKey: String, val perProfile: Boolean = false) {
     SHARED("app_shared"),
     OSM_NOTES("app_osm_notes"),
     MAPS("shared_string_maps"),
+    LAYERS("app_layers", perProfile = true),
     CONFIGURE_MAP("app_cfg_map_title", perProfile = true),
     CONFIGURE_SCREEN("app_cfg_screen_title", perProfile = true),
     POINTS_SETTINGS("app_cfg_points_title"),
@@ -337,12 +339,13 @@ fun MainScreen(
                     screen.panel == Panel.OSM_NOTES) { open(Panel.OSM_NOTES) }
                 MenuItem(tr("app_import_osmand"), Icons.Filled.FileDownload, tr("app_menu_import_hint")) { closeMenu(); screen.importOpen = true }
                 MenuSection(tr("app_menu_map"))
+                MenuItem(tr("app_layers"), Icons.Filled.Layers, tr("app_menu_layers_hint"), s.layers.count { it.on }.takeIf { it > 0 }?.toString(), screen.panel == Panel.LAYERS) { open(Panel.LAYERS) }
                 MenuItem(tr("app_route"), Icons.Filled.Directions, tr("app_menu_route_hint"), selected = screen.panel == Panel.ROUTE) { open(Panel.ROUTE) }
                 MenuItem(tr("app_measure"), Icons.Filled.Straighten, "Ctrl+M", selected = screen.measure.active) { closeMenu(); screen.panel = null; screen.measure.toggle() }
                 MenuItem(tr("shared_string_maps"), Icons.Filled.Map, tr("app_menu_maps_hint"), "${installed.size}", screen.panel == Panel.MAPS) { open(Panel.MAPS) }
                 MenuSection(tr("shared_string_settings"))
                 val profile = tr(s.profile.titleKey)
-                MenuItem(tr("app_cfg_map"), Icons.Filled.Layers, tr("app_menu_cfg_map_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_MAP) { open(Panel.CONFIGURE_MAP) }
+                MenuItem(tr("app_cfg_map"), Icons.Filled.Palette, tr("app_menu_cfg_map_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_MAP) { open(Panel.CONFIGURE_MAP) }
                 MenuItem(tr("app_cfg_screen"), Icons.Filled.Dashboard, tr("app_menu_cfg_screen_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_SCREEN) { open(Panel.CONFIGURE_SCREEN) }
                 MenuItem(tr("app_cfg_points"), Icons.Filled.Tune, tr("app_menu_cfg_points_hint"), selected = screen.panel == Panel.POINTS_SETTINGS) { open(Panel.POINTS_SETTINGS) }
                 // не отправлено на сервер — число записей
@@ -660,6 +663,7 @@ fun MainScreen(
                         TrackPopup()
                         QuickPanel(s, onChange = { f -> settings.value = f(settings.value) },
                             onLanguage = { screen.quickOpen = false; screen.panel = Panel.CONFIGURE_MAP },
+                            onLayers = { screen.quickOpen = false; screen.panel = Panel.LAYERS },
                             onConfigure = { screen.quickOpen = false; screen.panel = Panel.CONFIGURE_SCREEN })
                     }
                 }
@@ -925,6 +929,7 @@ fun MainScreen(
             // Низ: линейка и отладка
             if (s.scaleBar) ScaleBar(metersPerPixel, s.units, night, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 14.dp)
                 .padding(start = inset))
+            MapCredit(s, Modifier.align(Alignment.BottomEnd).padding(start = inset))
             if (s.showDebug) {
                 DebugStats(stats, camera, Modifier.align(Alignment.BottomEnd).padding(12.dp))
             }
@@ -1073,10 +1078,11 @@ fun MainScreen(
                             },
                             onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true }, elevation = elevation)
                         Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
+                        Panel.LAYERS -> LayersPanel(s, map, onChange = { f -> settings.value = f(settings.value) }, onMaps = { screen.panel = Panel.MAPS })
                         Panel.CONFIGURE_MAP -> {
                             val country by maps.currentCountry.collectAsState()
                             ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) }, country = country,
-                                countries = { maps.regions.value?.countries().orEmpty() }, regionName = { id -> maps.regions.value?.byId(id)?.name ?: id })
+                                countries = { maps.regions.value?.countries().orEmpty() }, regionName = { id -> maps.regions.value?.byId(id)?.name ?: id }, onLayers = { screen.panel = Panel.LAYERS })
                         }
                         Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, placesData.groups.filter { !it.deleted && it.from == null }, onChange = { f -> settings.value = f(settings.value) })
                         Panel.OSM_NOTES -> OsmNotesPanel(osmNotes, map)

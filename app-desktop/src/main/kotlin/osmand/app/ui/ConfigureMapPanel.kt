@@ -143,7 +143,7 @@ private fun Strings.className(c: StyleClass) = or("app_class_" + c.name.substrin
 @Composable
 fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((AppSettings) -> AppSettings) -> Unit,
                       country: osmand.bridge.maps.Region? = null, countries: () -> List<osmand.bridge.maps.Region> = { emptyList() },
-                      regionName: (String) -> String = { it }) {
+                      regionName: (String) -> String = { it }, onLayers: () -> Unit = {}) {
     val t = LocalStrings.current
     val def = styles?.definition(settings.mapStyle.takeIf { id -> styles.styles.any { it.id == id } } ?: MapStyles.DEFAULT)
     fun setValue(key: String, v: String) = onChange { it.copy(styleValues = it.styleValues + (key to v)) }
@@ -200,7 +200,10 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
         }
 
         SectionDivider()
-        OnlineSection(settings, onChange)
+        SectionTitle(t("app_layers"))
+        Text(t("app_menu_layers_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp))
+        androidx.compose.material3.TextButton(onClick = onLayers, modifier = Modifier.padding(start = 8.dp)) { Text(t("app_layers_open")) }
         SectionDivider()
         TerrainSection(settings, def, ::setValue, onChange)
 
@@ -270,33 +273,7 @@ private fun StringProperty(t: Strings, p: StyleProperty, values: Map<String, Str
 }
 
 
-/** «Онлайн-подложка»: тайлы из сети (спутник, OpenTopoMap…) с кэшем на диске для офлайна. */
-@Composable
-private fun OnlineSection(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
-    val t = LocalStrings.current
-    SectionTitle(t("app_online_title"))
-    Text(t("app_online_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 20.dp))
-    ChoiceRow(t("app_online_source"), listOf(Choice("", t("app_online_none"))) + osmand.bridge.TileSource.BUILT_IN.map { Choice(it.id, it.name) },
-        settings.onlineSource) { v -> onChange { it.copy(onlineSource = v) } }
-    if (settings.onlineSource.isNotEmpty()) {
-        ChoiceRow(t("app_online_mode"), listOf(Choice(false, t("app_online_base")), Choice(true, t("app_online_overlay"))), settings.onlineOverlay) { v ->
-            onChange { it.copy(onlineOverlay = v) }
-        }
-        if (settings.onlineOverlay) ChoiceRow(t("app_online_opacity"), listOf(0.3f, 0.5f, 0.7f, 0.85f, 1f).map { Choice(it, "%.0f %%".format(it * 100)) },
-            settings.onlineOpacity) { v -> onChange { it.copy(onlineOpacity = v) } }
-        SwitchRow(t("app_online_offline"), t("app_online_offline_descr"), checked = settings.onlineOffline) { v -> onChange { it.copy(onlineOffline = v) } }
-        val size = androidx.compose.runtime.produceState(-1L, settings.onlineSource) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                osmand.bridge.OnlineTileProvider.cacheSize(java.io.File(osmand.app.AppPaths.cacheDir, "tiles"), settings.onlineSource)
-            }
-        }
-        if (size.value >= 0) Text(t("app_online_cache", t.formatSize(size.value)), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-    }
-}
-
-/** «Рельеф»: объёмный (при наклоне карты) и цветной слой по файлам высот. */
+/** «Рельеф»: объёмный (при наклоне карты) и горизонтали; цветные слои — в «Слоях карты». */
 @Composable
 private fun TerrainSection(
     settings: AppSettings, def: StyleDefinition?, setValue: (String, String) -> Unit,
@@ -311,20 +288,6 @@ private fun TerrainSection(
         ChoiceRow(t("vertical_exaggeration"), EXAGGERATION.map { Choice(it, "×" + (if (it % 1f == 0f) "%.0f" else "%.1f").format(t.locale, it)) },
             selected = EXAGGERATION.minBy { kotlin.math.abs(it - settings.terrainExaggeration) }) { v -> onChange { it.copy(terrainExaggeration = v) } }
         SwitchRow(t("cast_shadows"), t("app_relief_shadows_descr"), checked = settings.terrainShadows) { v -> onChange { it.copy(terrainShadows = v) } }
-    }
-    ChoiceRow(
-        t("app_terrain_layer"),
-        listOf(
-            Choice(osmand.bridge.TerrainOverlay.NONE, t("shared_string_off")),
-            Choice(osmand.bridge.TerrainOverlay.HILLSHADE, t("shared_string_hillshade")),
-            Choice(osmand.bridge.TerrainOverlay.SLOPE, t("shared_string_slope")),
-            Choice(osmand.bridge.TerrainOverlay.HEIGHT, t("altitude")),
-        ),
-        settings.terrainOverlay,
-    ) { v -> onChange { it.copy(terrainOverlay = v) } }
-    if (settings.terrainOverlay != osmand.bridge.TerrainOverlay.NONE) {
-        ChoiceRow(t("shared_string_transparency"), OPACITY.map { Choice(it, "${100 - (it * 100).toInt()} %") },
-            selected = OPACITY.minBy { kotlin.math.abs(it - settings.terrainOpacity) }) { v -> onChange { it.copy(terrainOpacity = v) } }
     }
     // Горизонтали с отметками высот — из файлов изолиний («Карты» → «Скачать» → «Изолинии»)
     val contours = def?.property("contourLines")
@@ -347,5 +310,3 @@ private fun TerrainSection(
 const val CONTOURS_DEFAULT = "13"
 
 private val EXAGGERATION = listOf(0.5f, 1f, 1.5f, 2f, 3f, 4f, 5f)
-/** Непрозрачность слоя; в списке — как прозрачность (100 % − это). */
-private val OPACITY = listOf(0.2f, 0.35f, 0.5f, 0.65f, 0.8f, 1f)
