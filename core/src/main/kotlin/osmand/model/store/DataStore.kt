@@ -9,6 +9,7 @@ import org.eclipse.jgit.lib.PersonIdent
 import osmand.model.Group
 import osmand.model.Point
 import osmand.model.Track
+import osmand.model.TrackFolder
 import osmand.model.visits.VisitDecisions
 import osmand.model.cleanup.CleanupDecisions
 import java.io.Closeable
@@ -22,6 +23,7 @@ data class StoreCommit(val id: String, val time: Instant, val message: String)
  * Хранилище точек и треков — git-репозиторий (раскладка из плана):
  * ```
  * points/<id>.json   groups/<id>.json   tracks/<id>.gpx + tracks/<id>.json
+ * folders/<id>.json  — папки треков (бывают и пустые)
  * state/visits.json  — решения по предложениям «был тут»
  * state/cleanup.json — решения «Большой чистки» (пары «это разные»)
  * ```
@@ -32,11 +34,13 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
     private val points = LinkedHashMap<String, Point>()
     private val groups = LinkedHashMap<String, Group>()
     private val tracks = LinkedHashMap<String, Track>()
+    private val folders = LinkedHashMap<String, TrackFolder>()
 
     /** Все точки, включая помеченные удалёнными. */
     val allPoints: Collection<Point> get() = points.values
     val allGroups: Collection<Group> get() = groups.values
     val allTracks: Collection<Track> get() = tracks.values
+    val allTrackFolders: Collection<TrackFolder> get() = folders.values
 
     /** Отклонённые предложения «был тут». */
     var visitDecisions = VisitDecisions()
@@ -105,6 +109,8 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
         fun put(d: VisitDecisions) { visitDecisions = d; write(VISITS, VisitDecisions.serializer(), d) }
         fun put(d: CleanupDecisions) { cleanupDecisions = d; write(CLEANUP, CleanupDecisions.serializer(), d) }
         fun put(g: Group) { groups[g.id] = g; write("groups/${g.id}.json", Group.serializer(), g) }
+
+        fun put(f: TrackFolder) { folders[f.id] = f; write("folders/${f.id}.json", TrackFolder.serializer(), f) }
 
         /** Сведения о треке; [gpx] — новое содержимое (при импорте и правке плана). */
         fun put(t: Track, gpx: File? = null) {
@@ -226,7 +232,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
     /** Перечитать всё с диска (после получения изменений с сервера). */
     @Synchronized
     fun reload() {
-        points.clear(); groups.clear(); tracks.clear(); visitDecisions = VisitDecisions(); cleanupDecisions = CleanupDecisions()
+        points.clear(); groups.clear(); tracks.clear(); folders.clear(); visitDecisions = VisitDecisions(); cleanupDecisions = CleanupDecisions()
         load()
     }
 
@@ -263,6 +269,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
         each("groups", { json.decodeFromString(Group.serializer(), it) }) { groups[it.id] = it }
         each("points", { json.decodeFromString(Point.serializer(), it) }) { points[it.id] = it }
         each("tracks", { json.decodeFromString(Track.serializer(), it) }) { tracks[it.id] = it }
+        each("folders", { json.decodeFromString(TrackFolder.serializer(), it) }) { folders[it.id] = it }
         File(dir, VISITS).takeIf { it.isFile }?.let { f ->
             runCatching { visitDecisions = json.decodeFromString(VisitDecisions.serializer(), f.readText()) }
                 .onFailure { osmand.model.log.Log.w("store", "не прочитан ${f.relativeTo(dir)}: ${it.message}") }
@@ -274,7 +281,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
     }
 
     companion object {
-        private val STAMPED = listOf("points", "groups", "tracks", "state")
+        private val STAMPED = listOf("points", "groups", "tracks", "folders", "state")
         private const val VISITS = "state/visits.json"
         private const val CLEANUP = "state/cleanup.json"
 
@@ -300,6 +307,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
                     |Хранилище приложения: каждое изменение — коммит. Руками не править.
                     |
                     |- `points/<id>.json` — точки, `groups/<id>.json` — группы точек;
+                    |- `folders/<id>.json` — папки треков;
                     |- `tracks/<id>.gpx` — содержимое трека как есть, `tracks/<id>.json` — имя, папка, вид, статус.
                     |
                     |Удаление — пометка `"deleted": true`, файлы не стираются.

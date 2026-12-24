@@ -3,12 +3,14 @@ package osmand.model.bridge
 import osmand.model.gpx.GpxWaypoint
 import kotlin.math.abs
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import osmand.model.Group
 import osmand.model.Ignored
 import osmand.model.LogEntry
 import osmand.model.Track
+import osmand.model.TrackFolders
 import osmand.model.TrackKind
 import osmand.model.cleanup.ImportSort
 import osmand.model.gpx.GpxReader
@@ -37,6 +39,8 @@ import java.time.Instant
  *   трека не пишутся (иначе на карте двойные).
  * - Больше [MAX_DELETES] удалений из OsmAnd за раз — ничего не делать (пропала папка, сменили
  *   хранилище OsmAnd): решает человек.
+ *
+ * - Папки ([TrackFolders]) — тоже в обе стороны, и пустые ([syncFolders]).
  *
  * Файлы переносятся и удаляются через [Files] — на Android через OsmAnd (его база треков и
  * показанные треки); записанный файл OsmAnd перечитывает сам (по времени изменения).
@@ -85,13 +89,16 @@ class TracksBridge(
         val newTracks: List<String> = emptyList(),
         /** Путевых точек, добавленных в OsmAnd в готовые треки, — стали точками. */
         val trackPoints: Int = 0,
+        /** Папок создано или убрано — в OsmAnd и в хранилище. */
+        val folders: Int = 0,
     ) {
-        val isEmpty get() = written + moved + removed + storeNew + storeRenamed + storeContent + storeDeleted + trackPoints == 0 && tooManyDeletes == 0
+        val isEmpty get() = written + moved + removed + storeNew + storeRenamed + storeContent + storeDeleted + trackPoints + folders == 0 && tooManyDeletes == 0
         override fun toString() =
             if (tooManyDeletes > 0) "остановлено: из OsmAnd пропало треков $tooManyDeletes"
             else "в OsmAnd: записано $written, перенесено $moved, удалено $removed; в хранилище: " +
                 "новых $storeNew, переименовано $storeRenamed, содержимое $storeContent, удалено $storeDeleted" +
                 (if (trackPoints > 0) ", точек из треков $trackPoints" else "") +
+                (if (folders > 0) ", папок $folders" else "") +
                 if (errors.isEmpty()) "" else "; ошибки: ${errors.joinToString("; ")}"
     }
 
@@ -109,6 +116,7 @@ class TracksBridge(
 
     private fun syncImpl(): Report {
         val base = loadBase(baseFile)
+        val hadDir = dir.isDirectory
         val onDisk = scan()
         val errors = ArrayList<String>()
         val newBase = HashMap<String, Entry>()
@@ -296,7 +304,53 @@ class TracksBridge(
         }.onFailure { errors += "${t0.name}: ${it.message}" }
 
         saveBase(baseFile, newBase)
-        return Report(nWritten, nMoved, nRemoved, imported.size, renamed.size, content.size, deleted.size, 0, errors, imported.map { it.id }, newWpts.sumOf { it.second.size })
+        return Report(nWritten, nMoved, nRemoved, imported.size, renamed.size, content.size, deleted.size, 0, errors, imported.map { it.id }, newWpts.sumOf { it.second.size },
+            runCatching { syncFolders(hadDir) }.getOrElse { osmand.model.log.Log.w("tracks", "папки: $it"); 0 })
+    }
+
+    /**
+     * Папки, в том числе пустые; после треков. Сверка с прошлой (список папок рядом с базой):
+     * новая пустая папка OsmAnd — в хранилище, удалённая в OsmAnd — удалена и там, папка
+     * хранилища — создать, убранная в хранилище — убрать (только пустую). В первый раз пустые
+     * папки OsmAnd — следы прежних имён, а не данные. Пропало сразу много — создать заново.
+     */
+    private fun syncFolders(hadDir: Boolean): Int {
+        val file = File(baseFile.parentFile, baseFile.nameWithoutExtension + "-folders.json")
+        val names = ListSerializer(String.serializer())
+        val base = if (file.isFile) runCatching { DataStore.json.decodeFromString(names, file.readText()).toSet() }.getOrNull() else null
+        fun path(d: File) = d.relativeTo(dir).path.replace(File.separatorChar, '/')
+        fun dirs() = if (!dir.isDirectory) emptyList() else dir.walkBottomUp().onEnter { d -> d == dir || (!d.name.startsWith(".") && !(d.parentFile == dir && d.name in skipFolders)) }
+            .filter { it.isDirectory && it != dir }.toList()
+        fun wanted() = TrackFolders.all(store).filterNot { Ignored.folder(it) }.mapTo(HashSet()) { TrackFolders.clean(it) }
+        var n = 0
+        val want = wanted()
+        val now = dirs().mapTo(HashSet()) { path(it) }
+
+        // из OsmAnd в хранилище
+        val gone = if (!hadDir || base == null) emptyList() else store.allTrackFolders.filter {
+            val p = TrackFolders.clean(it.name)
+            !it.deleted && p in want && p in base && p !in now && !TrackFolders.hasTracks(store, it.name)
+        }.takeIf { it.size <= MAX_DELETES }.orEmpty()
+        val fresh = if (base == null) emptyList() else dirs().filter { it.list().isNullOrEmpty() }.map { path(it) }
+            .filter { it !in want && it !in base && !Ignored.folder(it) }
+        if (gone.isNotEmpty() || fresh.isNotEmpty()) {
+            store.change("$who: папки треков — новых ${fresh.size}, удалено ${gone.size}") {
+                gone.forEach { put(it.copy(deleted = true)) }
+                fresh.forEach { put(TrackFolders.record(it)) }
+            }
+            n += gone.size + fresh.size
+        }
+
+        // из хранилища в OsmAnd
+        val keep = wanted()
+        for (p in keep) if (!File(dir, p).isDirectory && File(dir, p).mkdirs()) n++
+        for (d in dirs()) {
+            val p = path(d)
+            if (p !in keep && d.list().isNullOrEmpty() && d.delete()) n++
+        }
+        val text = DataStore.json.encodeToString(names, (keep + dirs().map { path(it) }).sorted())
+        if (!file.isFile || file.readText() != text) file.writeText(text)
+        return n
     }
 
     /** Все GPX в папке: путь от [dir] через «/»; скрытые и [skipFolders] — мимо. */

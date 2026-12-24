@@ -105,6 +105,25 @@ class PlacesControllerTest {
         waitFor("отмена 2") { c.ignoredStops().isEmpty() }
     }
 
+    /** Папки треков — данные: пустая видна, переименование уносит треки, с треками не удалить. */
+    @Test
+    fun trackFoldersAreData() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        assertTrue(c.data.value.trackFolders.isEmpty())
+        c.newTrackFolder(" Импорт / ").join(); assertEquals(listOf("Импорт"), c.data.value.trackFolders)
+        File(dir, "store/tracks/t.gpx").apply { parentFile.mkdirs() }.writeText("<gpx/>")
+        c.saveTrack(osmand.model.Track(id = "t", name = "т", folder = "Импорт", sha256 = "h"), "трек").join()
+        c.renameTrackFolder("Импорт", "Архив/Импорт").join()
+        assertEquals(listOf("Архив/Импорт"), c.data.value.trackFolders); assertEquals("Архив/Импорт", c.data.value.tracks.single().folder)
+        c.deleteTrackFolder("Архив/Импорт").join(); assertEquals(listOf("Архив/Импорт"), c.data.value.trackFolders)
+        c.saveTrack(c.data.value.tracks.single().copy(folder = ""), "в корень").join()
+        assertEquals(listOf("Архив/Импорт"), c.data.value.trackFolders)
+        c.ignoreTrackFolder("Архив/Импорт", on = true).join()
+        assertTrue(c.data.value.trackFolders.isEmpty()); assertEquals(listOf("Игнор/Архив/Импорт"), c.data.value.ignored!!.trackFolders)
+        c.ignoreTrackFolder("Игнор/Архив/Импорт", on = false).join()
+        c.deleteTrackFolder("Архив/Импорт").join(); assertTrue(c.data.value.trackFolders.isEmpty())
+    }
+
     @Test
     fun tracksUndoable() = runBlocking {
         waitFor("хранилище") { File(dir, "store/.git").isDirectory }

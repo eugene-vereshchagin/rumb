@@ -692,13 +692,27 @@ private fun TracksList(
     }
     FoundLine(sel, filtered.size)
     val narrowed = sel.filtering()
+    var edit by remember { mutableStateOf<String?>(null) }   // «» — новая папка
+    edit?.let { f ->
+        TrackFolderDialog(f, data.trackFolders, onDismiss = { edit = null }) { to ->
+            if (f.isEmpty()) places.newTrackFolder(to) else places.renameTrackFolder(f, to)
+            edit = null
+        }
+    }
     LazyColumn(Modifier.fillMaxSize()) {
         if (sel.byDate) {
             items(filtered.sortedByDescending { it.stats.start ?: it.stats.end ?: "" }, key = { it.id }) { tr ->
                 TrackRow(tr, settings, onSettings, t, withFolder = true) { sel.trackId = tr.id }
             }
         } else {
-            val byFolder = trackFolders(filtered, standing = !narrowed && !sel.ignored)
+            // папки — из данных, и пустые тоже; при отборе — только с найденным
+            val byFolder = ((if (narrowed) emptyList() else data.trackFolders).associateWith { emptyList<Track>() } + filtered.groupBy { it.folder })
+                .toSortedMap(compareBy<String> { it.lowercase() }.thenBy { it })
+            if (!narrowed && !sel.ignored) item(key = "new-folder") {
+                TextButton(onClick = { edit = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Icon(Icons.Filled.CreateNewFolder, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(t("app_folder_new"), maxLines = 1)
+                }
+            }
             for ((folder, list) in byFolder) {
                 val open = folder in sel.openFolders || narrowed
                 val shown = list.count { it.id in settings.visibleTracks }
@@ -713,8 +727,11 @@ private fun TracksList(
                             Text(folder.ifEmpty { t("app_root_folder") }, style = MaterialTheme.typography.titleSmall,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             // чужие папки (общие репозитории) и корень — нет
-                            if (hovered && list.isNotEmpty() && folder.isNotEmpty() && folder != Ignored.FOLDER && list.none { osmand.app.places.SharedIds.unwrap(it.id) != null })
-                                IgnoreButton(sel.ignored) { places.ignoreTrackFolder(folder, on = !sel.ignored) }
+                            if (hovered && folder in data.trackFolders) {
+                                if (folder != Ignored.FOLDER) IgnoreButton(sel.ignored) { places.ignoreTrackFolder(folder, on = !sel.ignored) }
+                                if (list.isEmpty()) FolderAction(t("shared_string_delete"), Icons.Filled.Delete) { places.deleteTrackFolder(folder) }
+                                if (!sel.ignored) FolderAction(t("app_folder_edit"), Icons.Filled.Edit) { edit = folder }
+                            }
                             Text(if (shown > 0 && !sel.ignored) "$shown / ${list.size}" else "${list.size}", style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                             // показать или скрыть всю папку (то, что видно в списке)
@@ -740,13 +757,28 @@ private fun TracksList(
     }
 }
 
-/**
- * Папки треков со списками. Папка трека — строка в самом треке, пустых не бывает; но «Импорт»
- * ([standing]) стоит в списке всегда: туда ложится всё новое. Есть «Импорт/…» — лишней не надо.
- */
-internal fun trackFolders(tracks: List<Track>, standing: Boolean): Map<String, List<Track>> {
-    val by = tracks.groupBy { it.folder }
-    return (if (standing && by.keys.none(::isImportFolder)) by + (IMPORT_GROUP_NAME to emptyList()) else by).toSortedMap(compareBy { it.lowercase() })
+/** Папка треков: новая ([path] пуст) или другой путь — «/» между уровнями, вложенные переезжают вместе. */
+@Composable
+private fun TrackFolderDialog(path: String, taken: List<String>, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    val t = LocalStrings.current
+    TrackPopup()
+    var text by remember { mutableStateOf(path) }
+    val full = osmand.model.TrackFolders.clean(text)
+    val busy = full != path && taken.any { it.equals(full, ignoreCase = true) && !it.equals(path, ignoreCase = true) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(t(if (path.isEmpty()) "app_folder_new" else "app_folder_edit")) },
+        text = {
+            val focus = remember { FocusRequester() }
+            OutlinedTextField(text, { text = it }, label = { Text(t("app_folder_path")) }, singleLine = true, isError = busy,
+                supportingText = if (busy) ({ Text(t("app_folder_exists")) }) else null, modifier = Modifier.focusRequester(focus))
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        },
+        confirmButton = { TextButton(enabled = full.isNotEmpty() && !busy, onClick = { onDone(full) }) { Text(t("shared_string_save")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(t("shared_string_cancel")) } })
+}
+
+@Composable
+private fun FolderAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) = Hint(label) {
+    IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) { Icon(icon, label, Modifier.size(18.dp)) }
 }
 
 /** Вход в папку «Игнор» — последней строкой обычного списка. */
@@ -1101,13 +1133,13 @@ private fun TrackCard(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Text(t("app_route_edit")) }
             OutlinedTextField(name, { name = it }, label = { Text(t("shared_string_name")) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
-            val folders = (data.tracks.map { it.folder } + IMPORT_GROUP_NAME + Ignored.FOLDER).distinct().sorted()
+            val folders = (data.tracks.map { it.folder } + data.trackFolders + Ignored.FOLDER).distinct().sorted()
             ChoiceRow(t("app_folder"), folders.map { Choice(it, it.ifEmpty { t("app_root_folder") }) }, folder) { folder = it }
             var newFolder by remember(tr.id) { mutableStateOf(false) }
             TextButton(onClick = { newFolder = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Icon(Icons.Filled.CreateNewFolder, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(t("app_folder_new"), maxLines = 1)
             }
-            if (newFolder) NewTrackFolderDialog(folder.trim().trim('/'), onDismiss = { newFolder = false }) { folder = it; newFolder = false }
+            if (newFolder) NewTrackFolderDialog(folder.trim().trim('/'), onDismiss = { newFolder = false }) { folder = it; places.newTrackFolder(it); newFolder = false }
             OutlinedTextField(folder, { folder = it }, label = { Text(t("app_folder_path")) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             ChoiceRow(t("app_track_kind"), listOf(Choice(TrackKind.RECORDED, t("app_kind_recorded")), Choice(TrackKind.PLAN, t("app_kind_plan"))), kind) {

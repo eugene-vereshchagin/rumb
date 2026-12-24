@@ -38,6 +38,8 @@ data class PlacesData(
     val ignored: PlacesData? = null,
     /** Все папки вместе с «Игнором» — чтобы выбрать, куда переложить. */
     val allGroups: List<Group> = groups,
+    /** Свои папки треков из хранилища, в том числе пустые. */
+    val trackFolders: List<String> = emptyList(),
 ) {
     val groupById: Map<String, Group> by lazy { allGroups.associateBy { it.id } }
     fun group(p: Point) = p.groupId?.let { groupById[it] }
@@ -216,10 +218,12 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         val (offG, onG) = groups.partition { SharedIds.unwrap(it.id) == null && Ignored.folder(it.name) }
         val (offP, onP) = s.allPoints.filter { !it.deleted }.partition { Ignored.point(it, byId) }
         val (offT, onT) = s.allTracks.filter { !it.deleted }.partition { Ignored.track(it) }
+        val (offF, onF) = osmand.model.TrackFolders.all(s).partition { Ignored.folder(it) }
         val rev = _data.value.revision + 1
         _data.value = PlacesData(
-            points = onP + sp, groups = onG, tracks = onT + st, revision = rev, allGroups = groups,
-            ignored = if (offP.isEmpty() && offT.isEmpty() && offG.isEmpty()) null else PlacesData(offP, offG, offT, rev, allGroups = groups),
+            points = onP + sp, groups = onG, tracks = onT + st, revision = rev, allGroups = groups, trackFolders = onF,
+            ignored = if (offP.isEmpty() && offT.isEmpty() && offG.isEmpty() && offF.isEmpty()) null
+                else PlacesData(offP, offG, offT, rev, allGroups = groups, trackFolders = offF),
         )
         statusChanged()
         // статус точки поменяли руками — предложения пересчитать
@@ -665,8 +669,36 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
     /** То же с папкой треков. */
     fun ignoreTrackFolder(path: String, on: Boolean) = scope.launch {
         val s = store ?: return@launch
-        val l = Ignored.moveTracks(s, path, if (on) Ignored.put(path) else Ignored.back(path))
-        if (l.isNotEmpty()) s.change(ignoreMessage("Папка треков", path, on)) { l.forEach { put(it) } }
+        moveTrackFolder(s, path, if (on) Ignored.put(path) else Ignored.back(path), ignoreMessage("Папка треков", path, on))
+        publish()
+    }
+
+    private fun moveTrackFolder(s: DataStore, from: String, to: String, message: String) {
+        val tracks = Ignored.moveTracks(s, from, to)
+        val folders = osmand.model.TrackFolders.move(s, from, to)
+        if (tracks.isNotEmpty() || folders.isNotEmpty()) s.change(message) { tracks.forEach { put(it) }; folders.forEach { put(it) } }
+    }
+
+    /** Новая папка треков (пустая); уже есть — ничего. */
+    fun newTrackFolder(path: String) = scope.launch {
+        val p = osmand.model.TrackFolders.clean(path)
+        if (p.isNotEmpty()) store?.change("Папка треков «$p»: новая") { put(osmand.model.TrackFolders.record(p)) }
+        publish()
+    }
+
+    /** Переименовать или перенести папку треков со всем, что в ней. */
+    fun renameTrackFolder(from: String, path: String) = scope.launch {
+        val s = store ?: return@launch
+        val to = osmand.model.TrackFolders.clean(path)
+        if (to.isNotEmpty() && to != from) moveTrackFolder(s, from, to, "Папка треков «$from» → «$to»")
+        publish()
+    }
+
+    /** Удалить пустую папку треков; с треками внутри — нельзя. */
+    fun deleteTrackFolder(path: String) = scope.launch {
+        val s = store ?: return@launch
+        if (s.allTracks.none { !it.deleted && it.folder == path }) s.allTrackFolders.filter { !it.deleted && it.name == path }
+            .takeIf { it.isNotEmpty() }?.let { l -> s.change("Папка треков «$path»: удалена") { l.forEach { put(it.copy(deleted = true)) } } }
         publish()
     }
 

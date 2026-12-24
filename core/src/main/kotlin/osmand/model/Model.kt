@@ -97,6 +97,13 @@ data class Group(
     val from: String? = null,
 )
 
+/**
+ * Папка треков (`folders/<id>.json`): есть, даже если пуста. Какая папка у трека, говорит сам
+ * трек ([Track.folder]) — путь тот же, что [name] («/» между уровнями). См. [TrackFolders].
+ */
+@Serializable
+data class TrackFolder(val id: String, val name: String, val deleted: Boolean = false)
+
 /** Вид трека: пройденный (запись) или план. */
 @Serializable
 enum class TrackKind { RECORDED, PLAN }
