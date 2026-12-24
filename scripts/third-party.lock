@@ -36,7 +36,12 @@ dc5649cf16b1a7e12f2f27910334ccb791df4bf9db781c9635caad8fd29d25e3  libOsmAndCoreW
 "
 
 # JDK для Windows-сборки (jlink собирает из его jmods; jlink — из JDK Linux той же версии)
-WIN_JDK_RELEASE=jdk-21.0.13+9
+# Из выпусков Adoptium на GitHub; суммы закреплены 24.12.2026 после проверки подписи и сравнения с Java в Rumb 0.4.1.
+WIN_JDK_URL=https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9
+WIN_JDK_WINDOWS=OpenJDK21U-jdk_x64_windows_hotspot_21.0.13_9.zip
+WIN_JDK_WINDOWS_SHA256=a4dbaa05fca4bd89d84584e58c459bd732efebb1722af80ab13c6516832004f9
+WIN_JDK_LINUX=OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz
+WIN_JDK_LINUX_SHA256=d7f5d5cf865a2902b70ff549b97586a7d3f234e016f041ab447ea740c7d66d1c
 
 # appimagetool
 APPIMAGETOOL_URL=https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
