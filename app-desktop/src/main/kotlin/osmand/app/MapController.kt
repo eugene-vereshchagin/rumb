@@ -131,7 +131,7 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     /** Рельеф (объёмный и цветной слой) по файлам высот папки карт. */
     fun setTerrain(t: osmand.bridge.Terrain) = osmand.model.log.Log.i("map", "рельеф: $t").let { thread.post { setTerrain(t, File(AppPaths.cacheDir, "geotiff-render")) } }
     /** Слои над картой, снизу вверх; тайлы кэшируются в `<cache>/tiles`. */
-    fun setMainMap(on: Boolean) { thread.post { setMainMap(on) } }
+    fun setMapLabels(on: Boolean) { thread.post { setMapLabels(on) } }
     fun setLayers(l: List<osmand.bridge.MapLayer>, offline: Boolean) { thread.post { setLayers(l, AppPaths.tilesDir, offline) } }
     /** Перечитать папку карт (после скачивания или удаления). */
     fun rescanMaps(obf: Boolean = true, heights: Boolean = true) = thread.post { setMapsDir(mapsDir, force = true, obf = obf, heights = heights) }

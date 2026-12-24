@@ -10,6 +10,7 @@ data class LayerState(val id: String, val opacity: Float, val on: Boolean = true
 /** Свой слой по адресу тайлов. */
 data class CustomLayer(val id: String, val name: String, val url: String)
 
+/** BASE — сама карта, всегда одна на выбор (ни одна не выбрана — карта OsmAnd); остальные кладутся поверх неё. */
 enum class LayerKind(val titleKey: String) { BASE("app_layers_base"), LINES("app_layers_lines"), TERRAIN("app_layers_terrain") }
 
 /**
@@ -19,16 +20,20 @@ enum class LayerKind(val titleKey: String) { BASE("app_layers_base"), LINES("app
 class LayerInfo(
     val id: String, val kind: LayerKind, val name: String?, val nameKey: String?, val descrKey: String?, val credit: String,
     val tiles: TileSource? = null, val terrain: TerrainOverlay? = null, val opacity: Float = 1f,
+    /** На картинках есть свои названия (карта, а не снимок). */
+    val labels: Boolean = false,
 ) {
     val custom: Boolean get() = id.startsWith(CUSTOM)
 
     companion object {
         const val CUSTOM = "my-"
         private const val OSM = "© OpenStreetMap"
+        private val PHOTOS = setOf("esri-sat", "sentinel")
         private val ABC = listOf("a", "b", "c")
 
         private fun base(id: String, name: String?, nameKey: String?, credit: String, url: String, maxZoom: Int, sub: List<String> = emptyList()) =
-            LayerInfo(id, LayerKind.BASE, name, nameKey, "app_layer_" + id.replace('-', '_') + "_descr", credit, TileSource(id, url, maxZoom = maxZoom, subdomains = sub))
+            LayerInfo(id, LayerKind.BASE, name, nameKey, "app_layer_" + id.replace('-', '_') + "_descr", credit, TileSource(id, url, maxZoom = maxZoom, subdomains = sub),
+                labels = id !in PHOTOS)
         private fun lines(id: String, credit: String, url: String, maxZoom: Int, px: Int = 256) =
             LayerInfo(id, LayerKind.LINES, null, "app_layer_" + id.replace('-', '_'), null, credit, TileSource(id, url, maxZoom = maxZoom, transparent = true, tilePx = px))
         private fun trails(id: String, kind: String) = lines(id, "$OSM, Waymarked Trails", "https://tile.waymarkedtrails.org/$kind/{z}/{x}/{y}.png", 18)
@@ -38,6 +43,9 @@ class LayerInfo(
         val CATALOG: List<LayerInfo> = listOf(
             base("esri-sat", null, "app_layer_esri_sat", "Esri, Maxar, Earthstar Geographics", "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", 19),
             base("sentinel", null, "app_layer_sentinel", "Sentinel-2 cloudless 2024 — EOX (CC BY-NC-SA 4.0), Copernicus", "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg", 15),
+            // {-y}: строки у этого сервера снизу; карты — на бывший СССР и соседей
+            base("genshtab-1km", null, "app_layer_genshtab_1km", "nakarte.me", "https://tiles.nakarte.me/topo1000/{z}/{x}/{-y}", 13),
+            base("genshtab-500m", null, "app_layer_genshtab_500m", "nakarte.me", "https://tiles.nakarte.me/topo500/{z}/{x}/{-y}", 14),
             base("opentopo", "OpenTopoMap", null, "$OSM, SRTM, OpenTopoMap (CC BY-SA)", "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", 17, ABC),
             base("esri-topo", "Esri Topo", null, "Esri", "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", 19),
             base("osm", "OpenStreetMap", null, OSM, "https://tile.openstreetmap.org/{z}/{x}/{y}.png", 19),
@@ -60,40 +68,37 @@ class LayerInfo(
 
 fun AppSettings.layerCatalog(): List<LayerInfo> = LayerInfo.CATALOG + customLayers.map(LayerInfo::of)
 
-/** Включённые слои, верхний — первым. */
+/** Что на карте, верхний слой — первым: линии, под ними рельеф, в самом низу — выбранная карта (кроме карты OsmAnd). */
 fun AppSettings.shownLayers(): List<Pair<LayerInfo, LayerState>> {
     val byId = layerCatalog().associateBy { it.id }
-    return layers.filter { it.on }.mapNotNull { st -> byId[st.id]?.let { it to st } }
+    val on = layers.filter { it.on }.mapNotNull { st -> byId[st.id]?.let { it to st } }
+    fun of(k: LayerKind) = on.filter { it.first.kind == k }
+    return of(LayerKind.LINES) + of(LayerKind.TERRAIN) + of(LayerKind.BASE).take(1)
 }
 
-fun AppSettings.layerOn(id: String) = layers.any { it.id == id && it.on }
+/** Выбранная карта; null — карта OsmAnd. */
+fun AppSettings.baseMap(): LayerInfo? = shownLayers().lastOrNull()?.first?.takeIf { it.kind == LayerKind.BASE }
 
-/**
- * Включить или выключить слой. Включённый встаёт наверх своих: карта или снимок — над другими
- * картами, но под линиями и рельефом, чтобы не закрыть их.
- */
+/** Вернуться к карте OsmAnd. */
+fun AppSettings.withOsmandMap(): AppSettings {
+    val base = layerCatalog().filter { it.kind == LayerKind.BASE }.mapTo(HashSet()) { it.id }
+    return copy(layers = layers.map { if (it.id in base) it.copy(on = false) else it })
+}
+
+/** Подписи и значки карты OsmAnd: не нужны, когда её целиком закрывает карта со своими названиями. */
+fun AppSettings.osmandLabels(): Boolean = shownLayers().none { (l, st) -> l.kind == LayerKind.BASE && l.labels && st.opacity >= 1f }
+
+fun AppSettings.layerOn(id: String) = shownLayers().any { it.first.id == id }
+
+/** Включить или выключить слой; карта (BASE) заменяет прежнюю, выключенная — возвращает карту OsmAnd. */
 fun AppSettings.withLayer(id: String, on: Boolean): AppSettings {
-    val old = layers.firstOrNull { it.id == id }
     if (!on) return copy(layers = layers.map { if (it.id == id) it.copy(on = false) else it })
-    if (old?.on == true) return this
-    val kinds = layerCatalog().associate { it.id to it.kind }
     val info = layerCatalog().firstOrNull { it.id == id } ?: return this
-    val rest = layers.filter { it.id != id }
-    val at = if (info.kind != LayerKind.BASE) 0 else rest.indexOfFirst { it.on && kinds[it.id] == LayerKind.BASE }.let { if (it < 0) rest.size else it }
-    return copy(layers = rest.toMutableList().apply { add(at, LayerState(id, old?.opacity ?: info.opacity)) })
+    val s = if (info.kind == LayerKind.BASE) withOsmandMap() else this
+    return s.copy(layers = listOf(LayerState(id, layers.firstOrNull { it.id == id }?.opacity ?: info.opacity)) + s.layers.filter { it.id != id })
 }
 
 fun AppSettings.withLayerOpacity(id: String, opacity: Float) = copy(layers = layers.map { if (it.id == id) it.copy(opacity = opacity) else it })
-
-/** Поднять ([up]) или опустить включённый слой на одно место среди включённых. */
-fun AppSettings.moveLayer(id: String, up: Boolean): AppSettings {
-    val on = layers.filter { it.on }.toMutableList()
-    val i = on.indexOfFirst { it.id == id }
-    val j = if (up) i - 1 else i + 1
-    if (i < 0 || j !in on.indices) return this
-    on[i] = on[j].also { on[j] = on[i] }
-    return copy(layers = on + layers.filter { !it.on })
-}
 
 fun AppSettings.withoutCustomLayer(id: String) = copy(customLayers = customLayers.filter { it.id != id }, layers = layers.filter { it.id != id })
 

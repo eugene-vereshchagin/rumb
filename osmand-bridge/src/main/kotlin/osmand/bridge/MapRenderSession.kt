@@ -140,7 +140,7 @@ class MapRenderSession(
     private val retired = ArrayList<Any>()
     // слои над картой, снизу вверх (см. setLayers)
     private var layers: List<MapLayer> = emptyList()
-    private var mainMap = true
+    private var mapLabels = true
     private var layerCache: File? = null
     private var layersOffline = false
     private class Tiles(val provider: OnlineTileProvider, val proxy: IMapLayerProvider)
@@ -254,8 +254,8 @@ class MapRenderSession(
     }
 
     private fun attachProviders() {
-        if (symbols && mainMap) renderer.addSymbolsProvider(providers.symbols)
-        if (mainMap) renderer.setMapLayerProvider(0, providers.raster)
+        if (symbols && mapLabels) renderer.addSymbolsProvider(providers.symbols)
+        renderer.setMapLayerProvider(0, providers.raster)
         overlays?.reattach()
     }
 
@@ -271,10 +271,10 @@ class MapRenderSession(
         if (same) list.forEachIndexed { i, l -> if (l.opacity != old[i].opacity) setOpacity(i, l) } else applyLayers(old.size)
     }
 
-    /** Основная карта с подписями; выключают, когда её заменяет непрозрачный слой со своими подписями. */
-    fun setMainMap(on: Boolean) {
-        if (on == mainMap) return
-        mainMap = on
+    /** Подписи и значки карты; не нужны, когда её закрывает слой со своими названиями. Сама карта остаётся под слоями. */
+    fun setMapLabels(on: Boolean) {
+        if (on == mapLabels) return
+        mapLabels = on
         replaceProviders()
     }
 

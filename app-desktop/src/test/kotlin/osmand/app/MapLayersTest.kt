@@ -14,14 +14,28 @@ class MapLayersTest {
     private fun reload(vararg kv: Pair<String, String>) = AppSettings.fromProperties(java.util.Properties().apply { kv.forEach { (k, v) -> this[k] = v } }, base)
 
     @Test
-    fun newMapGoesUnderLinesAndRelief() {
-        val s = base.withLayer("hillshade", true).withLayer("osm", true).withLayer("wmt-hiking", true).withLayer("esri-sat", true)
-        assertEquals(listOf("wmt-hiking", "hillshade", "esri-sat", "osm"), s.ids())
+    fun oneMapAtATimeUnderReliefAndLines() {
+        val s = base.withLayer("wmt-hiking", true).withLayer("osm", true).withLayer("hillshade", true).withLayer("esri-sat", true)
+        assertEquals(listOf("wmt-hiking", "hillshade", "esri-sat"), s.ids())
         // ядру — снизу вверх
-        assertEquals(listOf("osm", "esri-sat", "hillshade", "wmt-hiking"), s.mapLayers().map { it.id })
-        assertEquals(TerrainOverlay.HILLSHADE, s.mapLayers()[2].terrain)
-        assertEquals(listOf("wmt-hiking", "esri-sat", "hillshade", "osm"), s.moveLayer("esri-sat", up = true).ids())
-        assertEquals(s.ids(), s.moveLayer("osm", up = false).ids())
+        assertEquals(listOf("esri-sat", "hillshade", "wmt-hiking"), s.mapLayers().map { it.id })
+        assertEquals("esri-sat", s.baseMap()?.id)
+        assertFalse(s.layerOn("osm"))
+        // карта OsmAnd возвращается выбором, слои поверх остаются
+        assertEquals(listOf("wmt-hiking", "hillshade"), s.withOsmandMap().ids())
+        assertEquals(null, s.withLayer("esri-sat", false).baseMap())
+        // из 0.5.x могло остаться несколько карт сразу — остаётся верхняя
+        assertEquals(listOf("opentopo"), reload("map.layers" to "opentopo:1.0:1;esri-sat:1.0:1", "map.main" to "false").ids())
+    }
+
+    @Test
+    fun osmandLabelsGoOnlyUnderOpaqueMapWithItsOwn() {
+        assertTrue(base.osmandLabels())
+        assertTrue(base.withLayer("esri-sat", true).osmandLabels())
+        val topo = base.withLayer("opentopo", true)
+        assertFalse(topo.osmandLabels())
+        assertTrue(topo.withLayerOpacity("opentopo", 0.5f).osmandLabels())
+        assertTrue(topo.withOsmandMap().osmandLabels())
     }
 
     @Test

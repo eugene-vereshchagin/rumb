@@ -15,8 +15,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -24,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,11 +52,12 @@ import osmand.app.MapController
 import osmand.app.i18n.LocalStrings
 import osmand.app.i18n.Strings
 import osmand.app.i18n.tr
+import osmand.app.baseMap
 import osmand.app.layerCatalog
 import osmand.app.layerOn
-import osmand.app.moveLayer
 import osmand.app.shownLayers
 import osmand.app.withLayer
+import osmand.app.withOsmandMap
 import osmand.app.withLayerOpacity
 import osmand.app.withoutCustomLayer
 import osmand.bridge.MercatorMath
@@ -68,38 +68,27 @@ import kotlin.math.roundToInt
 internal fun LayerInfo.title(t: Strings) = name ?: t(nameKey!!)
 
 /**
- * «Слои карты»: всё, что можно положить на карту, — одним списком. Сверху — включённые в порядке
- * наложения, с прозрачностью; ниже — остальные, щелчок включает.
+ * «Слои карты»: сверху карта — одна на выбор, ниже — что положить поверх неё. Строки не переезжают:
+ * у выбранного и включённого под именем появляется прозрачность.
  */
 @Composable
 fun LayersPanel(s: AppSettings, map: MapController, onChange: ((AppSettings) -> AppSettings) -> Unit, onMaps: () -> Unit) {
     val t = LocalStrings.current
     var adding by remember { mutableStateOf(false) }
-    val shown = s.shownLayers()
+    val catalog = s.layerCatalog()
+    val base = s.baseMap()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        SectionTitle(t("app_layers_shown"))
-        shown.forEachIndexed { i, (l, st) ->
-            ShownLayer(l.title(t), st.opacity, first = i == 0, last = i == shown.lastIndex,
-                onHide = { onChange { it.withLayer(l.id, false) } }, onOpacity = { v -> onChange { it.withLayerOpacity(l.id, v) } },
-                onMove = { up -> onChange { it.moveLayer(l.id, up) } })
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (s.mainMap) RowIcon(Icons.Filled.Visibility, t("app_eye_hide"), tint = MaterialTheme.colorScheme.primary) { onChange { it.copy(mainMap = false) } }
-            else RowIcon(Icons.Filled.VisibilityOff, t("shared_string_show_on_map")) { onChange { it.copy(mainMap = true) } }
-            Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(t("app_layers_main"))
-                Text(t(if (s.mainMap) "app_layers_main_descr" else "app_layers_main_off"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        val off = s.layerCatalog().filter { !s.layerOn(it.id) }
         for (kind in LayerKind.entries) {
-            val list = off.filter { it.kind == kind }
-            if (list.isEmpty() && kind != LayerKind.BASE) continue
-            SectionDivider()
+            if (kind != LayerKind.BASE) SectionDivider()
             SectionTitle(t(kind.titleKey))
-            for (l in list) HiddenLayer(l.title(t), l.descrKey?.let { t(it) } ?: if (l.custom) l.tiles!!.url else null,
-                onDelete = if (l.custom) ({ onChange { it.withoutCustomLayer(l.id) } }) else null) { onChange { it.withLayer(l.id, true) } }
+            if (kind == LayerKind.BASE) LayerRow(t("app_layer_osmand"), t("app_layer_osmand_descr"), on = base == null, choice = true) { onChange { it.withOsmandMap() } }
+            for (l in catalog.filter { it.kind == kind }) {
+                val on = s.layerOn(l.id)
+                val choice = kind == LayerKind.BASE
+                LayerRow(l.title(t), l.descrKey?.let { t(it) } ?: if (l.custom) l.tiles!!.url else null, on, choice,
+                    onDelete = if (l.custom) ({ onChange { it.withoutCustomLayer(l.id) } }) else null) { onChange { it.withLayer(l.id, choice || !on) } }
+                if (on) Transparency(s.layers.first { it.id == l.id }.opacity) { v -> onChange { it.withLayerOpacity(l.id, v) } }
+            }
             if (kind == LayerKind.BASE) TextButton(onClick = { adding = true }, modifier = Modifier.padding(start = 8.dp)) {
                 Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_add"))
             }
@@ -126,39 +115,31 @@ private fun RowIcon(icon: ImageVector, label: String, enabled: Boolean = true, t
     }
 }
 
-/** Включённый слой: глазок, имя, место в стопке, прозрачность. */
+/** Строка слоя: карта выбирается кружком ([choice]), остальное включается глазком; щелчок — по всей строке. */
 @Composable
-internal fun ShownLayer(title: String, opacity: Float, first: Boolean, last: Boolean, onHide: () -> Unit, onOpacity: (Float) -> Unit, onMove: (Boolean) -> Unit) {
-    val t = LocalStrings.current
-    Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RowIcon(Icons.Filled.Visibility, t("app_eye_hide"), tint = MaterialTheme.colorScheme.primary, onClick = onHide)
-            Spacer(Modifier.width(8.dp))
-            Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!first || !last) {
-                RowIcon(Icons.Filled.KeyboardArrowUp, t("app_layer_up"), enabled = !first) { onMove(true) }
-                RowIcon(Icons.Filled.KeyboardArrowDown, t("app_layer_down"), enabled = !last) { onMove(false) }
-            }
+private fun LayerRow(title: String, descr: String?, on: Boolean, choice: Boolean, onDelete: (() -> Unit)? = null, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        val color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        when {
+            choice -> RadioButton(on, onClick, Modifier.size(36.dp))
+            on -> RowIcon(Icons.Filled.Visibility, tr("app_eye_hide"), tint = color, onClick = onClick)
+            else -> RowIcon(Icons.Filled.VisibilityOff, tr("shared_string_show_on_map"), onClick = onClick)
         }
-        Row(Modifier.padding(start = 44.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val pct = ((1 - opacity) * 100).roundToInt()
-            Text(t("app_layer_transparency", pct), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(140.dp))
-            // шаг 5 %; совсем прозрачным слой не делаем — для этого глазок
-            Slider(pct.toFloat(), { v -> onOpacity(1 - (v / 5).roundToInt() * 5 / 100f) }, valueRange = 0f..95f, modifier = Modifier.weight(1f).height(32.dp))
-        }
-    }
-}
-
-@Composable
-private fun HiddenLayer(title: String, descr: String?, onDelete: (() -> Unit)?, onShow: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(onClick = onShow).padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        RowIcon(Icons.Filled.VisibilityOff, tr("shared_string_show_on_map"), onClick = onShow)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (on) color else Color.Unspecified)
             descr?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         if (onDelete != null) RowIcon(Icons.Filled.Delete, tr("shared_string_delete"), onClick = onDelete)
+    }
+
+@Composable
+private fun Transparency(opacity: Float, onOpacity: (Float) -> Unit) =
+    Row(Modifier.padding(start = 56.dp, end = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val pct = ((1 - opacity) * 100).roundToInt()
+        Text(tr("app_layer_transparency", pct), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(140.dp))
+        // шаг 5 %; совсем прозрачным слой не делаем — для этого глазок или другая карта
+        Slider(pct.toFloat(), { v -> onOpacity(1 - (v / 5).roundToInt() * 5 / 100f) }, valueRange = 0f..95f, modifier = Modifier.weight(1f).height(32.dp))
     }
 
 /** Сколько сохранено на диске и «Очистить». */

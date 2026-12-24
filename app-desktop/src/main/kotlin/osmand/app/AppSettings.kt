@@ -229,8 +229,6 @@ data class AppSettings(
     /** Слои над картой, верхний — первым ([MapLayers.kt]); выключенные помнят прозрачность. */
     val layers: List<LayerState> = emptyList(),
     val customLayers: List<CustomLayer> = emptyList(),
-    /** Основная карта с подписями — под слоями. */
-    val mainMap: Boolean = true,
     /** Слои — только из сохранённого, ничего не качать. */
     val onlineOffline: Boolean = false,
     /** Слой «Википедия» (по скачанным `.wiki.obf`). */
@@ -351,7 +349,6 @@ data class AppSettings(
         p["map.rings"] = rings.toString()
         p["map.utmGrid"] = utmGrid.toString()
         p["map.wiki"] = wikiLayer.toString()
-        p["map.main"] = mainMap.toString()
         p["map.layers"] = LayerCodec.encode(layers)
         p["online.custom"] = LayerCodec.encodeCustom(customLayers)
         p["online.offline"] = onlineOffline.toString()
@@ -585,7 +582,6 @@ data class AppSettings(
                 rings = p.getProperty("map.rings")?.toBoolean() ?: false,
                 utmGrid = p.getProperty("map.utmGrid")?.toBoolean() ?: false,
                 wikiLayer = p.getProperty("map.wiki")?.toBoolean() ?: false,
-                mainMap = b("map.main") ?: true,
                 layers = p.getProperty("map.layers")?.let(LayerCodec::decode) ?: LayerCodec.migrate(p::getProperty),
                 customLayers = LayerCodec.decodeCustom(p.getProperty("online.custom").orEmpty()),
                 onlineOffline = p.getProperty("online.offline")?.toBoolean() ?: false,

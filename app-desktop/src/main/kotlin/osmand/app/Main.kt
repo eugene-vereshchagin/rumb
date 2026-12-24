@@ -220,7 +220,8 @@ private fun runApp(
     val terrain = s.terrain()
     LaunchedEffect(terrain) { map.setTerrain(terrain) }
     val layers = s.mapLayers()
-    LaunchedEffect(s.mainMap) { map.setMainMap(s.mainMap) }
+    val mapLabels = s.osmandLabels()
+    LaunchedEffect(mapLabels) { map.setMapLabels(mapLabels) }
     LaunchedEffect(layers, s.onlineOffline) { map.setLayers(layers, s.onlineOffline) }
     val strings = remember(s.uiLanguage) { Strings.load(s.uiLanguage) }
     val dark = when (s.theme) {
