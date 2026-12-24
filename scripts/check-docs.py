@@ -3,6 +3,7 @@
 - каждое задание .github/workflows/*.yml описано в docs/release.md (как `имя`);
 - VERSION: «X.Y.Z-dev» — в работе, тогда в CHANGELOG.md первым идёт «## Что дальше»;
   «X.Y.Z» — выпуск, тогда в CHANGELOG.md есть «## X.Y.Z — <дата>» и он не пустой.
+- на английских страницах мануала нет русских слов, кроме имён (CYRILLIC_OK): сайт с ними не собирается;
 - мануал: scripts/manual.py (страницы на двух языках, строки интерфейса, запросы, метки CHANGELOG).
 --notes X.Y.Z печатает раздел CHANGELOG этого выпуска (текст выпуска на GitHub).
 """
@@ -15,6 +16,21 @@ import manual  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NEXT = "Что дальше"
+# тот же список — в tools/check_site.py сайта: добавлять в оба
+CYRILLIC_OK = {"Русский", "Игнор"}
+
+
+def russian_in_english() -> list[str]:
+    ui = dict(l.split("=", 1) for l in (ROOT / "app-desktop/src/main/resources/i18n/app/en.properties").read_text(encoding="utf-8").splitlines()
+              if "=" in l and not l.startswith("#"))
+    out = []
+    for p in sorted((ROOT / "docs" / "manual").glob("*.en.md")):
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            shown = re.sub(r"\{ui:(\w+)\}", lambda m: ui.get(m.group(1), ""), re.sub(r"`[^`]*`", "", line))
+            bad = set(re.findall(r"[А-Яа-яЁё][А-Яа-яЁё\-]*", shown)) - CYRILLIC_OK
+            if bad:
+                out.append(f"docs/manual/{p.name}:{n}: русское на английской странице: {', '.join(sorted(bad))}")
+    return out
 
 
 def section(changelog: str, title: str) -> str | None:
@@ -55,7 +71,7 @@ def main() -> int:
             errors.append(f"CHANGELOG.md: раздел {version} пустой")
         if re.search(rf"^## {NEXT}", changelog, re.M):
             errors.append(f"CHANGELOG.md: в выпуске {version} остался раздел «{NEXT}»")
-    errors += manual.check()
+    errors += russian_in_english() + manual.check()
     for e in errors:
         print(f"::error::{e}" if "GITHUB_ACTIONS" in __import__("os").environ else e)
     if not errors:
