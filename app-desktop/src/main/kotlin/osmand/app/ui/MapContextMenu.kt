@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Terrain
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -42,7 +43,9 @@ import kotlin.math.roundToInt
 data class MapPick(val pos: Offset, val lat: Double, val lon: Double, val title: String? = null,
                    val info: List<Pair<String, String>> = emptyList(),
                    /** Своя точка: меню точки (как в OsmAnd), а не места на карте. */
-                   val point: osmand.model.Point? = null)
+                   val point: osmand.model.Point? = null,
+                   /** Свой трек под мышью: id и имя. */
+                   val track: Pair<String, String>? = null)
 
 /** Действия со своей точкой из меню на карте. */
 class PointMenuActions(
@@ -69,6 +72,8 @@ fun MapContextMenu(
     onHideCenter: (() -> Unit)? = null,
     /** Действия со своей точкой ([MapPick.point]). */
     pointActions: PointMenuActions? = null,
+    /** Открыть карточку трека [MapPick.track]. */
+    onTrack: (String) -> Unit = {},
 ) {
     val point = pick.point?.takeIf { pointActions != null }
     val coords = format.format(pick.lat, pick.lon)
@@ -102,6 +107,10 @@ fun MapContextMenu(
                             else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                androidx.compose.material3.HorizontalDivider()
+            }
+            pick.track?.let { (id, name) ->
+                DropdownMenuItem(text = { Text(tr("app_track_card", name)) }, leadingIcon = { Icon(Icons.Filled.Timeline, null) }, onClick = { onDismiss(); onTrack(id) })
                 androidx.compose.material3.HorizontalDivider()
             }
             // частое — кнопками в один ряд (один щелчок после правой кнопки), редкое — списком ниже

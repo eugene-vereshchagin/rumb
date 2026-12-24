@@ -15,7 +15,9 @@ Everything imported goes into “Import/<subfolder>”: the dialog suggests the 
 
 ## Export {#export}
 
-{ui:app_export_points} in “Points and tracks”: the found ones (with filters) or all — to GPX in OsmAnd's favourites format (folders, icons, status as the shape) or to KML.
+{ui:app_export_points} on the {ui:shared_string_gpx_points} tab: the found ones (with filters) or all — to GPX in OsmAnd's favourites format (folders, icons, status as the shape) or to KML.
+
+{ui:app_export_tracks} on the {ui:shared_string_tracks} tab: all the found ones, one file per track, into the folder you choose; files already there are not overwritten. For one track, a folder or the checked ones, use their menu, {ui:app_export_gpx}.
 
 ## Photos onto the map {#photos}
 

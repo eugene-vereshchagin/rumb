@@ -44,6 +44,7 @@ import osmand.model.gpx.TrackProfile
 fun TrackEditSection(
     tr: Track, tracks: List<Track>, places: PlacesController, map: osmand.app.MapController, s: AppSettings,
     onSettings: ((AppSettings) -> AppSettings) -> Unit, onSnap: (List<Pair<Double, Double>>, String) -> Unit,
+    elevation: osmand.app.ElevationService? = null,
 ) {
     val t = LocalStrings.current
     val scope = rememberCoroutineScope()
@@ -98,7 +99,19 @@ fun TrackEditSection(
         FilledTonalButton(onClick = { onSnap(TrackEdit.sample(TrackEdit.slice(prof, a, b), 300.0, 60), "${tr.name} (${t("app_track_snapped")})") }) {
             Text(t("app_track_snap"))
         }
+        FilledTonalButton(onClick = {
+            save(listOf("${tr.name} (${t("app_track_back")})" to TrackEdit.reverse(TrackEdit.slice(prof, a, b))), "Трек «${tr.name}»: обратный путь")
+        }) { Text(t("app_track_reverse")) }
+        if (elevation != null) Hint(t("app_track_relief_descr")) { FilledTonalButton(onClick = {
+            scope.launch {
+                val part = TrackEdit.slice(prof, a, b)
+                val h = elevation.heights(part.lat.indices.map { part.lat[it] to part.lon[it] })
+                if (h.all { it == null || it.isNaN() }) { done = t("app_elevation_none"); return@launch }
+                save(listOf("${tr.name} (${t("app_track_relief_name")})" to TrackEdit.withHeights(part, h)), "Трек «${tr.name}»: высоты по рельефу")
+            }
+        }) { Text(t("app_track_relief")) } }
     }
+    done?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp)) }
     // склейка с другим треком: поиск по названию, кнопки
     var joinOpen by remember(tr.id) { mutableStateOf(false) }
     if (!joinOpen) OutlinedButton(onClick = { joinOpen = true }, modifier = Modifier.padding(horizontal = 16.dp)) { Text(t("app_track_join")) }

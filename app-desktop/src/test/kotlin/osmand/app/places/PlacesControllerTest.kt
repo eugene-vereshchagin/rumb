@@ -85,10 +85,10 @@ class PlacesControllerTest {
         with(osmand.app.ui.PlacesBulkForTest) { move(sel, c, listOf(now()), "Походы", t) }
         waitFor("папка") { now().folder == "Походы" }
         assertTrue(home in c.data.value.trackFolders)
-        undoColor.undo()
+        undoColor.undo!!()
         waitFor("отмена цвета") { now().color == null }
         assertEquals("Походы", now().folder)
-        sel.undo!!.undo()
+        sel.undo!!.undo!!()
         waitFor("отмена папки") { now().folder == home }
     }
 

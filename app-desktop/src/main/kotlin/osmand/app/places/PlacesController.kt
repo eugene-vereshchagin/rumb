@@ -1089,7 +1089,7 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
     /** Маркеры видимых точек: группа не скрыта, статус показан; архивные — серые и полупрозрачные. */
     fun markers(d: PlacesData, hiddenGroups: Set<String>, sizePx: Int,
                 statuses: Set<PointStatus> = PointStatus.entries.toSet() - PointStatus.ARCHIVED,
-                look: MarkerIcons.Look = MarkerIcons.Look.NORMAL, pin: Boolean = false): List<MapPointMarker> {
+                look: MarkerIcons.Look = MarkerIcons.Look.NORMAL, pin: Boolean = false, namePx: Float = 0f): List<MapPointMarker> {
         val visible = d.points.filter { p ->
             osmand.model.visits.VisitRules.statusOf(p) in statuses && (p.groupId == null || p.groupId !in hiddenGroups)
         }
@@ -1097,7 +1097,7 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         val own = visible.filter { SharedIds.unwrap(it.id) == null }.map { Triple(Math.round(it.lat * 1e5), Math.round(it.lon * 1e5), it.name) }.toHashSet()
         val list = visible.filter { p -> SharedIds.unwrap(p.id) == null || Triple(Math.round(p.lat * 1e5), Math.round(p.lon * 1e5), p.name) !in own }
         shownPoints = list
-        return list.mapIndexed { i, p -> MapPointMarker(i, p.lat, p.lon, markerIcon(d, p, sizePx, look, pin)) }
+        return list.mapIndexed { i, p -> MapPointMarker(i, p.lat, p.lon, markerIcon(d, p, sizePx, look, pin), p.name.takeIf { namePx > 0 && it.isNotBlank() }, namePx) }
     }
 
     /** Значок точки на карте — один для всех слоёв: разные картинки на одном месте выглядят как две точки. */
@@ -1115,7 +1115,7 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         val out = d.tracks.filter { it.id in visible }.flatMap { t ->
             val shape = runCatching { geometry.load(fileOf(t.id) ?: s.trackFile(t.id), t.sha256) }.getOrNull() ?: return@flatMap emptyList()
             val color = trackColor(t)
-            shape.segments.map { (xs, ys) -> MapTrackLine(id++, xs, ys, color, widthPx).also { owners += t.id to it } }
+            shape.segments.map { (xs, ys) -> MapTrackLine(id++, xs, ys, color, widthPx * trackWidth(t)).also { owners += t.id to it } }
         }
         shownLines = owners
         out
@@ -1189,6 +1189,9 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
     companion object {
         const val TRACK_COLOR = 0xFFE5397A.toInt()
         const val PLAN_COLOR = 0xFF3D7BE5.toInt()
+
+        /** Во сколько раз линия трека толще обычной. */
+        fun trackWidth(t: Track): Float = when (t.width) { "thin" -> 0.6f; "bold" -> 1.8f; else -> 1f }
 
         /** Цвет линии трека: свой или обычный для вида. */
         fun trackColor(t: Track): Int = MarkerIcons.parseColor(t.color) ?: if (t.kind == osmand.model.TrackKind.PLAN) PLAN_COLOR else TRACK_COLOR

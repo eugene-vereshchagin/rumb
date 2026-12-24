@@ -24,11 +24,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import osmand.app.AppSettings
 import osmand.app.i18n.LocalStrings
 import osmand.app.i18n.Strings
@@ -44,9 +48,34 @@ import osmand.model.Track
 import osmand.model.TrackKind
 import osmand.model.TrackStatus
 import osmand.model.withStatus
+import java.io.File
 
-/** Последнее действие в списке, которое можно отменить. */
-class ListUndo(val text: String, val undo: () -> Unit)
+/** Сообщение под списком: что сделано и, если можно, отмена. */
+class ListUndo(val text: String, val undo: (() -> Unit)? = null)
+
+/** Открытое окно действия [what] над [ids] — отмеченными, одной строкой или всей папкой. */
+internal class ListAsk(val what: String, val ids: Set<String>)
+
+/** Треки — в файлы GPX: один — куда скажут, несколько — в папку, по файлу на трек (чужие файлы не затираются). */
+internal suspend fun exportTracks(places: PlacesController, list: List<Track>, t: Strings): ListUndo? {
+    val one = list.singleOrNull()
+    if (one != null) {
+        val path = SystemDialogs.saveFile(t("app_export_tracks"), safeFileName(one.name) + ".gpx", "*.gpx") ?: return null
+        val out = File(path).let { if (it.extension.isEmpty()) File("$path.gpx") else it }
+        return ListUndo(runCatching { places.trackFile(one.id)!!.copyTo(out, overwrite = true); t("app_export_tracks_done", 1, out.path) }.getOrElse { t("app_error", it.message) })
+    }
+    val dir = File(SystemDialogs.folder(t("app_export_tracks")) ?: return null)
+    return ListUndo(runCatching { t("app_export_tracks_done", withContext(Dispatchers.IO) { copyTracks(list.map { it.name to places.trackFile(it.id) }, dir) }, dir.path) }
+        .getOrElse { t("app_error", it.message) })
+}
+
+/** Файлы [list] (имя трека и его GPX) — в [dir]; занятое имя — «имя (2).gpx». Возвращает, сколько записано. */
+internal fun copyTracks(list: List<Pair<String, File?>>, dir: File): Int = list.count { (name, src) ->
+    if (src == null) return@count false
+    val base = safeFileName(name)
+    val to = generateSequence(1) { it + 1 }.map { File(dir, if (it == 1) "$base.gpx" else "$base ($it).gpx") }.first { !it.exists() }
+    src.copyTo(to); true
+}
 
 /**
  * Изменить точки [old] разом. Отмена возвращает только то, что менялось ([back]: нынешняя точка и
@@ -95,7 +124,7 @@ internal fun UndoBar(sel: PlacesSelection) {
     Surface(color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(u.text, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { sel.undo = null; u.undo() }) { Text(tr("shared_string_undo"), color = MaterialTheme.colorScheme.inversePrimary) }
+            u.undo?.let { undo -> TextButton(onClick = { sel.undo = null; undo() }) { Text(tr("shared_string_undo"), color = MaterialTheme.colorScheme.inversePrimary) } }
             IconButton(onClick = { sel.undo = null }) { Icon(Icons.Filled.Close, tr("shared_string_close")) }
         }
     }
@@ -142,6 +171,32 @@ private fun ColorDialog(current: String?, base: String?, hint: String, data: Pla
         confirmButton = { TextButton(onClick = onDismiss) { Text(tr("shared_string_cancel")) } })
 }
 
+internal val TRACK_WIDTHS = listOf("thin" to "app_width_thin", null to "app_width_normal", "bold" to "app_width_bold")
+
+/** Цвет и толщина треков [list]; меняется только то, что выбрали: разные цвета сами не станут одним. */
+@Composable
+private fun TrackLookDialog(list: List<Track>, data: PlacesData, onDismiss: () -> Unit, onApply: ((Track) -> Track) -> Unit) {
+    val t = LocalStrings.current
+    val sameColor = list.map { it.color }.distinct().size == 1
+    val sameWidth = list.map { it.width }.distinct().size == 1
+    var color by remember { mutableStateOf(if (sameColor) list[0].color else MIXED) }
+    var width by remember { mutableStateOf(if (sameWidth) list[0].width else MIXED) }
+    var colorSet by remember { mutableStateOf(false) }
+    var widthSet by remember { mutableStateOf(false) }
+    TrackPopup()
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(t("app_track_look")) }, text = {
+        Column {
+            ColorRow(t("shared_string_color"), color, MarkerIcons.formatColor(PlacesController.trackColor(list[0].copy(color = null))), data, "app_color_default") { color = it; colorSet = true }
+            ChoiceRow(t("app_track_width"), TRACK_WIDTHS.map { (v, k) -> Choice(v, t(k)) }, width) { width = it; widthSet = true }
+        }
+    }, confirmButton = { TextButton(enabled = colorSet || widthSet, onClick = {
+        onApply { tr -> tr.copy(color = if (colorSet) color else tr.color, width = if (widthSet) width else tr.width) }
+    }) { Text(t("shared_string_apply")) } }, dismissButton = { TextButton(onClick = onDismiss) { Text(t("shared_string_cancel")) } })
+}
+
+/** У отмеченных разные значения: ни одно не выбрано. */
+private const val MIXED = "mixed"
+
 /** Действия над отмеченными точками. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -149,7 +204,7 @@ internal fun PointsBulkBar(data: PlacesData, sel: PlacesSelection, found: List<P
     val t = LocalStrings.current
     val pts = data.points.filter { it.id in sel.checked }
     if (pts.isEmpty()) return
-    var ask by remember { mutableStateOf<String?>(null) }
+    val ids = pts.map { it.id }.toSet()
     val done = t("app_changed_n", pts.size)
     BulkFrame(pts.size, found.size, onAll = { sel.checked = found.map { it.id }.toSet() }, onNone = { sel.checked = emptySet() }) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -161,15 +216,25 @@ internal fun PointsBulkBar(data: PlacesData, sel: PlacesSelection, found: List<P
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { ask = "folder" }) { Text(t("app_to_group")) }
-            OutlinedButton(onClick = { ask = "color" }) { Text(t("shared_string_color")) }
-            OutlinedButton(onClick = { ask = "icon" }) { Text(t("shared_string_icon")) }
-            OutlinedButton(onClick = { ask = "tag" }) { Text(t("app_add_tag")) }
-            TextButton(onClick = { ask = "delete" }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
+            OutlinedButton(onClick = { sel.ask = ListAsk("folder", ids) }) { Text(t("app_to_group")) }
+            OutlinedButton(onClick = { sel.ask = ListAsk("color", ids) }) { Text(t("shared_string_color")) }
+            OutlinedButton(onClick = { sel.ask = ListAsk("icon", ids) }) { Text(t("shared_string_icon")) }
+            OutlinedButton(onClick = { sel.ask = ListAsk("tag", ids) }) { Text(t("app_add_tag")) }
+            TextButton(onClick = { sel.ask = ListAsk("delete", ids) }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
         }
     }
-    val close = { ask = null }
-    when (ask) {
+}
+
+/** Окна действий над точками ([PlacesSelection.ask]). */
+@Composable
+internal fun PointsDialogs(data: PlacesData, sel: PlacesSelection, places: PlacesController) {
+    val ask = sel.ask ?: return
+    val t = LocalStrings.current
+    val pts = data.points.filter { it.id in ask.ids }
+    if (pts.isEmpty()) return
+    val done = t("app_changed_n", pts.size)
+    val close = { sel.ask = null }
+    when (ask.what) {
         // «» — ничего не выбрано (null значило бы «без папки»)
         "folder" -> FolderDialog(t("app_to_group"), data.allGroups.filter { !it.deleted }, data.points.groupingBy { it.groupId }.eachCount(), "",
             onDismiss = close) { gid -> close(); sel.movePoints(places, data, pts, gid, t) }
@@ -185,7 +250,7 @@ internal fun PointsBulkBar(data: PlacesData, sel: PlacesSelection, found: List<P
             close(); sel.changePoints(places, pts, "метки ${add.joinToString(", ")}", done, { now, o -> now.copy(tags = o.tags) }) { it.copy(tags = (it.tags + add).distinct()) }
         }
         "delete" -> DeleteDialog(t("app_delete_points_title", pts.size), close) {
-            close(); sel.checked = emptySet()
+            close(); sel.checked -= ask.ids
             sel.changePoints(places, pts, "удалены", t("app_deleted_n", pts.size), { _, o -> o }) { it.copy(deleted = true) }
         }
     }
@@ -200,7 +265,7 @@ internal fun TracksBulkBar(data: PlacesData, settings: AppSettings, sel: PlacesS
     val list = data.tracks.filter { it.id in sel.checkedTracks }
     if (list.isEmpty()) return
     val ids = list.map { it.id }.toSet()
-    var ask by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val done = t("app_changed_n", list.size)
     val own = list.any { SharedIds.repo(it.id) == null }
     BulkFrame(list.size, found.size, onAll = { sel.checkedTracks = found.map { it.id }.toSet() }, onNone = { sel.checkedTracks = emptySet() }) {
@@ -221,29 +286,39 @@ internal fun TracksBulkBar(data: PlacesData, settings: AppSettings, sel: PlacesS
                 OutlinedButton(onClick = { onSettings { s -> s.copy(visibleTracks = s.visibleTracks - ids) } },
                     enabled = ids.any { it in settings.visibleTracks }) { Text(t("app_eye_hide")) }
             }
-            if (own) OutlinedButton(onClick = { ask = "folder" }) { Text(t("app_to_group")) }
-            OutlinedButton(onClick = { ask = "color" }) { Text(t("shared_string_color")) }
-            OutlinedButton(onClick = { ask = "tag" }) { Text(t("app_add_tag")) }
-            TextButton(onClick = { ask = "delete" }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
+            if (own) OutlinedButton(onClick = { sel.ask = ListAsk("folder", ids) }) { Text(t("app_to_group")) }
+            OutlinedButton(onClick = { sel.ask = ListAsk("look", ids) }) { Text(t("app_track_look")) }
+            OutlinedButton(onClick = { sel.ask = ListAsk("tag", ids) }) { Text(t("app_add_tag")) }
+            OutlinedButton(onClick = { scope.launch { exportTracks(places, list, t)?.let { sel.undo = it } } }) { Text("GPX…") }
+            TextButton(onClick = { sel.ask = ListAsk("delete", ids) }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
         }
     }
-    val close = { ask = null }
-    when (ask) {
+}
+
+/** Окна действий над треками. */
+@Composable
+internal fun TracksDialogs(data: PlacesData, sel: PlacesSelection, places: PlacesController) {
+    val ask = sel.ask ?: return
+    val t = LocalStrings.current
+    val list = data.tracks.filter { it.id in ask.ids }
+    if (list.isEmpty()) return
+    val done = t("app_changed_n", list.size)
+    val close = { sel.ask = null }
+    when (ask.what) {
         "folder" -> {
             val folders = (data.trackFolders + data.folderRecords.map { it.name } + data.roots.ignoredTracks.main).distinct()
             FolderDialog(t("app_to_group"), folders.map { Group(it, it) }, data.tracks.groupingBy { tr -> tr.folder.ifEmpty { null } }.eachCount(), "",
-                onDismiss = close, onNew = { ask = "new" }, dots = false, none = t("app_root_folder")) { f -> close(); sel.moveTracks(places, list, f.orEmpty(), t) }
+                onDismiss = close, onNew = { sel.ask = ListAsk("new", ask.ids) }, dots = false, none = t("app_root_folder")) { f -> close(); sel.moveTracks(places, list, f.orEmpty(), t) }
         }
         "new" -> NewTrackFolderDialog("", data.roots.importTracks, onDismiss = close) { f -> close(); sel.moveTracks(places, list, f, t) }
-        "color" -> ColorDialog(list.map { it.color }.distinct().singleOrNull(),
-            MarkerIcons.formatColor(PlacesController.trackColor(list[0].copy(color = null))), "app_color_default", data, close) { c ->
-            close(); sel.changeTracks(places, list, "цвет", done, { now, o -> now.copy(color = o.color) }) { it.copy(color = c) }
+        "look" -> TrackLookDialog(list, data, close) { change ->
+            close(); sel.changeTracks(places, list, "цвет и толщина", done, { now, o -> now.copy(color = o.color, width = o.width) }, change)
         }
         "tag" -> TagDialog(close) { add ->
             close(); sel.changeTracks(places, list, "метки ${add.joinToString(", ")}", done, { now, o -> now.copy(tags = o.tags) }) { it.copy(tags = (it.tags + add).distinct()) }
         }
         "delete" -> DeleteDialog(t("app_delete_tracks_title", list.size), close) {
-            close(); sel.checkedTracks = emptySet()
+            close(); sel.checkedTracks -= ask.ids
             sel.changeTracks(places, list, "удалены", t("app_deleted_n", list.size), { _, o -> o }) { it.copy(deleted = true) }
         }
     }

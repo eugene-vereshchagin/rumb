@@ -231,3 +231,5 @@ track_recording_save_and_stop
 track_recording_description
 shared_string_currently_recording_track
 save_global_track_interval
+shared_string_rename
+shared_string_remove

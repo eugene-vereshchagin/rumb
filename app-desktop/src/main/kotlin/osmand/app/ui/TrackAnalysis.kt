@@ -72,6 +72,7 @@ fun TrackAnalysis(
         }
         p98(p.speed().filter { !it.isNaN() })?.let { InfoLine(t("app_max_speed"), speedText(it, s.units, t)) }
     }
+    Intervals(trackId, p, s)
     val kinds = ChartKind.entries.filter { (it != ChartKind.SPEED || p.hasTime) && (it == ChartKind.SPEED || p.hasEle) }
     if (kinds.isEmpty()) return
     var kind by remember(trackId) { mutableStateOf(kinds.first()) }
@@ -102,6 +103,22 @@ fun TrackAnalysis(
     }
     ChoiceRow(t("app_track_coloring"), TrackColoring.entries.filter { it != TrackColoring.SPEED || p.hasTime }.filter { it == TrackColoring.NONE || it == TrackColoring.SPEED || p.hasEle }
         .map { Choice(it, t(it.key)) }, s.trackColoring) { v -> onSettings { it.copy(trackColoring = v) } }
+}
+
+/** Разбор по отрезкам пути (как «Анализ по интервалам» в OsmAnd): время, набор, сброс, скорость. */
+@Composable
+private fun Intervals(trackId: String, p: TrackProfile, s: AppSettings) {
+    val t = LocalStrings.current
+    val unit = if (s.units == LengthUnits.KM_M) 1000.0 else 1609.344
+    val steps = listOf(1, 2, 5, 10, 25, 50, 100).filter { p.length / (it * unit) in 1.0..100.0 }
+    if (steps.isEmpty()) return
+    var step by remember(trackId) { mutableStateOf(0) }
+    ChoiceRow(t("app_intervals"), listOf(Choice(0, t("app_intervals_off"))) + steps.map { Choice(it, "$it " + t(if (s.units == LengthUnits.KM_M) "km" else "mile")) }, step) { step = it }
+    if (step == 0) return
+    for (i in remember(p, step) { osmand.model.gpx.TrackEdit.intervals(p, step * unit) }) InfoLine(
+        "${(i.from / unit).toInt()} – ${formatLength(t, i.to, s.units)}",
+        listOfNotNull(i.timeMs?.let { formatClock(it) }, i.timeMs?.let { speedText((i.to - i.from) / (it / 1000.0), s.units, t) },
+            if (p.hasEle) "↗ %.0f  ↘ %.0f %s".format(i.up, i.down, t("m")) else null).joinToString(" · "))
 }
 
 /** «Наибольшее» без выбросов GPS: 98-й процентиль. */

@@ -17,7 +17,7 @@ The map is the OsmAnd engine and the same offline `.obf` maps as on the phone. E
 - **A right click on an empty spot** opens the place menu: icon buttons at the top — {ui:favourites_context_menu_add}, {ui:app_route_to_here}, {ui:app_target_set}, {ui:app_measure_from_here}, {ui:shared_string_copy} (coordinates); below them the coordinates, the elevation from height files, {ui:app_route_from_here}, {ui:app_route_via}, {ui:app_avoid_road} (not with the “Straight line” route), {ui:app_osm_note_here}.
 - **A click on a map icon** (a café, a peak, a town) shows the name, type and details: elevation, opening hours, phone, website. {ui:favourites_context_menu_add} takes the name; there is also {ui:app_osm_poi_edit}.
 - **A click on a river, road or trail** highlights it whole, with its length and surface. The line can be saved as a plan.
-- **A click on a track** opens its card; the selected track is drawn thicker.
+- **A click on a track** opens its card; the selected track is drawn thicker. A right click opens the place menu with this track in its first line.
 
 ## Your point's menu {#point-menu}
 
@@ -33,7 +33,7 @@ The author's request (22.12.2026): “clicking a point gives no menu for edits, 
 
 ## Main menu {#menu}
 
-The menu button in the top left corner or F10. The menu pushes the left panel aside; it can be pinned. When not pinned, it closes when you pick an item, click the map or press Esc. Items: the {ui:app_my_data} group (points and tracks, big cleanup, shared with friends, OSM notes, import from OsmAnd), {ui:app_route}, {ui:app_kind_maps}, the {ui:shared_string_settings} group ({ui:app_cfg_map}, {ui:app_cfg_screen}, {ui:app_cfg_points}, {ui:app_sync}, {ui:app_cfg_app}), and at the bottom {ui:app_report_title} and {ui:shared_string_about}.
+The menu button in the top left corner or F10. The menu pushes the left panel aside; it can be pinned. When not pinned, it closes when you pick an item, click the map or press Esc. All items are visible at once, in sections; hover over one for a hint about what is inside. {ui:shared_string_search}; {ui:app_my_data} (points, tracks, big cleanup, shared with friends, OSM notes, import from OsmAnd); {ui:app_menu_map} ({ui:app_route}, {ui:app_measure}, {ui:shared_string_maps}); {ui:shared_string_settings} ({ui:app_cfg_map}, {ui:app_cfg_screen}, {ui:app_cfg_points}, {ui:app_sync}, {ui:app_cfg_app}), and at the bottom {ui:app_report_title} and {ui:shared_string_about}.
 
 {{< shot file="main-menu" title="The main menu" >}}{{< /shot >}}
 

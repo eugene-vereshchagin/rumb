@@ -12,14 +12,18 @@ weight: 70
 
 ## The list {#list}
 
-{ui:app_my_data} → {ui:app_points_tracks}, the {ui:shared_string_gpx_points} tab.
+{ui:app_my_data} → {ui:shared_string_gpx_points}.
 
 {{< shot file="places-points" title="Points and tracks" >}}{{< /shot >}}
 
-- The {ui:app_view_folders} view (a tree) or {ui:app_cleanup_field_tags} (a point with several tags appears in each branch).
+- The **checkbox** on the left marks a point for [actions on several points](#batch), the **eye** on a folder shows or hides it on the map, the **pencil** opens the card. A click on the row itself shows the point on the map.
+- A **right click** on a row or a folder (or “⋮” on hover) lists the other actions in words: colour, icon, folder, delete; for a folder — a new one inside, ignore.
+- **Dragging**: drop a point or all the checked ones on another folder. Pause over a closed folder and it opens. {ui:shared_string_undo} is at the bottom.
+- View: {ui:app_view_folders}, {ui:app_view_tags} (a point with several tags appears in each branch) or {ui:app_view_flat}. Order: {ui:app_sort_name}, {ui:app_sort_by_date}, {ui:app_sort_near}.
 - Search in Russian and Latin script.
-- Filters: status — a row of buttons; below — tags ({ui:app_tags_all} or {ui:app_tags_any}), {ui:app_period_month}, {ui:app_period_year}, {ui:app_tip_year}, {ui:app_in_view}; {ui:app_sort_by_date} gives a flat list. “Found: N” and {ui:app_reset_filters}.
-- {ui:app_folder_new} at the top and inside a folder; the pencil sets name, parent, icon, colour. Renaming moves the nested folders along.
+- The {ui:app_filters} button: status, tags ({ui:app_tags_all} or {ui:app_tags_any}), {ui:app_period_month}, {ui:app_period_year}, {ui:app_tip_year}, {ui:app_in_view}. “Found: N” and {ui:app_reset_filters}.
+- {ui:app_folder_new} is above the list and in a folder's menu; the pencil sets name, parent, icon, colour. Renaming moves the nested folders along.
+- Point names under the icons on the map: {ui:shared_string_settings} → {ui:app_cfg_points} → {ui:app_quick_my_names}, or the quick button.
 
 ### Archived points {#archived}
 
@@ -27,7 +31,7 @@ The folder list, the counts and the list search leave archived points out. At th
 
 ### The “Игнор” folder {#ignored}
 
-“Игнор” means “ignored”: it is for things you do not want to see but would rather not throw away. Hover over a folder of points or tracks and press {ui:app_ignore}: it goes to “Игнор” with its nested folders. Its items are no longer on the map, in lists, counts, search, the big cleanup or on the phone, but they stay in the storage, and importing them again adds nothing.
+“Игнор” means “ignored”: it is for things you do not want to see but would rather not throw away. Right-click a folder of points or tracks and choose {ui:app_ignore}: it goes to “Игнор” with its nested folders. Its items are no longer on the map, in lists, counts, search, the big cleanup or on the phone, but they stay in the storage, and importing them again adds nothing.
 
 To look inside, use the last line of the list, “Игнор”. A folder there has {ui:app_ignore_back}, which puts it back where it was. Single points are moved as usual with {ui:app_to_group}; a track is moved in its card, with the folder field.
 
@@ -35,11 +39,11 @@ To look inside, use the last line of the list, “Игнор”. A folder there 
 
 ## Several points at once {#batch}
 
-A click on the icon or Ctrl+click checks a point. Checked points get a status in one click; {ui:app_to_group}, {ui:app_add_tag}, {ui:app_cleanup_delete} go through one window; “All found” checks the whole filter result.
+Check points with the checkboxes (a folder’s checkbox takes everything in it) or with Ctrl+click. Shared actions appear at the bottom: the status in one click, {ui:app_to_group}, {ui:shared_string_color}, {ui:shared_string_icon}, {ui:app_add_tag}, {ui:shared_string_delete}. “All found” checks the whole filter result. After an edit, {ui:shared_string_undo} is at the bottom.
 
 ## The point card {#card}
 
-A click on a point on the map or in the list. If the point would end up under the card, the map shifts; while the card is open, you can drag the point with the mouse. A right click on a point on the map opens the [point menu](/docs/map-basics/#point-menu), as in OsmAnd.
+A click on a point on the map or the pencil in the list. If the point would end up under the card, the map shifts; while the card is open, you can drag the point with the mouse. A right click on a point on the map opens the [point menu](/docs/map-basics/#point-menu), as in OsmAnd.
 
 {{< shot file="point-card" title="The point card" >}}{{< /shot >}}
 

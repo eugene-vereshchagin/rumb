@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.BugReport
@@ -113,28 +114,24 @@ import osmand.app.i18n.tr
 import osmand.bridge.style.MapStyles
 import kotlin.math.abs
 
-/** Раскрывающиеся группы меню. */
-enum class MenuGroup { DATA, SETTINGS }
-
 /**
- * Боковые панели; [titleKey] — заголовок. [group] — группа меню: «Мои данные» (точки и треки,
- * «Был тут?», импорт, потом синхронизация) или «Настройки» (карта, экран, приложение);
+ * Боковые панели; [titleKey] — заголовок;
  * [perProfile] — настройки свои у профиля (в заголовке — имя профиля).
  */
-enum class Panel(val titleKey: String, val group: MenuGroup? = null, val perProfile: Boolean = false) {
+enum class Panel(val titleKey: String, val perProfile: Boolean = false) {
     SEARCH("shared_string_search"),
     ROUTE("app_route"),
-    MY_PLACES("app_points_tracks", MenuGroup.DATA),
+    MY_PLACES("app_points_tracks"),
     /** «Большая чистка»: «Был тут», дубли и прочие разборы (бывшее «Был тут?»). */
-    VISITS("app_cleanup", MenuGroup.DATA),
-    SHARED("app_shared", MenuGroup.DATA),
-    OSM_NOTES("app_osm_notes", MenuGroup.DATA),
+    VISITS("app_cleanup"),
+    SHARED("app_shared"),
+    OSM_NOTES("app_osm_notes"),
     MAPS("shared_string_maps"),
-    CONFIGURE_MAP("app_cfg_map_title", MenuGroup.SETTINGS, perProfile = true),
-    CONFIGURE_SCREEN("app_cfg_screen_title", MenuGroup.SETTINGS, perProfile = true),
-    POINTS_SETTINGS("app_cfg_points_title", MenuGroup.SETTINGS),
-    SYNC("app_sync", MenuGroup.SETTINGS),
-    SETTINGS("app_cfg_app_title", MenuGroup.SETTINGS),
+    CONFIGURE_MAP("app_cfg_map_title", perProfile = true),
+    CONFIGURE_SCREEN("app_cfg_screen_title", perProfile = true),
+    POINTS_SETTINGS("app_cfg_points_title"),
+    SYNC("app_sync"),
+    SETTINGS("app_cfg_app_title"),
 }
 
 /** Состояние экрана, которое нужно и окну (горячие клавиши). */
@@ -165,8 +162,6 @@ class ScreenState {
     var recordOpen by mutableStateOf(false)
     /** Выделение области на карте для скачивания. */
     var areaSelect by mutableStateOf(false)
-    /** Раскрытые группы меню; «Мои данные» — главное, раскрыта сразу. */
-    var openGroups by mutableStateOf(setOf(MenuGroup.DATA))
     /** Короткое уведомление внизу экрана (само исчезает). */
     var notice by mutableStateOf<String?>(null)
 
@@ -295,7 +290,6 @@ fun MainScreen(
 
     fun open(p: Panel) {
         screen.panel = p
-        p.group?.let { screen.openGroups += it }
         closeMenu()
     }
 
@@ -328,108 +322,36 @@ fun MainScreen(
                 }
                 HorizontalDivider()
                 Spacer(Modifier.height(8.dp))
-                // Мои данные: точки и треки, «Был тут?», импорт; потом синхронизация
-                MenuGroupHeader(screen, MenuGroup.DATA, tr("app_my_data"), Icons.Filled.Folder)
-                if (MenuGroup.DATA in screen.openGroups) {
-                    NavigationDrawerItem(
-                        label = { Text(tr("app_points_tracks")) },
-                        icon = { Icon(Icons.Filled.Place, null) },
-                        selected = screen.panel == Panel.MY_PLACES,
-                        onClick = { open(Panel.MY_PLACES) },
-                        badge = { if (placesData.points.isNotEmpty() || placesData.tracks.isNotEmpty())
-                            Text("${placesData.points.size} · ${placesData.tracks.size}") },
-                        modifier = Modifier.padding(start = 28.dp, end = 12.dp),
-                    )
-                    NavigationDrawerItem(
-                        label = { Text(tr("app_cleanup")) },
-                        icon = { Icon(Icons.Filled.EventAvailable, null) },
-                        selected = screen.panel == Panel.VISITS,
-                        onClick = { open(Panel.VISITS) },
-                        badge = { if (visitsState.checked && visitsState.suggestions.isNotEmpty()) Text("${visitsState.suggestions.size}") },
-                        modifier = Modifier.padding(start = 28.dp, end = 12.dp),
-                    )
-                    NavigationDrawerItem(
-                        label = { Text(tr("app_shared")) },
-                        icon = { Icon(Icons.Filled.Groups, null) },
-                        selected = screen.panel == Panel.SHARED,
-                        onClick = { open(Panel.SHARED) },
-                        badge = { if (s.sharedRepos.isNotEmpty()) Text("${s.sharedRepos.size}") },
-                        modifier = Modifier.padding(start = 28.dp, end = 12.dp),
-                    )
-                    NavigationDrawerItem(
-                        label = { Text(tr("app_osm_notes")) },
-                        icon = { Icon(Icons.Filled.EditNote, null) },
-                        selected = screen.panel == Panel.OSM_NOTES,
-                        onClick = { open(Panel.OSM_NOTES) },
-                        badge = { osmNotesList.count { it.sentId == null }.takeIf { it > 0 }?.let { Text("$it") } },
-                        modifier = Modifier.padding(start = 28.dp, end = 12.dp),
-                    )
-                    NavigationDrawerItem(
-                        label = { Text(tr("app_import_osmand")) },
-                        icon = { Icon(Icons.Filled.FileDownload, null) },
-                        selected = false,
-                        onClick = { closeMenu(); screen.importOpen = true },
-                        modifier = Modifier.padding(start = 28.dp, end = 12.dp),
-                    )
-                }
-                NavigationDrawerItem(
-                    label = { Text(tr("app_route")) },
-                    icon = { Icon(Icons.Filled.Directions, null) },
-                    selected = screen.panel == Panel.ROUTE,
-                    onClick = { open(Panel.ROUTE) },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-                NavigationDrawerItem(
-                    label = { Text(tr("shared_string_maps")) },
-                    icon = { Icon(Icons.Filled.Map, null) },
-                    badge = { Text("${installed.size}") },
-                    selected = screen.panel == Panel.MAPS,
-                    onClick = { open(Panel.MAPS) },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-                // Настройки — одна группа: карта и экран (свои у профиля), приложение; потом синхронизация
-                MenuGroupHeader(screen, MenuGroup.SETTINGS, tr("shared_string_settings"), Icons.Filled.Settings)
-                if (MenuGroup.SETTINGS in screen.openGroups) {
-                    for ((panel, icon) in listOf(Panel.CONFIGURE_MAP to Icons.Filled.Layers, Panel.CONFIGURE_SCREEN to Icons.Filled.Dashboard,
-                        Panel.POINTS_SETTINGS to Icons.Filled.Place, Panel.SYNC to Icons.Filled.Sync, Panel.SETTINGS to Icons.Filled.Tune)) {
-                        NavigationDrawerItem(
-                            label = {
-                                Column {
-                                    Text(tr(when (panel) {
-                                        Panel.CONFIGURE_MAP -> "app_cfg_map"
-                                        Panel.CONFIGURE_SCREEN -> "app_cfg_screen"
-                                        Panel.POINTS_SETTINGS -> "app_cfg_points"
-                                        Panel.SYNC -> "app_sync"
-                                        else -> "app_cfg_app"
-                                    }))
-                                    if (panel.perProfile) Text(tr(s.profile.titleKey), style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            },
-                            icon = { Icon(icon, null) },
-                            // не отправлено на сервер — число записей
-                            badge = if (panel == Panel.SYNC && syncState.status?.remote != null && (syncState.status?.ahead ?: 0) > 0)
-                                ({ Text("↑${syncState.status?.ahead}") }) else null,
-                            selected = screen.panel == panel,
-                            onClick = { open(panel) },
-                            modifier = Modifier.padding(start = 28.dp, end = 12.dp),
-                        )
-                    }
-                }
-                NavigationDrawerItem(
-                    label = { Text(tr("app_report_title")) },
-                    icon = { Icon(Icons.Filled.BugReport, null) },
-                    selected = false,
-                    onClick = { report = true; closeMenu() },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
-                NavigationDrawerItem(
-                    label = { Text(tr("shared_string_about")) },
-                    icon = { Icon(Icons.Filled.Info, null) },
-                    selected = false,
-                    onClick = { about = true; closeMenu() },
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                )
+                MenuItem(tr("shared_string_search"), Icons.Filled.Search, "Ctrl+F", selected = screen.panel == Panel.SEARCH) { open(Panel.SEARCH) }
+                MenuSection(tr("app_my_data"))
+                fun places(tab: Int) { screen.places.closeCard(); screen.places.tab = tab; screen.places.focus = null; screen.places.undo = null; open(Panel.MY_PLACES) }
+                MenuItem(tr("shared_string_gpx_points"), Icons.Filled.Place, tr("app_menu_points_hint"), "${placesData.points.size}",
+                    screen.panel == Panel.MY_PLACES && screen.places.tab == 0) { places(0) }
+                MenuItem(tr("shared_string_tracks"), androidx.compose.material.icons.Icons.Filled.Timeline, tr("app_menu_tracks_hint"), "${placesData.tracks.size}",
+                    screen.panel == Panel.MY_PLACES && screen.places.tab == 1) { places(1) }
+                MenuItem(tr("app_cleanup"), Icons.Filled.EventAvailable, tr("app_menu_cleanup_hint"),
+                    visitsState.suggestions.size.takeIf { visitsState.checked && it > 0 }?.toString(), screen.panel == Panel.VISITS) { open(Panel.VISITS) }
+                MenuItem(tr("app_shared"), Icons.Filled.Groups, tr("app_menu_shared_hint"), s.sharedRepos.size.takeIf { it > 0 }?.toString(),
+                    screen.panel == Panel.SHARED) { open(Panel.SHARED) }
+                MenuItem(tr("app_osm_notes"), Icons.Filled.EditNote, tr("app_menu_notes_hint"), osmNotesList.count { it.sentId == null }.takeIf { it > 0 }?.toString(),
+                    screen.panel == Panel.OSM_NOTES) { open(Panel.OSM_NOTES) }
+                MenuItem(tr("app_import_osmand"), Icons.Filled.FileDownload, tr("app_menu_import_hint")) { closeMenu(); screen.importOpen = true }
+                MenuSection(tr("app_menu_map"))
+                MenuItem(tr("app_route"), Icons.Filled.Directions, tr("app_menu_route_hint"), selected = screen.panel == Panel.ROUTE) { open(Panel.ROUTE) }
+                MenuItem(tr("app_measure"), Icons.Filled.Straighten, "Ctrl+M", selected = screen.measure.active) { closeMenu(); screen.panel = null; screen.measure.toggle() }
+                MenuItem(tr("shared_string_maps"), Icons.Filled.Map, tr("app_menu_maps_hint"), "${installed.size}", screen.panel == Panel.MAPS) { open(Panel.MAPS) }
+                MenuSection(tr("shared_string_settings"))
+                val profile = tr(s.profile.titleKey)
+                MenuItem(tr("app_cfg_map"), Icons.Filled.Layers, tr("app_menu_cfg_map_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_MAP) { open(Panel.CONFIGURE_MAP) }
+                MenuItem(tr("app_cfg_screen"), Icons.Filled.Dashboard, tr("app_menu_cfg_screen_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_SCREEN) { open(Panel.CONFIGURE_SCREEN) }
+                MenuItem(tr("app_cfg_points"), Icons.Filled.Tune, tr("app_menu_cfg_points_hint"), selected = screen.panel == Panel.POINTS_SETTINGS) { open(Panel.POINTS_SETTINGS) }
+                // не отправлено на сервер — число записей
+                MenuItem(tr("app_sync"), Icons.Filled.Sync, tr("app_menu_sync_hint"), syncState.status?.takeIf { it.remote != null && it.ahead > 0 }?.let { "↑${it.ahead}" },
+                    screen.panel == Panel.SYNC) { open(Panel.SYNC) }
+                MenuItem(tr("app_cfg_app"), Icons.Filled.Settings, tr("app_menu_cfg_app_hint"), selected = screen.panel == Panel.SETTINGS) { open(Panel.SETTINGS) }
+                HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+                MenuItem(tr("app_report_title"), Icons.Filled.BugReport) { report = true; closeMenu() }
+                MenuItem(tr("shared_string_about"), Icons.Filled.Info) { about = true; closeMenu() }
             }
             }
             ResizeEdge(Modifier.align(Alignment.CenterEnd), ::resizeSide, ::resizeSideEnd)
@@ -495,10 +417,11 @@ fun MainScreen(
                 map.pick(pos.x, pos.y, radius.toInt()) { ll, syms, upp ->
                     val own = syms.asSequence().filter { !it.mapObject }.firstNotNullOfOrNull { places.pointAt(it.lat, it.lon) }
                         ?: ll?.let { places.pick(it.first, it.second, upp, radius) }
+                    val line = if (own == null && s.showTracks) ll?.let { places.pickTrack(it.first, it.second, upp, 9.0 * density.density) } else null
                     uiScope.launch {
                         pick = when {
                             own != null -> pointPick(pos, own)
-                            ll != null -> MapPick(pos, ll.first, ll.second)
+                            ll != null -> MapPick(pos, ll.first, ll.second, track = line?.let { id -> placesData.tracks.firstOrNull { it.id == id } }?.let { it.id to it.name })
                             else -> null
                         }
                     }
@@ -645,6 +568,7 @@ fun MainScreen(
                         }
                     },
                     onOpenMaps = { screen.panel = Panel.MAPS },
+                    onTrack = { id -> screen.places.pointId = null; screen.places.draft = null; screen.places.trackId = id; screen.panel = Panel.MY_PLACES },
                     pointActions = PointMenuActions(
                         onEdit = { p -> openPointCard(p) },
                         onMove = ::movePoint,
@@ -1147,7 +1071,7 @@ fun MainScreen(
                                 if (s.routeProfile == STRAIGHT) settings.value = settings.value.copy(routeProfile = "pedestrian")
                                 screen.panel = Panel.ROUTE
                             },
-                            onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true })
+                            onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true }, elevation = elevation)
                         Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.CONFIGURE_MAP -> {
                             val country by maps.currentCountry.collectAsState()
@@ -1319,18 +1243,19 @@ private fun MyLocationButton(st: osmand.app.location.LocationState, following: B
 }
 
 
-/** Заголовок раскрывающейся группы меню; подсвечен, если группа свёрнута, а её панель открыта. */
 @Composable
-private fun MenuGroupHeader(screen: ScreenState, g: MenuGroup, title: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    val open = g in screen.openGroups
-    NavigationDrawerItem(
-        label = { Text(title) },
-        icon = { Icon(icon, null) },
-        selected = !open && screen.panel?.group == g,
-        onClick = { screen.openGroups = if (open) screen.openGroups - g else screen.openGroups + g },
-        badge = { Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null) },
-        modifier = Modifier.padding(horizontal = 12.dp),
-    )
+private fun MenuSection(title: String) = Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 2.dp))
+
+/** Пункт главного меню; [hint] — что внутри или горячая клавиша, всплывает при наведении. */
+@Composable
+private fun MenuItem(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, hint: String? = null, badge: String? = null,
+                     selected: Boolean = false, onClick: () -> Unit) {
+    val item = @Composable {
+        NavigationDrawerItem(label = { Text(title, maxLines = 1) }, icon = { Icon(icon, null) }, badge = badge?.let { { Text(it) } }, selected = selected,
+            onClick = onClick, modifier = Modifier.padding(horizontal = 12.dp).height(42.dp))
+    }
+    if (hint == null) item() else Hint(hint) { item() }
 }
 
 @Composable

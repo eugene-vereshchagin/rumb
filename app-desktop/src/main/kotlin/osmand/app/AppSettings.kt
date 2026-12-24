@@ -199,6 +199,8 @@ data class AppSettings(
     val downloadedRegions: Boolean = true,
     // Свои точки и треки на карте (свои у профиля: ключи map.points.*)
     val showPoints: Boolean = true,
+    /** Названия своих точек под значками. */
+    val pointNames: Boolean = false,
     val showTracks: Boolean = true,
     /** Какие статусы точек показывать (архив по умолчанию скрыт). */
     val pointStatuses: Set<osmand.model.PointStatus> = osmand.model.PointStatus.entries.toSet() - osmand.model.PointStatus.ARCHIVED,
@@ -321,6 +323,7 @@ data class AppSettings(
         p["screen.quickBar"] = osmand.app.ui.QuickBarCodec.encode(quickBar)
         p["map.downloadedRegions"] = downloadedRegions.toString()
         p["map.points.show"] = showPoints.toString()
+        p["map.points.names"] = pointNames.toString()
         p["map.points.tracks"] = showTracks.toString()
         p["map.points.statuses"] = pointStatuses.joinToString(",") { it.name }
         p["map.points.size"] = pointSize.toString()
@@ -545,6 +548,7 @@ data class AppSettings(
                     ?: def.quickBar,
                 downloadedRegions = b("map.downloadedRegions") ?: true,
                 showPoints = b("map.points.show") ?: true,
+                pointNames = b("map.points.names") ?: false,
                 showTracks = b("map.points.tracks") ?: true,
                 pointStatuses = p.getProperty("map.points.statuses")?.let { v ->
                     v.split(',').mapNotNull { n -> osmand.model.PointStatus.entries.firstOrNull { it.name == n.trim() } }.toSet()

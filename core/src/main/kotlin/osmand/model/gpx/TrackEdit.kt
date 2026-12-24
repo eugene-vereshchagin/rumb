@@ -39,6 +39,37 @@ object TrackEdit {
         return out
     }
 
+    /** Тот же путь обратно. Времени нет: оно пошло бы вспять. */
+    fun reverse(p: TrackProfile): TrackProfile {
+        val n = p.size
+        val segs = listOf(0) + p.segStart.filter { it > 0 }.map { n - it }.sorted()
+        return TrackProfile(p.lat.reversedArray(), p.lon.reversedArray(), p.ele.reversedArray(), LongArray(n) { TrackTimeline.NO_TIME }, segs.distinct().toIntArray())
+    }
+
+    /** Высоты [heights] вместо записанных; где высоты нет (null) — остаётся прежняя. */
+    fun withHeights(p: TrackProfile, heights: List<Float?>): TrackProfile =
+        TrackProfile(p.lat, p.lon, DoubleArray(p.size) { heights.getOrNull(it)?.takeIf { h -> !h.isNaN() }?.toDouble() ?: p.ele[it] }, p.time, p.segStart)
+
+    /** Отрезок пути: от и до (м от начала), набор и сброс, время (мс; null — нет). */
+    data class Interval(val from: Double, val to: Double, val up: Double, val down: Double, val timeMs: Long?)
+
+    /** Разбивка трека на отрезки по [stepM] м; последний — какой остался. */
+    fun intervals(p: TrackProfile, stepM: Double): List<Interval> {
+        if (p.size < 2 || stepM <= 0) return emptyList()
+        val out = ArrayList<Interval>()
+        var a = 0
+        while (a < p.size - 1) {
+            val end = (out.size + 1) * stepM
+            var b = a + 1
+            while (b < p.size - 1 && p.dist[b] < end) b++
+            val (up, down) = slice(p, a, b).climbDescent()
+            val t = if (p.time[a] != TrackTimeline.NO_TIME && p.time[b] != TrackTimeline.NO_TIME && p.time[b] > p.time[a]) p.time[b] - p.time[a] else null
+            out += Interval(p.dist[a], p.dist[b], up, down, t)
+            a = b
+        }
+        return out
+    }
+
     /** Трек в GPX: сегменты, высоты, время (если есть). */
     fun write(name: String, p: TrackProfile, out: File) {
         fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")

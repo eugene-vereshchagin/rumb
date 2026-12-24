@@ -144,7 +144,7 @@ data class TrackStats(
 
 /**
  * Трек: `tracks/<id>.gpx` (содержимое как есть) и `tracks/<id>.json` (это).
- * У пройденных меняются только имя, папка, цвет, метки и статус; у планов — и содержимое.
+ * У пройденных меняются только имя, папка, оформление, описание, метки и статус; у планов — и содержимое.
  */
 @Serializable
 data class Track(
@@ -158,6 +158,9 @@ data class Track(
     val doneByTrackId: String? = null,
     /** Цвет линии «#RRGGBB»; null — обычный цвет вида (пройденный или план). */
     val color: String? = null,
+    /** Толщина линии, как в OsmAnd: `thin`, `bold`; null — обычная. */
+    val width: String? = null,
+    val description: String? = null,
     val tags: List<String> = emptyList(),
     /** SHA-256 содержимого GPX: узнавать тот же трек при повторном импорте. */
     val sha256: String,

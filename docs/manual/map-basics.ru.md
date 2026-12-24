@@ -17,7 +17,7 @@ weight: 20
 - **Правый щелчок по пустому месту** — меню места: сверху кнопки-значки {ui:favourites_context_menu_add}, {ui:app_route_to_here}, {ui:app_target_set}, {ui:app_measure_from_here}, {ui:shared_string_copy} (координаты); ниже координаты, высота по файлам высот, {ui:app_route_from_here}, {ui:app_route_via}, {ui:app_avoid_road} (нет при маршруте «по прямой»), {ui:app_osm_note_here}.
 - **Щелчок по значку карты** (кафе, вершина, город) — название, тип и подробности: высота, часы, телефон, сайт. {ui:favourites_context_menu_add} берёт название; есть и {ui:app_osm_poi_edit}.
 - **Щелчок по реке, дороге или тропе** подсвечивает её целиком, с длиной и покрытием. Линию можно сохранить как план.
-- **Щелчок по треку** открывает его карточку, выбранный трек рисуется толще.
+- **Щелчок по треку** открывает его карточку, выбранный трек рисуется толще. Правый щелчок — меню места с этим треком в первой строке.
 
 ## Меню своей точки {#point-menu}
 
@@ -33,7 +33,7 @@ weight: 20
 
 ## Главное меню {#menu}
 
-Кнопка меню в левом верхнем углу или F10. Меню сдвигает левую панель; его можно закрепить. Незакреплённое закрывается выбором пункта, щелчком по карте или Esc. Пункты: группа {ui:app_my_data} (точки и треки, большая чистка, общие с друзьями, заметки OSM, импорт из OsmAnd), {ui:app_route}, {ui:app_kind_maps}, группа {ui:shared_string_settings} ({ui:app_cfg_map}, {ui:app_cfg_screen}, {ui:app_cfg_points}, {ui:app_sync}, {ui:app_cfg_app}), внизу {ui:app_report_title} и {ui:shared_string_about}.
+Кнопка меню в левом верхнем углу или F10. Меню сдвигает левую панель; его можно закрепить. Незакреплённое закрывается выбором пункта, щелчком по карте или Esc. Все пункты видны сразу, разделами; что внутри — подсказка при наведении. {ui:shared_string_search}; {ui:app_my_data} (точки, треки, большая чистка, общие с друзьями, заметки OSM, импорт из OsmAnd); {ui:app_menu_map} ({ui:app_route}, {ui:app_measure}, {ui:shared_string_maps}); {ui:shared_string_settings} ({ui:app_cfg_map}, {ui:app_cfg_screen}, {ui:app_cfg_points}, {ui:app_sync}, {ui:app_cfg_app}), внизу {ui:app_report_title} и {ui:shared_string_about}.
 
 {{< shot file="main-menu" title="Главное меню" >}}{{< /shot >}}
 

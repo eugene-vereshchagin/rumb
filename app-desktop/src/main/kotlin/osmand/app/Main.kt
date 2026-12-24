@@ -504,9 +504,9 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     val zoomOk = s.anyZoom || camera.zoom >= s.pointsMinZoom
     val ownLook = if (osmand.app.OwnMark.BOLD_OWN in s.ownMarks) MarkerIcons.Look.BOLD else MarkerIcons.Look.NORMAL
     val ownPin = osmand.app.OwnMark.PIN_OWN in s.ownMarks
-    LaunchedEffect(data.revision, s.hiddenGroups, px, s.showPoints, s.pointStatuses, s.pointSize, zoomOk, s.ownMarks) {
+    LaunchedEffect(data.revision, s.hiddenGroups, px, s.showPoints, s.pointStatuses, s.pointSize, zoomOk, s.ownMarks, s.pointNames) {
         map.setMarkers(if (!s.showPoints || !zoomOk) emptyList() else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            places.markers(data, s.hiddenGroups, (s.pointSize * px).toInt(), s.pointStatuses, ownLook, ownPin)
+            places.markers(data, s.hiddenGroups, (s.pointSize * px).toInt(), s.pointStatuses, ownLook, ownPin, namePx = if (s.pointNames) 13f * px else 0f)
         })
     }
     var linesRev by remember { mutableStateOf(0) }
@@ -522,7 +522,7 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     LaunchedEffect(selTrack, cleanupTracks, linesRev, px, s.trackColoring) {
         val colored = if (selTrack != null && s.trackColoring != osmand.app.TrackColoring.NONE) coloredTrack(places, selTrack, s.trackColoring, 8f * px) else null
         val lines = colored ?: (listOfNotNull(selTrack) + cleanupTracks).flatMap { places.shownTrackLines(it) }.map {
-            osmand.bridge.MapTrackLine(it.id, it.x31, it.y31, it.argb, 8f * px, outlineArgb = 0xE0202020.toInt())
+            osmand.bridge.MapTrackLine(it.id, it.x31, it.y31, it.argb, maxOf(8f * px, it.widthPx * 1.4f), outlineArgb = 0xE0202020.toInt())
         }
         // начало и конец — понятными значками: зелёный «▶» и клетчатый финиш
         val ends = (listOfNotNull(selTrack) + cleanupTracks).withIndex().flatMap { (k, id) ->

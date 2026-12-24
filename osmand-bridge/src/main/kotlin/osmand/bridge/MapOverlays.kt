@@ -12,6 +12,8 @@ import net.osmand.core.jni.QVectorPointI
 import net.osmand.core.jni.SingleSkImage
 import net.osmand.core.jni.SkImages
 import net.osmand.core.jni.VectorLineBuilder
+import net.osmand.core.jni.ColorARGB
+import net.osmand.core.jni.TextRasterizer
 import net.osmand.core.jni.VectorLinesCollection
 import net.osmand.core.jni.PolygonBuilder
 import net.osmand.core.jni.PolygonsCollection
@@ -21,7 +23,9 @@ import net.osmand.core.jni.ZoomLevel
 class MarkerIcon(val key: String, val width: Int, val height: Int, val rgbaPremul: ByteArray)
 
 /** Точка на карте (избранное). [id] — номер для выбора щелчком. */
-data class MapPointMarker(val id: Int, val lat: Double, val lon: Double, val icon: MarkerIcon)
+data class MapPointMarker(val id: Int, val lat: Double, val lon: Double, val icon: MarkerIcon,
+                          /** Подпись под значком и её размер в пикселях; null — без подписи. */
+                          val caption: String? = null, val captionPx: Float = 0f)
 
 /**
  * Своё местоположение: точка (стоит) или стрелка по курсу [bearing] (едет), круг точности
@@ -74,7 +78,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
      */
     fun setMarkers(list: List<MapPointMarker>) {
         val c = markers ?: MapMarkersCollection().also { markers = it; renderer.addSymbolsProvider(it) }
-        fun key(m: MapPointMarker) = "${m.lat},${m.lon},${m.icon.key}"
+        fun key(m: MapPointMarker) = "${m.lat},${m.lon},${m.icon.key},${m.caption.orEmpty()},${m.captionPx}"
         val wanted = list.groupingBy(::key).eachCount()
         // лишние (с учётом повторов на одном месте) — убрать
         for ((k, q) in markerByKey) {
@@ -92,23 +96,51 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
                 .setPinIconVerticalAlignment(MapMarker.PinIconVerticalAlignment.CenterVertical)
                 .setPinIconHorisontalAlignment(MapMarker.PinIconHorisontalAlignment.CenterHorizontal)
                 .setPosition(PointI(MercatorMath.x31(m.lon), MercatorMath.y31(m.lat)))
+                .also { b -> m.caption?.let { b.setCaption(it).setCaptionStyle(captionStyle(m.captionPx)).setCaptionTopSpace(0.0) } }
                 .buildAndAddToCollection(c)
         }
         redraw()
     }
 
+    private val captionStyles = HashMap<Float, TextRasterizer.Style>()
+    /** Как подписи точек в OsmAnd: тёмный текст со светлой обводкой, до двух строк. */
+    private fun captionStyle(px: Float) = captionStyles.getOrPut(px) {
+        TextRasterizer.Style().apply {
+            setSize(px); setWrapWidth(20); setMaxLines(2)
+            setColor(ColorARGB(0xFF202020)); setHaloColor(ColorARGB(0xE0FFFFFF)); setHaloRadius(Math.round(px / 4).toLong())
+        }
+    }
+
+    /** Нарисованная линия: чем она отличается от других ([key]) и её место в порядке ([slot]). */
+    private class ShownLine(val key: List<Any?>, val slot: Int, val line: net.osmand.core.jni.VectorLine)
+    private var shownLines: List<ShownLine> = emptyList()
+
+    /**
+     * Треки. Меняются только отличающиеся линии: ядро готовит новую линию не сразу, и при полной
+     * замене слоя карта на несколько секунд оставалась без всех треков.
+     */
     fun setLines(list: List<MapTrackLine>) {
-        val c = VectorLinesCollection()
-        var order = TRACKS_ORDER
+        val c = lines ?: VectorLinesCollection().also { lines = it; renderer.addSymbolsProvider(it) }
+        val old = shownLines.groupByTo(HashMap()) { it.key }
+        val keep = ArrayList<ShownLine>()
+        val add = ArrayList<Pair<List<Any?>, MapTrackLine>>()
         for (l in list) {
             if (l.x31.size < 2) continue
-            buildLine(l, order--).buildAndAddToCollection(c)
+            val key = listOf(l.x31.size, l.x31.contentHashCode(), l.y31.contentHashCode(), l.argb, l.widthPx, l.outlineArgb,
+                l.colors?.contentHashCode(), l.dashPx?.contentHashCode())
+            val was = old[key]?.removeLastOrNull()
+            if (was != null) keep += was else add += key to l
         }
+        for (gone in old.values.flatten()) { c.removeLine(gone.line); retired += gone.line }
+        val busy = keep.mapTo(HashSet()) { it.slot }
+        var slot = 0
+        for ((key, l) in add) {
+            while (!busy.add(slot)) slot++
+            keep += ShownLine(key, slot, buildLine(l, TRACKS_ORDER - slot).setLineId(slot).buildAndAddToCollection(c))
+        }
+        shownLines = keep
         if (System.getProperty("osmand.debugOverlays") != null)
-            System.err.println("overlays: lines=${c.lines.size()} points=${list.sumOf { it.x31.size }} first=${list.firstOrNull()?.let { "${it.x31[0]},${it.y31[0]}" }}")
-        lines?.let { renderer.removeSymbolsProvider(it); retired += it }
-        lines = c
-        renderer.addSymbolsProvider(c)
+            System.err.println("overlays: lines=${keep.size} new=${add.size} points=${list.sumOf { it.x31.size }}")
         redraw()
     }
 

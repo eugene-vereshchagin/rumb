@@ -73,7 +73,7 @@ fun ColorRow(title: String, color: String?, groupColor: String?, data: PlacesDat
         Spacer(Modifier.height(6.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val groupArgb = MarkerIcons.parseColor(groupColor) ?: MarkerIcons.DEFAULT_COLOR
-            Hint(tr(baseHint)) { Swatch(groupArgb, current == null, ofGroup = true) { onSelect(null) } }
+            Hint(tr(baseHint)) { Swatch(groupArgb, color == null, ofGroup = true) { onSelect(null) } }
             (palette + own).forEach { c ->
                 Swatch(c, current != null && (current or 0xFF000000.toInt()) == c) { onSelect(MarkerIcons.formatColor(c)) }
             }

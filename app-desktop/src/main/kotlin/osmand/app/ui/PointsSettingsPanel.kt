@@ -25,6 +25,7 @@ fun PointsSettingsPanel(s: AppSettings, groups: List<osmand.model.Group>, onChan
         SectionTitle(t("app_points_on_map"))
         SwitchRow(t("app_show_points"), checked = s.showPoints) { v -> onChange { it.copy(showPoints = v) } }
         if (s.showPoints) {
+            SwitchRow(t("app_quick_my_names"), t("app_point_names_descr"), checked = s.pointNames) { v -> onChange { it.copy(pointNames = v) } }
             Text(t("app_show_statuses"), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
             for (st in PointStatus.entries) SwitchRow(t.statusName(st), checked = st in s.pointStatuses, indent = 16.dp) { v ->
                 onChange { it.copy(pointStatuses = if (v) it.pointStatuses + st else it.pointStatuses - st) }

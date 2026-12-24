@@ -64,6 +64,7 @@ enum class LookPreset(val key: String, val style: String, val values: Map<String
 /** Один быстрый переключатель: подпись, значок, включён ли, как переключить. */
 enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val trail: Boolean = false) {
     MY_POINTS("app_quick_my_points", androidx.compose.material.icons.Icons.Filled.Place),
+    MY_NAMES("app_quick_my_names", androidx.compose.material.icons.Icons.AutoMirrored.Filled.Label),
     MY_TRACKS("app_quick_my_tracks", androidx.compose.material.icons.Icons.Filled.Timeline),
     MAP_POI("app_quick_map_poi", androidx.compose.material.icons.Icons.Filled.Storefront),
     ANY_ZOOM_POI("app_quick_any_zoom_poi", androidx.compose.material.icons.Icons.Filled.TravelExplore),
@@ -89,6 +90,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
         fun style(k: String) = s.styleValues[k] == "true"
         return when (this) {
             MY_POINTS -> s.showPoints
+            MY_NAMES -> s.showPoints && s.pointNames
             MY_TRACKS -> s.showTracks
             MAP_POI -> !style("hideIcons")
             ANY_ZOOM_POI -> s.anyZoom
@@ -116,6 +118,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
         fun style(k: String, on: Boolean) = s.copy(styleValues = s.styleValues + (k to on.toString()))
         return when (this) {
             MY_POINTS -> s.copy(showPoints = v)
+            MY_NAMES -> if (v) s.copy(pointNames = true, showPoints = true) else s.copy(pointNames = false)
             MY_TRACKS -> s.copy(showTracks = v)
             MAP_POI -> style("hideIcons", !v)
             ANY_ZOOM_POI -> s.copy(anyZoom = v)

@@ -53,6 +53,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.EmojiSymbols
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.ExpandLess
@@ -123,6 +126,24 @@ import java.util.Locale
 /** Фильтр треков по виду и статусу. */
 enum class TrackFilter { RECORDED, PLAN, PLAN_DONE, NEEDS_SCOUTING }
 
+/** Порядок в списках — и внутри папок, и сплошным списком. */
+enum class PlaceSort(val key: String) { NAME("app_sort_name"), DATE("app_sort_by_date"), LENGTH("app_sort_length"), DURATION("app_sort_duration"), NEAR("app_sort_near") }
+
+internal fun sortPoints(l: List<Point>, by: PlaceSort, from: Pair<Double, Double>): List<Point> = when (by) {
+    PlaceSort.DATE -> l.sortedByDescending { it.time ?: "" }
+    PlaceSort.NEAR -> l.sortedBy { osmand.model.gpx.GpxReader.distanceMeters(from.first, from.second, it.lat, it.lon) }
+    else -> l.sortedBy { it.name.lowercase() }
+}
+
+internal fun sortTracks(l: List<Track>, by: PlaceSort): List<Track> = when (by) {
+    PlaceSort.DATE -> l.sortedByDescending { it.stats.start ?: it.stats.end ?: "" }
+    PlaceSort.LENGTH -> l.sortedByDescending { it.stats.lengthMeters }
+    PlaceSort.DURATION -> l.sortedByDescending { tr ->
+        runCatching { java.time.Duration.between(Instant.parse(tr.stats.start), Instant.parse(tr.stats.end)).seconds }.getOrDefault(-1L)
+    }
+    else -> l.sortedBy { it.name.lowercase() }
+}
+
 /** Что выбрано в «Моих местах» (и щелчком по карте). Фильтры общие для обеих вкладок, кроме статуса. */
 class PlacesSelection {
     /** Отмеченные в списке точки — для действий над всеми сразу. */
@@ -158,8 +179,17 @@ class PlacesSelection {
     /** Окно папки: новая (в какой — путь, «» — в корне) или правка. */
     var newFolderIn by mutableStateOf<String?>(null)
     var editGroup by mutableStateOf<osmand.model.Group?>(null)
-    /** Плоский список, новые сверху, вместо групп и папок. */
-    var byDate by mutableStateOf(false)
+    /** Сплошным списком вместо папок. */
+    var flat by mutableStateOf(false)
+    var pointSort by mutableStateOf(PlaceSort.NAME)
+    var trackSort by mutableStateOf(PlaceSort.DATE)
+    /** Откуда мерить «ближние» — центр карты в момент выбора. */
+    var sortFrom by mutableStateOf(0.0 to 0.0)
+    /** Строки фильтров раскрыты. */
+    var filtersOpen by mutableStateOf(false)
+    internal var ask by mutableStateOf<ListAsk?>(null)
+    /** Треки, которые сейчас в списке, — для выгрузки. */
+    var foundTracks: List<Track> = emptyList()
     /** Точки — ветками меток (точка с несколькими метками — в каждой), а не папками. */
     var byTags by mutableStateOf(false)
     val openTags = mutableStateListOf<String>()
@@ -257,7 +287,10 @@ fun MyPlacesPanel(
     onEditPlan: (Track) -> Unit = {},
     onSnap: (List<Pair<Double, Double>>, String) -> Unit = { _, _ -> },
     pointActions: PointCardActions? = null,
+    elevation: osmand.app.ElevationService? = null,
 ) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val strings = LocalStrings.current
     val all by places.data.collectAsState()
     // «Игнор» опустел (всё вернули) — обычные списки
     val inIgnored = sel.ignored && all.ignored != null
@@ -274,7 +307,7 @@ fun MyPlacesPanel(
             sel.pointId = saved.id
         })
         point != null -> PointCard(point, data, places, map, settings.coordFormat, sel, actions = pointActions, onBack = { sel.focus = point.id; sel.pointId = null })
-        track != null -> TrackCard(track, data, places, map, settings, onSettings, onBack = { sel.focus = track.id; sel.trackId = null }, onEditPlan = onEditPlan, onSnap = onSnap,
+        track != null -> TrackCard(track, data, places, map, settings, onSettings, onBack = { sel.focus = track.id; sel.trackId = null }, onEditPlan = onEditPlan, onSnap = onSnap, elevation = elevation,
             onOpenPoint = { p -> sel.trackId = null; sel.pointId = p.id; map.showPoint(p.lat, p.lon) })
         else -> Column(Modifier.fillMaxSize()) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
@@ -294,13 +327,20 @@ fun MyPlacesPanel(
                 Hint(tr("app_import_osmand")) {
                     IconButton(onClick = onImport) { Icon(Icons.Filled.FileDownload, tr("app_import_osmand")) }
                 }
-                Hint(tr("app_export_points")) {
+                // выгрузка — того, что на этой вкладке
+                if (sel.tab == 0) Hint(tr("app_export_points")) {
                     IconButton(onClick = { sel.exportOpen = true }, enabled = data.points.isNotEmpty()) { Icon(Icons.Filled.FileUpload, tr("app_export_points")) }
+                } else Hint(tr("app_export_tracks")) {
+                    IconButton(onClick = { scope.launch { exportTracks(places, sel.foundTracks, strings)?.let { sel.undo = it } } }, enabled = data.tracks.isNotEmpty()) {
+                        Icon(Icons.Filled.FileUpload, tr("app_export_tracks")) }
                 }
                 if (sel.exportOpen) ExportDialog(sel.found.ifEmpty { data.points }, data, onClose = { sel.exportOpen = false })
             }
             val area = rememberVisibleArea(map, sel.inArea)
-            if (data.points.isNotEmpty() || data.tracks.isNotEmpty()) FiltersRow(data, sel)
+            if (data.points.isNotEmpty() || data.tracks.isNotEmpty()) {
+                ViewRow(sel, map)
+                if (sel.filtersOpen) FiltersRow(data, sel)
+            }
             if (!inIgnored && all.ignored == null && data.points.isEmpty() && data.tracks.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(tr("app_places_empty"), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -308,7 +348,7 @@ fun MyPlacesPanel(
                     Button(onClick = onImport) { Text(tr("app_import_osmand")) }
                 }
             } else if (sel.tab == 0) {
-                PointsList(data, settings, sel, onSettings, map, area, places)
+                PointsList(data, settings, sel, onSettings, map, area, places, pointActions)
             } else {
                 TracksList(data, settings, sel, onSettings, map, area, places)
             }
@@ -328,6 +368,30 @@ private fun rememberVisibleArea(map: MapController, enabled: Boolean): GeoBounds
         }
     }
     return if (enabled) area else null
+}
+
+/** Как показывать список: папками, метками или подряд, порядок, фильтры, новая папка. */
+@Composable
+private fun ViewRow(sel: PlacesSelection, map: MapController) {
+    val t = LocalStrings.current
+    val points = sel.tab == 0
+    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically) {
+        @Composable fun view(on: Boolean, key: String, pick: () -> Unit) = FilterChip(on, onClick = pick, label = { Text(t(key), maxLines = 1) })
+        val tags = points && sel.byTags
+        view(!sel.flat && !tags, "app_view_folders") { sel.flat = false; if (points) sel.byTags = false }
+        if (points) view(!sel.flat && tags, "app_view_tags") { sel.flat = false; sel.byTags = true }
+        view(sel.flat, "app_view_flat") { sel.flat = true }
+        val sorts = if (points) listOf(PlaceSort.NAME, PlaceSort.DATE, PlaceSort.NEAR) else listOf(PlaceSort.NAME, PlaceSort.DATE, PlaceSort.LENGTH, PlaceSort.DURATION)
+        val now = if (points) sel.pointSort else sel.trackSort
+        MenuChip(t(now.key), false, sorts.map { Choice(it, t(it.key)) }, now, Icons.AutoMirrored.Filled.Sort) {
+            if (it == PlaceSort.NEAR) map.camera.value.let { c -> sel.sortFrom = c.lat to c.lon }
+            if (points) sel.pointSort = it else sel.trackSort = it
+        }
+        FilterChip(sel.filtersOpen || sel.filtering(), onClick = { sel.filtersOpen = !sel.filtersOpen }, label = { Text(t("app_filters"), maxLines = 1) },
+            leadingIcon = { Icon(Icons.Filled.FilterList, null, Modifier.size(18.dp)) })
+        if (!sel.flat && !tags) FolderAction(t("app_folder_new"), Icons.Filled.CreateNewFolder) { sel.newFolderIn = "" }
+    }
 }
 
 /** Фильтры одной прокручиваемой строкой: статус (вид трека), метка, период, видимая область, сортировка. */
@@ -369,17 +433,17 @@ private fun FiltersRow(data: PlacesData, sel: PlacesSelection) {
             sel.period) { sel.period = it }
         FilterChip(sel.inArea, onClick = { sel.inArea = !sel.inArea }, label = { Text(t("app_in_view"), maxLines = 1) },
             leadingIcon = { Icon(Icons.Filled.CropFree, null, Modifier.size(18.dp)) })
-        FilterChip(sel.byDate, onClick = { sel.byDate = !sel.byDate }, label = { Text(t("app_sort_by_date"), maxLines = 1) },
-            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, null, Modifier.size(18.dp)) })
     }
 }
 
 /** Фильтр-кнопка с выпадающим списком значений. */
 @Composable
-private fun <T> MenuChip(label: String, active: Boolean, choices: List<Choice<T>>, selected: T, onSelect: (T) -> Unit) {
+private fun <T> MenuChip(label: String, active: Boolean, choices: List<Choice<T>>, selected: T,
+                         icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(active, onClick = { open = true }, label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) },
+            leadingIcon = icon?.let { { Icon(it, null, Modifier.size(18.dp)) } },
             trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp)) })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 420.dp)) {
             TrackPopup()
@@ -423,8 +487,10 @@ private fun FoundLine(sel: PlacesSelection, found: Int, archived: Int = 0) {
 private fun PointsList(
     data: PlacesData, settings: AppSettings, sel: PlacesSelection,
     onSettings: ((AppSettings) -> AppSettings) -> Unit, map: MapController, area: GeoBounds?, places: PlacesController,
+    pointActions: PointCardActions?,
 ) {
     val t = LocalStrings.current
+    fun sorted(l: List<Point>) = sortPoints(l, sel.pointSort, sel.sortFrom)
     val q = sel.query.trim()
     val qk = Translit.key(q)
     val matched = data.points.filter { p ->
@@ -449,22 +515,19 @@ private fun PointsList(
     val row: @Composable (Point, Int, Boolean, Boolean, Boolean) -> Unit = { p, depth, flat, withDate, withGroup ->
         // «Игнора» на карте нет — там щелчок сразу открывает карточку
         PointRow(p, data, iconPx, t, sel, withDate, withGroup, depth, flat,
-            onShow = { if (sel.ignored) edit(p) else { sel.focus = p.id; map.showPoint(p.lat, p.lon) } }) { edit(p) }
+            onShow = { if (sel.ignored) edit(p) else { sel.focus = p.id; map.showPoint(p.lat, p.lon) } }, menu = { listOfNotNull(
+                if (sel.ignored) null else RowAction(t("shared_string_show_on_map"), Icons.Filled.MyLocation) { sel.focus = p.id; map.showPoint(p.lat, p.lon) },
+                RowAction(t("shared_string_edit"), Icons.Filled.Edit) { edit(p) },
+                pointActions?.let { a -> RowAction(t("app_route_to_here"), Icons.Filled.Directions) { a.onRoute(p) } },
+                RowAction(t("app_to_group"), Icons.Filled.Folder) { sel.ask = ListAsk("folder", setOf(p.id)) },
+                RowAction(t("shared_string_color"), Icons.Filled.Palette) { sel.ask = ListAsk("color", setOf(p.id)) },
+                RowAction(t("shared_string_icon"), Icons.Filled.EmojiSymbols) { sel.ask = ListAsk("icon", setOf(p.id)) },
+                RowAction(t("shared_string_delete"), Icons.Filled.Delete, danger = true) { sel.ask = ListAsk("delete", setOf(p.id)) },
+            ) }) { edit(p) }
     }
     // удалённые и убранные в «Игнор» — и из отмеченных
     LaunchedEffect(data.revision) { val live = data.points.mapTo(HashSet()) { it.id }; if (sel.checked.any { it !in live }) sel.checked = sel.checked.filterTo(HashSet()) { it in live } }
     Column(Modifier.fillMaxSize()) {
-    if (!sel.byDate) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        FilterChip(!sel.byTags, onClick = { sel.byTags = false }, label = { Text(t("app_view_folders"), maxLines = 1) },
-            leadingIcon = { Icon(Icons.Filled.Folder, null, Modifier.size(16.dp)) })
-        FilterChip(sel.byTags, onClick = { sel.byTags = true }, label = { Text(t("app_view_tags"), maxLines = 1) },
-            leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null, Modifier.size(16.dp)) })
-        Spacer(Modifier.weight(1f))
-        if (!sel.byTags) TextButton(onClick = { sel.newFolderIn = "" }) {
-            Icon(Icons.Filled.CreateNewFolder, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(t("app_folder_new"), maxLines = 1)
-        }
-    }
     sel.newFolderIn?.let { parent -> GroupDialog(null, parent, data, places, onDismiss = { sel.newFolderIn = null }) { g -> sel.openGroups.add(g.id) } }
     sel.editGroup?.let { g -> GroupDialog(g, null, data, places, onDismiss = { sel.editGroup = null }) }
     val byId = data.points.associateBy { it.id }
@@ -483,18 +546,18 @@ private fun PointsList(
     }
     DragList(drag, sel.pointsScroll, Modifier.weight(1f),
         // отмеченная строка тащит всех отмеченных, прочая — себя; чужие точки не тащатся
-        pick = { key -> if (sel.byDate || sel.byTags || key !in byId) emptySet() else
+        pick = { key -> if (sel.flat || sel.byTags || key !in byId) emptySet() else
             (if (key in sel.checked) sel.checked else setOf(key.toString())).filterTo(HashSet()) { it in byId && osmand.app.places.SharedIds.repo(it) == null } },
         folderAt = ::folderAt, onHold = { f -> f.id?.let { if (it !in sel.openGroups) sel.openGroups.add(it) } },
         onDrop = { ids, f -> sel.movePoints(places, data, ids.mapNotNull { byId[it] }, f.id, t) }) {
     LazyColumn(Modifier.fillMaxSize(), state = sel.pointsScroll) {
-        if (sel.byDate) {
-            items(filtered.sortedByDescending { it.time ?: "" }, key = { it.id }) { p -> row(p, 0, true, true, false) }
+        if (sel.flat) {
+            items(sorted(filtered), key = { it.id }) { p -> row(p, 0, true, true, false) }
         } else if (sel.byTags) {
             // ветки меток: точка с несколькими метками — в каждой; без меток — в конце
             val byTag = filtered.flatMap { p -> p.tags.map { it to p } }.groupBy({ it.first }, { it.second })
             for (tag in byTag.keys.sortedBy { it.lowercase() }) {
-                val pts = byTag.getValue(tag).sortedBy { it.name.lowercase() }
+                val pts = sorted(byTag.getValue(tag))
                 val isOpen = tag in sel.openTags || narrowed
                 item(key = "t-$tag") {
                     FolderHeader(tag, "${pts.size}", isOpen, onToggle = { if (tag in sel.openTags) sel.openTags.remove(tag) else sel.openTags.add(tag) },
@@ -502,7 +565,7 @@ private fun PointsList(
                 }
                 if (isOpen) items(pts, key = { "t-$tag-${it.id}" }) { p -> row(p, 0, false, false, true) }
             }
-            val untagged = filtered.filter { it.tags.isEmpty() }.sortedBy { it.name.lowercase() }
+            val untagged = sorted(filtered.filter { it.tags.isEmpty() })
             if (untagged.isNotEmpty()) {
                 val isOpen = "" in sel.openTags || narrowed
                 item(key = "t-none") {
@@ -542,14 +605,15 @@ private fun PointsList(
                         // глазок папки — и для всех вложенных
                         eye = eye.takeIf { !sel.ignored }, onEye = { onSettings { s -> s.copy(hiddenGroups = if (eye == Eye.ALL) s.hiddenGroups + groups else s.hiddenGroups - groups) } },
                         onEdit = if (g != null && g.from == null) ({ sel.editGroup = g }) else null,
-                        actions = {
+                        menu = { listOfNotNull(
+                            if (g != null && g.from == null) RowAction(t("app_folder_edit"), Icons.Filled.Edit) { sel.editGroup = g } else null,
+                            if (g == null || g.from == null) RowAction(t("app_folder_new_inside"), Icons.Filled.CreateNewFolder) { sel.newFolderIn = path } else null,
                             if (path !in data.roots.ignoredGroups.paths && data.groups.none { osmand.app.places.SharedIds.unwrap(it.id) != null && (it.name == path || it.name.startsWith("$path/")) })
-                                IgnoreButton(sel.ignored) { sel.checked = emptySet(); places.ignoreFolder(path, on = !sel.ignored) }
-                            if (g == null || g.from == null) FolderAction(t("app_folder_new_inside"), Icons.Filled.CreateNewFolder) { sel.newFolderIn = path }
-                        },
+                                ignoreAction(t, sel.ignored) { sel.checked = emptySet(); places.ignoreFolder(path, on = !sel.ignored) } else null,
+                        ) },
                     ) { MarkerIcons.parseColor(g?.color)?.let { Box(Modifier.size(12.dp).background(Color(it), CircleShape)) } ?: Icon(Icons.Filled.Folder, null, Modifier.size(16.dp)) }
                 }
-                if (isOpen && g != null) items(byGroup[g.id].orEmpty().sortedBy { it.name.lowercase() }, key = { it.id }) { p ->
+                if (isOpen && g != null) items(sorted(byGroup[g.id].orEmpty()), key = { it.id }) { p ->
                     row(p, depth, false, false, false)
                 }
                 val inArchive = g?.let { archivedIn[it.id] } ?: 0
@@ -567,7 +631,7 @@ private fun PointsList(
             if (loose.isNotEmpty()) {
                 item(key = "g-none") { FolderHeader(t("app_no_group"), "${loose.size}", true, {}, loose.map { it.id }, sel.checked, { sel.checked = it }, drop = drag.over(null)) {
                     Icon(Icons.Filled.Folder, null, Modifier.size(16.dp)) } }
-                items(loose, key = { it.id }) { p -> row(p, 0, false, false, false) }
+                items(sorted(loose), key = { it.id }) { p -> row(p, 0, false, false, false) }
             }
         }
         if (filtered.isEmpty()) item { Text(t("app_nothing_found"), Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -576,13 +640,14 @@ private fun PointsList(
     }
     }
     UndoBar(sel)
+    PointsDialogs(data, sel, places)
     if (sel.checked.isNotEmpty()) PointsBulkBar(data, sel, filtered, places)
     }
 }
 
 @Composable
 private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, sel: PlacesSelection, withDate: Boolean, withGroup: Boolean,
-                     depth: Int, flat: Boolean, onShow: () -> Unit, onEdit: () -> Unit) {
+                     depth: Int, flat: Boolean, onShow: () -> Unit, menu: () -> List<RowAction>, onEdit: () -> Unit) {
     val g = data.group(p)
     val color = MarkerIcons.parseColor(p.color) ?: MarkerIcons.parseColor(g?.color) ?: MarkerIcons.DEFAULT_COLOR
     val sub = listOfNotNull(
@@ -593,7 +658,7 @@ private fun PointRow(p: Point, data: PlacesData, iconPx: Int, t: Strings, sel: P
         p.address?.takeIf { it.isNotBlank() && it != "No address determined" },
     ).joinToString(" · ")
     PlaceRow(p.name.ifBlank { "—" }, sub, p.id in sel.checked, onCheck = { sel.checked = toggleAll(listOf(p.id), sel.checked) },
-        focused = sel.focus == p.id, onShow = onShow, onEdit = onEdit, depth = depth, flat = flat) {
+        focused = sel.focus == p.id, onShow = onShow, onEdit = onEdit, depth = depth, flat = flat, menu = menu) {
         Image(MarkerIcons.bitmap(p.icon ?: g?.icon, color, p.shape, iconPx), null)
     }
 }
@@ -613,11 +678,16 @@ private fun TracksList(
             periodMatches(sel.period, st.start ?: st.end) &&
             (!sel.inArea || (area != null && st.minLat != null && st.minLon != null && st.maxLat != null && st.maxLon != null &&
                 area.intersects(st.minLat!!, st.minLon!!, st.maxLat!!, st.maxLon!!))) &&
-            (q.isEmpty() || Translit.matches(tr.name, q, qk) || Translit.matches(tr.folder, q, qk) || tr.tags.any { Translit.matches(it, q, qk) })
+            (q.isEmpty() || Translit.matches(tr.name, q, qk) || Translit.matches(tr.folder, q, qk) || tr.tags.any { Translit.matches(it, q, qk) } ||
+                tr.description?.let { Translit.matches(it, q, qk) } == true)
     }
+    sel.foundTracks = filtered
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun export(l: List<Track>) = scope.launch { exportTracks(places, l, t)?.let { sel.undo = it } }
     FoundLine(sel, filtered.size)
     val narrowed = sel.filtering()
     var edit by remember { mutableStateOf<String?>(null) }   // «» — новая папка
+    LaunchedEffect(sel.newFolderIn) { if (sel.newFolderIn != null) { edit = ""; sel.newFolderIn = null } }
     edit?.let { f ->
         TrackFolderDialog(f, data.trackFolders, onDismiss = { edit = null }) { to ->
             if (f.isEmpty()) places.newTrackFolder(to) else places.renameTrackFolder(f, to)
@@ -637,7 +707,15 @@ private fun TracksList(
                 if (tr.id !in settings.visibleTracks) onSettings { s -> s.copy(visibleTracks = s.visibleTracks + tr.id) }
                 map.showTrack(tr)
             }
-        }) { sel.trackId = tr.id }
+        }, menu = { listOfNotNull(
+            if (sel.ignored) null else RowAction(t("app_fit_track"), Icons.Filled.ZoomOutMap) {
+                sel.focus = tr.id; onSettings { s -> s.copy(visibleTracks = s.visibleTracks + tr.id) }; map.showTrack(tr) },
+            RowAction(t("shared_string_edit"), Icons.Filled.Edit) { sel.trackId = tr.id },
+            RowAction(t("app_track_look"), Icons.Filled.Palette) { sel.ask = ListAsk("look", setOf(tr.id)) },
+            if (osmand.app.places.SharedIds.repo(tr.id) == null) RowAction(t("app_to_group"), Icons.Filled.Folder) { sel.ask = ListAsk("folder", setOf(tr.id)) } else null,
+            RowAction(t("app_export_gpx"), Icons.Filled.FileUpload) { export(listOf(tr)) },
+            RowAction(t("shared_string_delete"), Icons.Filled.Delete, danger = true) { sel.ask = ListAsk("delete", setOf(tr.id)) },
+        ) }) { sel.trackId = tr.id }
     }
     fun folderAt(key: Any, ids: Set<String>): DropFolder? {
         val k = key.toString()
@@ -653,24 +731,19 @@ private fun TracksList(
     }
     Column(Modifier.fillMaxSize()) {
     DragList(drag, sel.tracksScroll, Modifier.weight(1f),
-        pick = { key -> if (sel.byDate || key !in byId) emptySet() else
+        pick = { key -> if (sel.flat || key !in byId) emptySet() else
             (if (key in sel.checkedTracks) sel.checkedTracks else setOf(key.toString())).filterTo(HashSet()) { it in byId && osmand.app.places.SharedIds.repo(it) == null } },
         folderAt = ::folderAt, onHold = { f -> f.id?.let { if (it !in sel.openFolders) sel.openFolders.add(it) } },
         onDrop = { ids, f -> sel.moveTracks(places, ids.mapNotNull { byId[it] }, f.id.orEmpty(), t) }) {
     LazyColumn(Modifier.fillMaxSize(), state = sel.tracksScroll) {
-        if (sel.byDate) {
-            items(filtered.sortedByDescending { it.stats.start ?: it.stats.end ?: "" }, key = { it.id }) { tr ->
+        if (sel.flat) {
+            items(sortTracks(filtered, sel.trackSort), key = { it.id }) { tr ->
                 row(tr, true)
             }
         } else {
             // папки — из данных, и пустые тоже; при отборе — только с найденным
             val byFolder = ((if (narrowed) emptyList() else data.trackFolders).associateWith { emptyList<Track>() } + filtered.groupBy { it.folder })
                 .toSortedMap(compareBy<String> { it.lowercase() }.thenBy { it })
-            if (!narrowed && !sel.ignored) item(key = "new-folder") {
-                TextButton(onClick = { edit = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                    Icon(Icons.Filled.CreateNewFolder, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(t("app_folder_new"), maxLines = 1)
-                }
-            }
             for ((folder, list) in byFolder) {
                 val open = folder in sel.openFolders || narrowed
                 val shown = list.count { it.id in settings.visibleTracks }
@@ -686,14 +759,18 @@ private fun TracksList(
                         eye = if (sel.ignored || list.isEmpty()) null else Eye.of(shown, list.size),
                         onEye = { onSettings { s -> s.copy(visibleTracks = if (shown == list.size) s.visibleTracks - ids.toSet() else s.visibleTracks + ids) } },
                         onEdit = if (own) ({ edit = folder }) else null,
-                        actions = if (own) ({
-                            if (folder !in data.roots.ignoredTracks.paths) IgnoreButton(sel.ignored) { places.ignoreTrackFolder(folder, on = !sel.ignored) }
-                            if (list.isEmpty() && (data.folderRecords.none { it.name == folder && it.role != null } ||
-                                data.trackFolders.none { it != folder && osmand.model.TrackFolders.inside(it, folder) })) FolderAction(t("shared_string_delete"), Icons.Filled.Delete) { places.deleteTrackFolder(folder) }
-                        }) else null,
+                        menu = { listOfNotNull(
+                            if (list.isNotEmpty()) RowAction(t("app_folder_tracks_look"), Icons.Filled.Palette) { sel.ask = ListAsk("look", ids.toSet()) } else null,
+                            if (list.isNotEmpty()) RowAction(t("app_export_gpx"), Icons.Filled.FileUpload) { export(list) } else null,
+                            if (own) RowAction(t("shared_string_rename"), Icons.Filled.Edit) { edit = folder } else null,
+                            if (own && folder !in data.roots.ignoredTracks.paths) ignoreAction(t, sel.ignored) { places.ignoreTrackFolder(folder, on = !sel.ignored) } else null,
+                            if (own && list.isEmpty() && (data.folderRecords.none { it.name == folder && it.role != null } ||
+                                data.trackFolders.none { it != folder && osmand.model.TrackFolders.inside(it, folder) }))
+                                RowAction(t("shared_string_delete"), Icons.Filled.Delete, danger = true) { places.deleteTrackFolder(folder) } else null,
+                        ) },
                     ) { Icon(Icons.Filled.Folder, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
-                if (open) items(list.sortedByDescending { it.stats.start ?: it.name }, key = { it.id }) { tr ->
+                if (open) items(sortTracks(list, sel.trackSort), key = { it.id }) { tr ->
                     row(tr, false)
                 }
             }
@@ -704,6 +781,7 @@ private fun TracksList(
     }
     }
     UndoBar(sel)
+    TracksDialogs(data, sel, places)
     if (sel.checkedTracks.isNotEmpty()) TracksBulkBar(data, settings, sel, filtered, onSettings, places)
     }
 }
@@ -757,24 +835,18 @@ private fun IgnoredBar(sel: PlacesSelection, data: PlacesData) {
 }
 
 /** Папку — в «Игнор» или обратно. */
-@Composable
-private fun IgnoreButton(back: Boolean, onClick: () -> Unit) {
-    val label = tr(if (back) "app_ignore_back" else "app_ignore")
-    Hint(label) {
-        IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
-            Icon(if (back) Icons.Filled.SettingsBackupRestore else Icons.Filled.Block, label, Modifier.size(18.dp))
-        }
-    }
-}
+private fun ignoreAction(t: Strings, back: Boolean, run: () -> Unit) =
+    RowAction(t(if (back) "app_ignore_back" else "app_ignore"), if (back) Icons.Filled.SettingsBackupRestore else Icons.Filled.Block, run = run)
 
 @Composable
-private fun TrackRow(tr: Track, settings: AppSettings, sel: PlacesSelection, t: Strings, flat: Boolean, onVisible: () -> Unit, onShow: () -> Unit, onEdit: () -> Unit) {
+private fun TrackRow(tr: Track, settings: AppSettings, sel: PlacesSelection, t: Strings, flat: Boolean, onVisible: () -> Unit, onShow: () -> Unit,
+                     menu: () -> List<RowAction>, onEdit: () -> Unit) {
     val summary = trackSummary(t, tr, settings.units)
     PlaceRow(tr.name, if (flat && tr.folder.isNotEmpty()) "${tr.folder} · $summary" else summary, tr.id in sel.checkedTracks,
         onCheck = { sel.checkedTracks = toggleAll(listOf(tr.id), sel.checkedTracks) }, focused = sel.focus == tr.id, onShow = onShow, onEdit = onEdit,
-        visible = (tr.id in settings.visibleTracks).takeIf { !sel.ignored }, onVisible = onVisible, flat = flat) {
+        visible = (tr.id in settings.visibleTracks).takeIf { !sel.ignored }, onVisible = onVisible, flat = flat, menu = menu) {
         // линия — цветом, каким трек на карте
-        Box(Modifier.width(20.dp).height(5.dp).background(Color(PlacesController.trackColor(tr)), CircleShape))
+        Box(Modifier.width(20.dp).height((5 * PlacesController.trackWidth(tr)).dp).background(Color(PlacesController.trackColor(tr)), CircleShape))
     }
 }
 
@@ -1043,26 +1115,32 @@ private fun TrackCard(
     onSettings: ((AppSettings) -> AppSettings) -> Unit, onBack: () -> Unit, onEditPlan: (Track) -> Unit = {},
     onSnap: (List<Pair<Double, Double>>, String) -> Unit = { _, _ -> },
     onOpenPoint: (Point) -> Unit = {},
+    elevation: osmand.app.ElevationService? = null,
 ) {
     val t = LocalStrings.current
     val opened = remember(tr.id) { tr }
+    var exported by remember(tr.id) { mutableStateOf<String?>(null) }
     var name by remember(tr.id) { mutableStateOf(tr.name) }
     var folder by remember(tr.id) { mutableStateOf(tr.folder) }
     var tags by remember(tr.id) { mutableStateOf(tr.tags.joinToString(", ")) }
     var kind by remember(tr.id) { mutableStateOf(tr.kind) }
     var status by remember(tr.id) { mutableStateOf(tr.status) }
     var color by remember(tr.id) { mutableStateOf(tr.color) }
+    var width by remember(tr.id) { mutableStateOf(tr.width) }
+    var desc by remember(tr.id) { mutableStateOf(tr.description.orEmpty()) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val edited = tr.copy(name = name.trim(), folder = folder.trim().trim('/'), tags = tagsOf(tags), kind = kind, status = status, color = color)
+    val edited = tr.copy(name = name.trim(), folder = folder.trim().trim('/'), tags = tagsOf(tags), kind = kind, status = status, color = color, width = width, description = desc.trim().ifEmpty { null })
     val gone = remember(tr.id) { booleanArrayOf(false) }
     AutoSave(tr.id, edited, tr, enabled = name.isNotBlank(), stopped = { gone[0] }) { e -> places.saveTrack(e, "Трек «${e.name}»: правка") }
-    val revertTo = tr.copy(name = opened.name, folder = opened.folder, tags = opened.tags, kind = opened.kind, status = opened.status, color = opened.color)
+    val revertTo = tr.copy(name = opened.name, folder = opened.folder, tags = opened.tags, kind = opened.kind, status = opened.status, color = opened.color, width = opened.width, description = opened.description)
     val visible = tr.id in settings.visibleTracks
     val st = tr.stats
     fun fit() = map.showTrack(tr)
 
     Column(Modifier.fillMaxSize()) {
         CardHeader(tr.name, onBack) {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            Hint(t("app_export_gpx")) { IconButton(onClick = { scope.launch { exported = exportTracks(places, listOf(tr), t)?.text } }) { Icon(Icons.Filled.FileUpload, t("app_export_gpx")) } }
             Hint(t("app_fit_track")) {
                 IconButton(onClick = {
                     if (!visible) onSettings { s -> s.copy(visibleTracks = s.visibleTracks + tr.id) }
@@ -1071,6 +1149,7 @@ private fun TrackCard(
             }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            exported?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
             SwitchRow(t("shared_string_show_on_map"), checked = visible) { v ->
                 onSettings { s -> s.copy(visibleTracks = if (v) s.visibleTracks + tr.id else s.visibleTracks - tr.id) }
                 if (v) fit()
@@ -1078,6 +1157,8 @@ private fun TrackCard(
             if (tr.kind == TrackKind.PLAN && tr.stats.routePoints >= 2) androidx.compose.material3.FilledTonalButton(onClick = { onEditPlan(tr) },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Text(t("app_route_edit")) }
             OutlinedTextField(name, { name = it }, label = { Text(t("shared_string_name")) }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+            OutlinedTextField(desc, { desc = it }, label = { Text(t("shared_string_description")) }, minLines = 2,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
             val folders = (data.tracks.map { it.folder } + data.trackFolders + data.roots.ignoredTracks.main).distinct().sorted()
             ChoiceRow(t("app_folder"), folders.map { Choice(it, it.ifEmpty { t("app_root_folder") }) }, folder) { folder = it }
@@ -1099,6 +1180,7 @@ private fun TrackCard(
                 Choice<TrackStatus?>(TrackStatus.NEEDS_SCOUTING, t("app_status_scouting")),
             ), status) { status = it }
             ColorRow(t("shared_string_color"), color, MarkerIcons.formatColor(PlacesController.trackColor(tr.copy(color = null, kind = kind))), data, "app_color_default") { color = it }
+            ChoiceRow(t("app_track_width"), TRACK_WIDTHS.map { (v, k) -> Choice(v, t(k)) }, width) { width = it }
             OutlinedTextField(tags, { tags = it }, label = { Text(t("app_tags")) }, singleLine = true,
                 supportingText = { Text(t("app_tags_hint")) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             Spacer(Modifier.height(8.dp))
@@ -1116,7 +1198,7 @@ private fun TrackCard(
             if (st.damaged) Text(t("app_track_damaged"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             TrackAnalysis(tr.id, places, map, settings, onSettings)
-            TrackEditSection(tr, data.tracks, places, map, settings, onSettings, onSnap)
+            TrackEditSection(tr, data.tracks, places, map, settings, onSettings, onSnap, elevation)
             if (tr.kind == TrackKind.RECORDED) Text(t("app_track_recorded_note"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }
@@ -1128,7 +1210,7 @@ private fun TrackCard(
             Text(t(if (edited != tr) "app_saving" else "app_saved_auto"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically))
             OutlinedButton(onClick = {
-                name = opened.name; folder = opened.folder; tags = opened.tags.joinToString(", "); kind = opened.kind; status = opened.status; color = opened.color
+                name = opened.name; folder = opened.folder; tags = opened.tags.joinToString(", "); kind = opened.kind; status = opened.status; color = opened.color; width = opened.width; desc = opened.description.orEmpty()
                 places.saveTrack(revertTo, "Трек «${opened.name}»: правки отменены")
             }, enabled = edited != revertTo) { Text(t("app_revert")) }
         }

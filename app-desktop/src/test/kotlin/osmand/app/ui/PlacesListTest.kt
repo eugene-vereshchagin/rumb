@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -82,6 +83,37 @@ class PlacesListTest {
         clicks.clear()
         rule.onNodeWithText("2").performClick()               // обычный щелчок жив
         assertEquals(listOf("2"), clicks)
+    }
+
+    @Test
+    fun rightClickOpensMenuInWords() {
+        var ran = 0
+        rule.setContent {
+            CompositionLocalProvider(LocalStrings provides Strings.load("ru")) { MaterialTheme {
+                Box(Modifier.testTag("row")) { PlaceRow("Трек", "", false, {}, false, {}, {}, menu = { listOf(RowAction("Цвет", androidx.compose.material.icons.Icons.Filled.Palette) { ran++ }) }) {} }
+            } }
+        }
+        rule.onNodeWithText("Цвет").assertDoesNotExist()
+        rule.onNodeWithTag("row").performMouseInput { moveTo(center); press(androidx.compose.ui.test.MouseButton.Secondary); release(androidx.compose.ui.test.MouseButton.Secondary) }
+        rule.onNodeWithText("Цвет").performClick()
+        assertEquals(1, ran)
+        rule.onNodeWithText("Цвет").assertDoesNotExist()
+    }
+
+    @Test
+    fun sortingAndExportNames() {
+        fun tr(n: String, len: Double, a: String?, b: String?) = osmand.model.Track(n, n, sha256 = "", stats = osmand.model.TrackStats(lengthMeters = len, start = a, end = b))
+        val l = listOf(tr("б", 5.0, "2024-01-01T00:00:00Z", "2024-01-01T03:00:00Z"), tr("А", 9.0, "2025-01-01T00:00:00Z", "2025-01-01T01:00:00Z"), tr("в", 1.0, null, null))
+        fun names(s: PlaceSort) = sortTracks(l, s).joinToString("") { it.name }
+        assertEquals(listOf("Абв", "Абв", "Абв", "бАв"), listOf(PlaceSort.NAME, PlaceSort.DATE, PlaceSort.LENGTH, PlaceSort.DURATION).map(::names))
+        val dir = kotlin.io.path.createTempDirectory("gpx").toFile()
+        try {
+            val src = java.io.File(dir, "src").apply { writeText("x") }
+            val out = java.io.File(dir, "out").apply { mkdirs() }; java.io.File(out, "a_b.gpx").writeText("чужой")
+            assertEquals(2, copyTracks(listOf("a/b" to src, "a/b" to src, "нет" to null), out))
+            assertEquals(setOf("a_b.gpx", "a_b (2).gpx", "a_b (3).gpx"), out.list()!!.toSet())
+            assertEquals("чужой", java.io.File(out, "a_b.gpx").readText())
+        } finally { dir.deleteRecursively() }
     }
 
     @Test
