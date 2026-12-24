@@ -35,4 +35,13 @@ class TrackProfileTest {
         assertTrue(kotlin.math.abs(p.movingMs() - 2_000_000L) < 20_000, "в движении ${p.movingMs()}")
         assertEquals(100, p.indexAt(1000.0))
     }
+
+    /** Быстрый отрезок и такой же медленный (0,1 м/с): медленный не входит ни в время, ни в путь средней. */
+    @Test
+    fun averageSpeedSkipsSlowParts() {
+        fun pt(m: Double, sec: Long) = "<trkpt lat=\"${42.0 + m / 111_195.0}\" lon=\"44.0\"><time>${java.time.Instant.parse("2026-07-01T08:00:00Z").plusSeconds(sec)}</time></trkpt>"
+        val p = TrackProfile.read(("<gpx><trk><trkseg>" + pt(0.0, 0) + pt(50.0, 50) + pt(100.0, 550) + "</trkseg></trk></gpx>").byteInputStream())
+        assertEquals(50_000L, p.movingMs())
+        assertTrue(p.movingSpeed()!! in 0.95..1.05, "средняя ${p.movingSpeed()}")
+    }
 }

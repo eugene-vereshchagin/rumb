@@ -86,17 +86,22 @@ class TrackProfile(
     }
 
     /** Время в движении, мс (паузы и стоянки медленнее [minSpeed] м/с не считаются). */
-    fun movingMs(minSpeed: Double = 0.4): Long {
-        var ms = 0L
+    fun movingMs(minSpeed: Double = 0.4): Long = moving(minSpeed).first
+
+    /** Средняя скорость в движении, м/с: путь и время — по одним и тем же отрезкам; null — движения нет. */
+    fun movingSpeed(minSpeed: Double = 0.4): Double? = moving(minSpeed).let { (ms, m) -> if (ms > 0) m / (ms / 1000.0) else null }
+
+    private fun moving(minSpeed: Double): Pair<Long, Double> {
+        var ms = 0L; var m = 0.0
         val starts = segStart.toHashSet()
         for (i in 1 until size) {
             if (i in starts) continue
             val ta = time[i - 1]; val tb = time[i]
             if (ta == TrackTimeline.NO_TIME || tb == TrackTimeline.NO_TIME || tb <= ta) continue
             val dt = tb - ta
-            if ((dist[i] - dist[i - 1]) / (dt / 1000.0) >= minSpeed && dt < 10 * 60_000) ms += dt
+            if ((dist[i] - dist[i - 1]) / (dt / 1000.0) >= minSpeed && dt < 10 * 60_000) { ms += dt; m += dist[i] - dist[i - 1] }
         }
-        return ms
+        return ms to m
     }
 
     fun eleRange(): Pair<Double, Double>? {

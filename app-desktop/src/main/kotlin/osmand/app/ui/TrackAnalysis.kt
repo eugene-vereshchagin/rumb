@@ -68,7 +68,7 @@ fun TrackAnalysis(
         val moving = p.movingMs()
         if (moving > 0) {
             InfoLine(t("app_moving_time"), formatClock(moving))
-            InfoLine(t("app_avg_speed"), speedText(p.length / (moving / 1000.0), s.units, t))
+            p.movingSpeed()?.let { InfoLine(t("app_avg_speed"), speedText(it, s.units, t)) }
         }
         p98(p.speed().filter { !it.isNaN() })?.let { InfoLine(t("app_max_speed"), speedText(it, s.units, t)) }
     }
