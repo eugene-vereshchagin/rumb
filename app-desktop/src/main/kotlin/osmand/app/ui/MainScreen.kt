@@ -481,7 +481,8 @@ fun MainScreen(
                         ?: ll?.let { places.pick(it.first, it.second, upp, radius) }
                     // трек — если щёлкнули прямо по линии (ближе, чем значок карты)
                     val track = if (own == null && s.showTracks) ll?.let { places.pickTrack(it.first, it.second, upp, 9.0 * density.density) } else null
-                    val layerPoi = if (own == null && track == null) ll?.let { search.highlight.at(it.first, it.second, upp, radius) ?: search.poi.at(it.first, it.second, upp, radius) } else null
+                    val lit = if (own == null && track == null) ll?.let { search.highlight.at(it.first, it.second, upp, radius) } else null
+                    val layerPoi = if (own == null && track == null) ll?.let { lit?.hit ?: search.poi.at(it.first, it.second, upp, radius) } else null
                     val wikiHit = if (own == null && track == null && layerPoi == null && s.wikiLayer) ll?.let { search.wiki.at(it.first, it.second, upp, radius) } else null
                     val poi = if (own == null && track == null && layerPoi == null && wikiHit == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
                     val wm = if (wantWm && poi == null) ll?.let { search.wikimapia.at(it.first, it.second, uiLangNow) } else null
@@ -489,6 +490,7 @@ fun MainScreen(
                         search.lines.clear()
                         wikiShown = null
                         wmShown = null
+                        screen.highlight.card = null
                         when {
                             // своя точка — её карточка сбоку (данные и действия, как в OsmAnd); меню — на правой кнопке
                             own != null -> {
@@ -504,6 +506,7 @@ fun MainScreen(
                                 screen.panel = Panel.MY_PLACES
                             }
                             wikiHit != null -> wikiShown = wikiHit
+                            lit?.wd != null -> { screen.highlight.focus = lit; screen.highlight.card = lit }
                             layerPoi != null -> pick = MapPick(pos, layerPoi.lat, layerPoi.lon,
                                 layerPoi.name.ifBlank { osmand.app.search.SearchService.poiName(uiLangNow, layerPoi.key) },
                                 poiInfo(layerPoi.tags + listOfNotNull(layerPoi.category?.let { it to layerPoi.subtype }), uiLangNow))
@@ -814,6 +817,16 @@ fun MainScreen(
                     onAddPoint = { screen.places.newPoint(lat, lon, w.name); screen.panel = Panel.MY_PLACES; wmShown = null },
                     onClose = { wmShown = null },
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
+            }
+
+            screen.highlight.card?.let { h ->
+                val name = h.hit.name.ifBlank { h.wd?.name.orEmpty() }.ifBlank { osmand.app.search.SearchService.poiName(wikiLang, h.hit.key) }
+                HighlightCard(h, search.highlight, wikiLang, s.onlineOffline,
+                    onTarget = { settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(h.hit.lat, h.hit.lon, name)).takeLast(5)) },
+                    onAddPoint = { screen.places.newPoint(h.hit.lat, h.hit.lon, name); screen.panel = Panel.MY_PLACES; screen.highlight.card = null },
+                    onClose = { screen.highlight.card = null },
+                    // справа: выбранное из списка место — в середине карты, закрывать его нельзя
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 40.dp, start = 16.dp, end = 76.dp))
             }
 
             // выбранная щелчком линия карты (река, тропа): подсветка и карточка

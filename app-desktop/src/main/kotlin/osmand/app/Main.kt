@@ -304,6 +304,7 @@ private fun runApp(
                 // в карточке своей точки или трека — обратно к списку
                 e.key == Key.Escape && screen.panel == Panel.MY_PLACES && screen.places.closeCard() -> true
                 e.key == Key.Escape && screen.panel == Panel.SEARCH && screen.search.selected != null -> { screen.search.selected = null; true }
+                e.key == Key.Escape && screen.highlight.card != null -> { screen.highlight.card = null; true }
                 e.key == Key.Escape && screen.panel != null -> { screen.panel = null; true }
                 e.key == Key.Escape && screen.highlight.active -> { screen.highlight.clear(); true }
                 e.isCommandKey && e.key == Key.F -> { screen.panel = Panel.SEARCH; true }

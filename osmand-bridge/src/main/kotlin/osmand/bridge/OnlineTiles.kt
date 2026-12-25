@@ -119,8 +119,10 @@ class OnlineTileProvider(private val source: TileSource, cacheDir: File, @Volati
             .connectTimeout(Duration.ofSeconds(10)).build()
 
         /** Картинка с сервера; пусто — её там нет (404); null — не получилось. */
-        fun fetch(url: String): ByteArray? = runCatching {
-            val r = http.send(HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(20)).header("User-Agent", USER_AGENT).build(),
+        fun fetch(url: String): ByteArray? = fetch(url, 20)
+
+        fun fetch(url: String, seconds: Long): ByteArray? = runCatching {
+            val r = http.send(HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(seconds)).header("User-Agent", USER_AGENT).build(),
                 HttpResponse.BodyHandlers.ofByteArray())
             when (r.statusCode()) { 200 -> r.body(); 204, 404 -> EMPTY; else -> null }
         }.getOrNull()

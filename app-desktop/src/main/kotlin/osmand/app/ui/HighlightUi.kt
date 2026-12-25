@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Highlight
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -48,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,6 +97,10 @@ class HighlightState {
     var name by mutableStateOf("")
     var checked by mutableStateOf<Set<Long>>(emptySet())
     var focus by mutableStateOf<HighlightHit?>(null)
+    /** Место с открытой карточкой (фото и описание из Викиданных). */
+    var card by mutableStateOf<HighlightHit?>(null)
+    /** Повторить запрос к Викиданным. */
+    var again by mutableStateOf(0)
     /** Последние добавленные в свои точки — для отмены. */
     var added by mutableStateOf<List<Point>>(emptyList())
 
@@ -102,7 +109,7 @@ class HighlightState {
     fun has(t: HighlightType) = types.any { it.first.id == t.id }
 
     fun toggle(t: HighlightType, here: Region?, onRecent: (String) -> Unit) {
-        if (has(t)) { types = types.filter { it.first.id != t.id }; if (focus?.type == t.id) focus = null; if (!active) clear(); return }
+        if (has(t)) { types = types.filter { it.first.id != t.id }; if (focus?.type == t.id) focus = null; if (card?.type == t.id) card = null; if (!active) clear(); return }
         if (types.size >= HighlightTypes.MAX) return
         if (!active && !areaChosen) country = here
         types = types + (t to HighlightTypes.COLORS.first { c -> types.none { it.second == c } })
@@ -110,8 +117,8 @@ class HighlightState {
         onRecent(t.id)
     }
 
-    fun chooseArea(r: Region?) { areaChosen = r == null; country = r; checked = emptySet(); focus = null }
-    fun clear() { types = emptyList(); checked = emptySet(); focus = null; name = ""; namedOnly = false; added = emptyList() }
+    fun chooseArea(r: Region?) { areaChosen = r == null; country = r; checked = emptySet(); focus = null; card = null }
+    fun clear() { types = emptyList(); checked = emptySet(); focus = null; card = null; name = ""; namedOnly = false; added = emptyList() }
 
     fun visible(all: List<HighlightHit>): List<HighlightHit> {
         val q = name.trim().lowercase()
@@ -135,12 +142,12 @@ fun HighlightOnMap(st: HighlightState, svc: HighlightService, map: MapController
     val t = LocalStrings.current
     val lang = s.labels.locale.ifEmpty { t.tag }
     val types = st.types.map { it.first }
-    LaunchedEffect(types, st.country, files, lang, s.labels.transliterate) {
+    LaunchedEffect(types, st.country, files, lang, s.labels.transliterate, s.highlightWikidata, s.onlineOffline, st.again) {
         if (types.isEmpty()) { svc.clear(); return@LaunchedEffect }
         val c = st.country?.let(::country)
-        if (c != null) { svc.query(types, c, files, lang, s.labels.transliterate); return@LaunchedEffect }
+        if (c != null) { svc.query(types, c, files, lang, s.labels.transliterate, withWikidata = s.highlightWikidata, offline = s.onlineOffline); return@LaunchedEffect }
         map.camera.debounce(400).collect {
-            map.visibleArea { b -> if (b != null) svc.query(types, HighlightArea(b.minLat, b.minLon, b.maxLat, b.maxLon), files, lang, s.labels.transliterate, 5000) }
+            map.visibleArea { b -> if (b != null) svc.query(types, HighlightArea(b.minLat, b.minLon, b.maxLat, b.maxLon), files, lang, s.labels.transliterate, 5000, s.highlightWikidata, s.onlineOffline) }
         }
     }
     val res by svc.state.collectAsState()
@@ -164,7 +171,7 @@ fun HighlightOnMap(st: HighlightState, svc: HighlightService, map: MapController
                 highlightLayout(list, upp, icon, text).mapIndexed { i, m ->
                     val h = m.at.hit
                     MapPointMarker(2_000_000 + i, h.lat, h.lon,
-                        if (m.big) MarkerIcons.marker(MarkerIcons.poiIcon(h.icon, h.category?.let { "${it}_${h.subtype}" }, h.subtype), st.color(m.at.type), "circle", icon.toInt(), MarkerIcons.Look.BOLD)
+                        if (m.big) MarkerIcons.marker(MarkerIcons.poiIcon(h.icon, h.category?.let { "${it}_${h.subtype}" }, h.subtype), st.color(m.at.type), if (m.at.onlyWikidata) "square" else "circle", icon.toInt(), MarkerIcons.Look.BOLD)
                         else MarkerIcons.pin((13 * px).toInt(), st.color(m.at.type)),
                         h.name.takeIf { m.caption }, text, captionBold = true) to m.big
                 }
@@ -290,7 +297,12 @@ fun HighlightPanel(st: HighlightState, svc: HighlightService, map: MapController
                     }
                     SwitchRow(t("app_hl_dim"), checked = st.dimOthers) { st.dimOthers = it }
                     SwitchRow(t("app_hl_named"), checked = st.namedOnly) { st.namedOnly = it }
-                    if (res.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
+                    SwitchRow(t("app_hl_wd"), t("app_hl_wd_descr"), checked = s.highlightWikidata) { v -> onChange { it.copy(highlightWikidata = v) } }
+                    if (s.highlightWikidata && res.wdFailed && !res.wdBusy) Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t(if (s.onlineOffline) "app_hl_wd_offline" else "app_hl_wd_failed"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
+                        if (!s.onlineOffline) TextButton(onClick = { svc.wikidata.retry(); st.again++ }) { Text(t("app_hl_wd_again")) }
+                    }
+                    if (res.busy || res.wdBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
                     Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(t("app_hl_found", visible.size, visible.count { it.hit.name.isNotBlank() }) + if (res.complete) "" else " " + t("app_hl_cut"),
                             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -306,16 +318,18 @@ fun HighlightPanel(st: HighlightState, svc: HighlightService, map: MapController
             }
             items(rows, key = { it.first.hit.id }) { (h, dist) ->
                 val own = remember(h, data.revision) { nearOwn(data.points, h.hit.lat, h.hit.lon) }
-                Row(Modifier.fillMaxWidth().background(if (st.focus == h) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                    .clickable { st.focus = h; map.showPoint(h.hit.lat, h.hit.lon, 13f) }.padding(start = 6.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
+                Row(Modifier.fillMaxWidth().background(if (st.focus?.hit?.id == h.hit.id) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .clickable { st.focus = h; st.card = h.takeIf { it.wd != null }; map.showPoint(h.hit.lat, h.hit.lon, 13f) }.padding(start = 6.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(h.hit.id in st.checked, onCheckedChange = { v -> st.checked = if (v) st.checked + h.hit.id else st.checked - h.hit.id })
                     Box(Modifier.size(10.dp).background(Color(st.color(h.type)), CircleShape))
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text(name(h), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
                             color = if (h.hit.name.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                        if (h.onlyWikidata) Text(t("app_hl_wd_only"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (own) Text(t("app_hl_own"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
+                    if (h.wd?.image != null) Icon(Icons.Filled.Image, t("app_hl_photo"), Modifier.padding(end = 8.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(formatLength(t, dist, s.units), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -351,3 +365,43 @@ fun HighlightPanel(st: HighlightState, svc: HighlightService, map: MapController
         }
     }
 }
+
+/** Карточка места с фото и описанием из Викиданных. */
+@Composable
+fun HighlightCard(h: HighlightHit, svc: HighlightService, lang: String, offline: Boolean, onTarget: () -> Unit, onAddPoint: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val t = LocalStrings.current
+    val wd = h.wd ?: return
+    var photo by remember(wd.q) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var loading by remember(wd.q) { mutableStateOf(wd.image != null) }
+    LaunchedEffect(wd.q) {
+        val i = wd.image ?: return@LaunchedEffect
+        photo = withContext(Dispatchers.IO) { svc.wikidata.photo(i, offline)?.let { b -> runCatching { org.jetbrains.skia.Image.makeFromEncoded(b).toComposeImageBitmap() }.getOrNull() } }
+        loading = false
+    }
+    val type = SearchService.poiName(lang, h.hit.key)
+    Surface(modifier.widthIn(max = 400.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            CardTitle(h.hit.name.ifBlank { wd.name }.ifBlank { type }, onClose)
+            Text(type + if (h.onlyWikidata) " · " + t("app_hl_wd_only") else "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                photo?.let { androidx.compose.foundation.Image(it, null, Modifier.heightIn(max = 260.dp)) }
+                if (loading) Text(t("app_hl_photo_loading"), style = MaterialTheme.typography.bodySmall)
+                if (wd.name.isNotBlank() && h.hit.name.isNotBlank() && !wd.name.equals(h.hit.name, true)) Text(wd.name, style = MaterialTheme.typography.bodyMedium)
+                if (wd.description.isNotBlank()) Text(wd.description, style = MaterialTheme.typography.bodyMedium)
+                // подробности из OSM (часы, сайт, высота) — как в обычном меню места
+                for ((k, v) in poiInfo(h.hit.tags, lang)) if (k in listOf("ele", "opening_hours", "phone", "website", "description")) Text(v, style = MaterialTheme.typography.bodySmall)
+            }
+            FlowRowButtons {
+                wd.article?.let { a -> TextButton(onClick = { openInBrowser(a) }) { Text(t("app_hl_article")) } }
+                if (wd.article == null) TextButton(onClick = { openInBrowser(wd.pageUrl) }) { Text(t("app_hl_wd_page")) }
+                wd.imagePage?.let { a -> TextButton(onClick = { openInBrowser(a) }) { Text(t("app_hl_photo_author")) } }
+                TextButton(onClick = onTarget) { Text(t("app_target_set")) }
+                TextButton(onClick = onAddPoint) { Text(t("favourites_context_menu_add")) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FlowRowButtons(content: @Composable () -> Unit) = FlowRow { content() }

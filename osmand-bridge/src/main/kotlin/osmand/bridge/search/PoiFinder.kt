@@ -98,6 +98,13 @@ class PoiFinder : Closeable {
             return name.codePoints().allMatch { c -> !Character.isLetter(c) || Character.UnicodeScript.of(c).let { it == Character.UnicodeScript.LATIN || it == Character.UnicodeScript.COMMON || it in own } }
         }
 
+        /** Название латиницей. */
+        fun latin(name: String): String = net.osmand.util.TransliterationHelper.transliterate(name).replace("`", "")
+
+        data class TypeInfo(val tag: String, val value: String, val icon: String?)
+        /** Тег OSM и значок типа по ключу OsmAnd. */
+        fun typeInfo(key: String): TypeInfo? = MapPoiTypes.getDefault().getPoiTypeByKey(key)?.let { TypeInfo(it.osmTag ?: return@let null, it.osmValue ?: return@let null, it.iconKeyName) }
+
         /** Ключи всех типов мест OsmAnd. */
         fun allTypes(): List<String> = MapPoiTypes.getDefault().getCategories(false).flatMap { c -> c.poiTypes }
             .filter { !it.isAdditional && !it.isReference }.map { it.keyName }.distinct()

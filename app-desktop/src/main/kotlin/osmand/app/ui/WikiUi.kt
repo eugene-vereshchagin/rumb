@@ -132,7 +132,7 @@ fun WikimapiaCard(p: osmand.app.search.WmPlace, load: ((osmand.app.search.WmInfo
 }
 
 @Composable
-private fun CardTitle(title: String, onClose: () -> Unit) = Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+internal fun CardTitle(title: String, onClose: () -> Unit) = Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
     Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
     androidx.compose.material3.IconButton(onClick = onClose) { androidx.compose.material3.Icon(Icons.Filled.Close, LocalStrings.current("shared_string_close")) }
 }

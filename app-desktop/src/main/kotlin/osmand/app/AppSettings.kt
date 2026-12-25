@@ -258,6 +258,8 @@ data class AppSettings(
     val poiLayerOn: Boolean = false,
     /** «Подсветить места»: недавние типы, через запятую. */
     val highlightRecent: String = "",
+    /** Дополнять подсветку из Викиданных. */
+    val highlightWikidata: Boolean = false,
     val poiLayer: Set<osmand.app.search.PoiPreset> = osmand.app.search.PoiPreset.DEFAULT,
     /** Общие репозитории с друзьями. */
     val sharedRepos: List<osmand.app.places.SharedRepo> = emptyList(),
@@ -369,6 +371,7 @@ data class AppSettings(
         // слой мест — свой у профиля (map.*), как прочие слои; до 19.12.2026 был общим (poi.*)
         p["map.anyZoom"] = anyZoom.toString()
         p["highlight.recent"] = highlightRecent
+        p["highlight.wikidata"] = highlightWikidata.toString()
         p["map.poi.layerOn"] = poiLayerOn.toString()
         p["map.poi.layer"] = poiLayer.joinToString(",") { it.name }
         p["shared.repos"] = osmand.app.places.SharedRepo.encode(sharedRepos)
@@ -607,6 +610,7 @@ data class AppSettings(
                 // до 0.3.1 той же кнопкой включались только выбранные наборы (map.poi.layerOn)
                 anyZoom = (p.getProperty("map.anyZoom") ?: p.getProperty("map.poi.layerOn") ?: p.getProperty("poi.layerOn"))?.toBoolean() ?: false,
                 highlightRecent = p.getProperty("highlight.recent").orEmpty(),
+                highlightWikidata = p.getProperty("highlight.wikidata")?.toBoolean() ?: false,
                 poiLayerOn = p.getProperty("map.anyZoom") != null && p.getProperty("map.poi.layerOn")?.toBoolean() ?: false,
                 poiLayer = (p.getProperty("map.poi.layer") ?: p.getProperty("poi.layer"))?.let { v -> v.split(',').mapNotNull { n -> osmand.app.search.PoiPreset.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: osmand.app.search.PoiPreset.DEFAULT,

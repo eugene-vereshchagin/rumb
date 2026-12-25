@@ -30,4 +30,14 @@ All the caves, waterfalls or springs of a country at once, large and with names 
 
 You see what is in OSM and in the downloaded map: if part of the country is not downloaded, its places are missing too.
 
+### Photos, articles and places from Wikidata {#wikidata}
+
+Turn on {ui:app_hl_wd} in the highlight list. [Wikidata](https://www.wikidata.org/) is an open database linked to Wikipedia; no key is needed.
+
+- Places missing from OSM have square icons and the note “{ui:app_hl_wd_only}”.
+- A place with a photo has a picture icon in the list. Click a place to open its card: photo, description, Wikipedia article, photo author.
+- A place is taken to be the same as in OSM if the Wikidata number matches, if it is within 150 m, or if it is within a kilometre and a half and the names share a word. Now and then this is wrong.
+- The first time, each type takes up to half a minute. The answer is kept on the computer for 30 days and is available without internet, and so are the photos you have viewed.
+- The Wikidata server receives the place type and the area bounds to the nearest degree; your points and tracks are not sent.
+
 {{< see-also "docs/map-settings" "docs/points" >}}

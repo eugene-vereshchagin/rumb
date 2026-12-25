@@ -60,9 +60,16 @@ object HighlightTypes {
 }
 
 /** Найденное место и id подсвеченного типа, к которому оно относится. */
-data class HighlightHit(val hit: PoiHit, val type: String)
+data class HighlightHit(val hit: PoiHit, val type: String,
+                        /** Что об этом месте есть в Викиданных. */
+                        val wd: WdPlace? = null) {
+    /** Есть только в Викиданных, в картах OSM такого места нет. */
+    val onlyWikidata get() = hit.id < 0 && wd != null && hit.id == -wd.q
+}
 
-data class HighlightResult(val hits: List<HighlightHit> = emptyList(), val complete: Boolean = true, val busy: Boolean = false)
+data class HighlightResult(val hits: List<HighlightHit> = emptyList(), val complete: Boolean = true, val busy: Boolean = false,
+                           /** Викиданные ещё загружаются / не ответили. */
+                           val wdBusy: Boolean = false, val wdFailed: Boolean = false)
 
 /** Где искать: рамка и границы страны (многоугольники, широта и долгота парами); без границ — вся рамка. */
 class HighlightArea(val minLat: Double, val minLon: Double, val maxLat: Double, val maxLon: Double, val polygons: List<FloatArray> = emptyList()) {
@@ -91,7 +98,8 @@ class HighlightArea(val minLat: Double, val minLon: Double, val maxLat: Double, 
 }
 
 /** Подсветка мест выбранных типов: поиск в скачанных картах своим потоком; новый запрос отменяет старый. */
-class HighlightService {
+class HighlightService(val wikidata: Wikidata = Wikidata(File(osmand.app.AppPaths.cacheDir, "wikidata"))) {
+    private val online = Executors.newSingleThreadExecutor { Thread(it, "poi-highlight-wikidata").apply { isDaemon = true } }
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "poi-highlight").apply { isDaemon = true } }
     private val finder by lazy { PoiFinder() }
     private var mapsKey: List<Pair<String, Long>>? = null
@@ -105,7 +113,9 @@ class HighlightService {
 
     fun clear() { gen.incrementAndGet(); shown = emptyList(); _state.value = HighlightResult() }
 
-    fun query(types: List<HighlightType>, area: HighlightArea, maps: List<File>, lang: String, translit: Boolean, limit: Int = 20000) {
+    fun query(types: List<HighlightType>, area: HighlightArea, maps: List<File>, lang: String, translit: Boolean, limit: Int = 20000,
+              /** Дополнить из Викиданных; [offline] — только из сохранённого. */
+              withWikidata: Boolean = false, offline: Boolean = false) {
         val my = gen.incrementAndGet()
         if (types.isEmpty()) { clear(); return }
         _state.value = _state.value.copy(busy = true)
@@ -119,14 +129,28 @@ class HighlightService {
                 val f = finder.find(area.minLat, area.minLon, area.maxLat, area.maxLon, byKey.keys, limit, { gen.get() != my }, lang, translit, readable = true)
                 HighlightResult(f.hits.filter { area.contains(it.lat, it.lon) }.mapNotNull { h -> byKey[h.key]?.let { HighlightHit(h, it) } }, f.complete)
             }.onFailure { osmand.model.log.Log.w("poi", "подсветка: $it") }.getOrElse { HighlightResult() }
-            if (gen.get() == my) _state.value = r
+            if (gen.get() != my) return@execute
+            if (!withWikidata) { _state.value = r; return@execute }
+            // места OSM показываем сразу, Викиданные добавляем, когда ответят
+            _state.value = r.copy(wdBusy = true)
+            online.execute {
+                var res = r
+                for (t in types) {
+                    if (gen.get() != my) return@execute
+                    val p = runCatching { wikidata.places(t, area, lang, offline) }.onFailure { osmand.model.log.Log.w("poi", "Викиданные: $it") }.getOrNull()
+                    res = if (p == null) res.copy(wdFailed = true)
+                    else res.copy(hits = Wikidata.merge(res.hits, p.filter { area.contains(it.lat, it.lon) && it.lat in area.minLat..area.maxLat && it.lon in area.minLon..area.maxLon }, t, lang, translit))
+                    if (gen.get() == my) _state.value = res.copy(wdBusy = true)
+                }
+                if (gen.get() == my) _state.value = res
+            }
         }
     }
 
     /** Подсвеченное место у точки щелчка в пределах [radiusPx]; [upp] — единиц сетки на пиксель. */
-    fun at(lat: Double, lon: Double, upp: Double, radiusPx: Double): PoiHit? {
+    fun at(lat: Double, lon: Double, upp: Double, radiusPx: Double): HighlightHit? {
         val x = MercatorMath.x31(lon).toDouble(); val y = MercatorMath.y31(lat).toDouble()
-        return shown.asSequence().map { it.hit to hypot(MercatorMath.x31(it.hit.lon) - x, MercatorMath.y31(it.hit.lat) - y) / upp }
+        return shown.asSequence().map { it to hypot(MercatorMath.x31(it.hit.lon) - x, MercatorMath.y31(it.hit.lat) - y) / upp }
             .filter { it.second <= radiusPx }.minByOrNull { it.second }?.first
     }
 }
