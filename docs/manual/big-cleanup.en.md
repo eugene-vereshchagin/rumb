@@ -1,5 +1,5 @@
 ---
-title: "Big cleanup and {ui:app_visits}"
+title: "Organize data and {ui:app_visits}"
 description: "Sorting out the archive of points and tracks: {ui:app_visits}, duplicates, import, stops, tracks, tags. One key — one decision."
 weight: 110
 ---

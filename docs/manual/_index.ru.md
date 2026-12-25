@@ -9,7 +9,7 @@ description: "Как пользоваться Румбом: каждый экр�
 
 **Компьютер:** [установка](/docs/install/) · [карта, мышь и клавиши](/docs/map-basics/) · [язык подписей](/docs/map-settings/) · [поиск](/docs/search/) · [скачать карты](/docs/maps-download/) · [экран и кнопки](/docs/screen-and-buttons/) · [настройки и отчёт об ошибке](/docs/settings/)
 
-**Точки и треки:** [точки](/docs/points/) · [треки](/docs/tracks/) · [импорт и выгрузка](/docs/import-export/) · [большая чистка и {ui:app_visits}](/docs/big-cleanup/)
+**Точки и треки:** [точки](/docs/points/) · [треки](/docs/tracks/) · [импорт и выгрузка](/docs/import-export/) · [разбор данных и {ui:app_visits}](/docs/big-cleanup/)
 
 **В дороге:** [профиль {ui:app_profile_moving}](/docs/driving/) · [маршрут, линейка, цели](/docs/routes-and-measuring/)
 

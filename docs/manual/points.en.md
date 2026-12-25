@@ -31,7 +31,7 @@ The folder list, the counts and the list search leave archived points out. At th
 
 ### The “Игнор” folder {#ignored}
 
-“Игнор” means “ignored”: it is for things you do not want to see but would rather not throw away. Right-click a folder of points or tracks and choose {ui:app_ignore}: it goes to “Игнор” with its nested folders. Its items are no longer on the map, in lists, counts, search, the big cleanup or on the phone, but they stay in the storage, and importing them again adds nothing.
+“Игнор” means “ignored”: it is for things you do not want to see but would rather not throw away. Right-click a folder of points or tracks and choose {ui:app_ignore}: it goes to “Игнор” with its nested folders. Its items are no longer on the map, in lists, counts, search, {ui:app_cleanup} or on the phone, but they stay in the storage, and importing them again adds nothing.
 
 To look inside, use the last line of the list, “Игнор”. A folder there has {ui:app_ignore_back}, which puts it back where it was. Single points are moved as usual with {ui:app_to_group}; a track is moved in its card, with the folder field.
 

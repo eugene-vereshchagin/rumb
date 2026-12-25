@@ -84,7 +84,7 @@ fun PointsSettingsPanel(s: AppSettings, groups: List<osmand.model.Group>, onChan
         if (c.copy(verifyGroups = emptySet()) != VisitConfig()) TextButton(onClick = { visits { VisitConfig(verifyGroups = it.verifyGroups) } }, modifier = Modifier.padding(start = 12.dp)) {
             Text(t("reset_to_default"))
         }
-        Text(t("app_visits_recheck"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(t("app_visits_rules_recheck"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
     }
 }

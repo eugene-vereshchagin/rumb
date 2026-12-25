@@ -47,7 +47,7 @@ import kotlin.math.roundToInt
 
 enum class OfflineArea(val key: String) { SCREEN("app_offline_screen"), OUTLINE("app_offline_outline"), ROUTE("app_offline_route") }
 
-/** «Карта на телефон»: что выбрано и идущее скачивание (живёт и при закрытой панели). */
+/** «Подложка для телефона»: что выбрано и идущее скачивание (живёт и при закрытой панели). */
 class OfflineState {
     var mode by mutableStateOf(OfflineArea.SCREEN)
     var sourceId by mutableStateOf<String?>(null)

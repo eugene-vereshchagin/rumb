@@ -9,7 +9,7 @@ The documentation is built from the project's closed requests: each section star
 
 **Desktop:** [installation](/docs/install/) · [map, mouse and keys](/docs/map-basics/) · [label language](/docs/map-settings/) · [search](/docs/search/) · [downloading maps](/docs/maps-download/) · [screen and buttons](/docs/screen-and-buttons/) · [settings and problem reports](/docs/settings/)
 
-**Points and tracks:** [points](/docs/points/) · [tracks](/docs/tracks/) · [import and export](/docs/import-export/) · [big cleanup and {ui:app_visits}](/docs/big-cleanup/)
+**Points and tracks:** [points](/docs/points/) · [tracks](/docs/tracks/) · [import and export](/docs/import-export/) · [organize data and {ui:app_visits}](/docs/big-cleanup/)
 
 **On the road:** [the {ui:app_profile_moving} profile](/docs/driving/) · [route, ruler, targets](/docs/routes-and-measuring/)
 

@@ -11,7 +11,7 @@ weight: 100
 - **From OsmAnd** — the OsmAnd data folder (a phone backup or the osmand folder with favorites and tracks): favourites become points, GPX files become tracks.
 - **File from a friend** — GPX, OziExplorer (.plt, .wpt), Garmin (.gdb, .fit, .tcx — if GPSBabel is installed); a file or a folder with subfolders. The same point from two formats becomes one.
 
-Everything imported goes into “Import/<subfolder>”: the dialog suggests the subfolder from the source name. Sort it in the [{ui:app_cleanup_import} tab of the big cleanup](/docs/big-cleanup/#import).
+Everything imported goes into “Import/<subfolder>”: the dialog suggests the subfolder from the source name. Sort it in the [{ui:app_cleanup_import} tab of {ui:app_cleanup}](/docs/big-cleanup/#import).
 
 ## Export {#export}
 

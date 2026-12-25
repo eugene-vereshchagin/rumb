@@ -33,7 +33,7 @@ weight: 20
 
 ## Главное меню {#menu}
 
-Кнопка меню в левом верхнем углу или F10. Меню сдвигает левую панель; его можно закрепить. Незакреплённое закрывается выбором пункта, щелчком по карте или Esc. Все пункты видны сразу, разделами; что внутри — подсказка при наведении. {ui:shared_string_search}; {ui:app_my_data} (точки, треки, большая чистка, общие с друзьями, заметки OSM, импорт из OsmAnd); {ui:app_menu_map} ({ui:app_layers}, {ui:app_route}, {ui:app_measure}, {ui:shared_string_maps}); {ui:shared_string_settings} ({ui:app_cfg_map}, {ui:app_cfg_screen}, {ui:app_cfg_points}, {ui:app_sync}, {ui:app_cfg_app}), внизу {ui:app_report_title} и {ui:shared_string_about}.
+Кнопка меню в левом верхнем углу или F10. Меню сдвигает левую панель; его можно закрепить. Незакреплённое закрывается выбором пункта, щелчком по карте или Esc. Все пункты видны сразу, разделами; что внутри — подсказка при наведении. {ui:shared_string_search}; {ui:app_my_data} (точки, треки, разбор данных, общие с друзьями, заметки OSM, импорт из OsmAnd); {ui:app_menu_map} ({ui:app_layers}, {ui:app_route}, {ui:app_measure}, {ui:app_regions}, {ui:app_offline}); {ui:shared_string_settings} ({ui:app_cfg_map}, {ui:app_cfg_screen}, {ui:app_cfg_points}, {ui:app_sync}, {ui:app_cfg_app}), внизу {ui:app_report_title} и {ui:shared_string_about}.
 
 {{< shot file="main-menu" title="Главное меню" >}}{{< /shot >}}
 

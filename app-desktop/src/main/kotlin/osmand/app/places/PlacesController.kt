@@ -85,7 +85,7 @@ data class PlansState(
     val matches: List<PlanMatch> = emptyList(),
 )
 
-/** Последнее действие «Большой чистки»: прежние точки, добавленные фото (точка, имя), прежние решения. */
+/** Последнее действие «Разбора данных»: прежние точки, добавленные фото (точка, имя), прежние решения. */
 class CleanupUndo(
     val label: String,
     val before: List<Point> = emptyList(),
@@ -850,7 +850,7 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         _visits.value = _visits.value.copy(suggestions = suggestions(s))
     }
 
-    // ---------- «Большая чистка»: дубли
+    // ---------- «Разбор данных»: дубли
 
     private val _cleanupUndo = MutableStateFlow<CleanupUndo?>(null)
     /** Последнее действие чистки — для «Отменить». */

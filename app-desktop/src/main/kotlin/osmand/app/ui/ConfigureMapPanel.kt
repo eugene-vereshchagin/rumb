@@ -289,7 +289,7 @@ private fun TerrainSection(
             selected = EXAGGERATION.minBy { kotlin.math.abs(it - settings.terrainExaggeration) }) { v -> onChange { it.copy(terrainExaggeration = v) } }
         SwitchRow(t("cast_shadows"), t("app_relief_shadows_descr"), checked = settings.terrainShadows) { v -> onChange { it.copy(terrainShadows = v) } }
     }
-    // Горизонтали с отметками высот — из файлов изолиний («Карты» → «Скачать» → «Изолинии»)
+    // Горизонтали с отметками высот — из файлов изолиний («Загрузка регионов» → «Скачать» → «Изолинии»)
     val contours = def?.property("contourLines")
     if (contours != null) {
         val zoom = settings.styleValues["contourLines"].takeUnless { it.isNullOrEmpty() } ?: CONTOURS_DEFAULT

@@ -25,7 +25,7 @@ data class StoreCommit(val id: String, val time: Instant, val message: String)
  * points/<id>.json   groups/<id>.json   tracks/<id>.gpx + tracks/<id>.json
  * folders/<id>.json  — папки треков (бывают и пустые)
  * state/visits.json  — решения по предложениям «был тут»
- * state/cleanup.json — решения «Большой чистки» (пары «это разные»)
+ * state/cleanup.json — решения «Разбора данных» (пары «это разные»)
  * ```
  * Каждое изменение — коммит ([change]). Удаление — пометка `deleted`, файлы не стираются.
  * Всё держится в памяти (сотни точек и треков — мелочь), содержимое GPX читается с диска.
@@ -46,7 +46,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
     var visitDecisions = VisitDecisions()
         private set
 
-    /** Решения «Большой чистки»: пары точек «это разные». */
+    /** Решения «Разбора данных»: пары точек «это разные». */
     var cleanupDecisions = CleanupDecisions()
         private set
 

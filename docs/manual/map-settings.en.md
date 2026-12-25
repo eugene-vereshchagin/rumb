@@ -24,11 +24,11 @@ The {ui:map_locale} button in “Quick buttons” (Ctrl+L), or {ui:shared_string
 
 The country is taken from the map centre and the whole screen uses one language, so near a border the neighbouring country is labelled the same way. The phone has no rules by country yet. Each [profile](/docs/driving/) has its own rules.
 
-## Map layers {#layers}
+## Layers {#layers}
 
 Menu → {ui:app_layers} (or the quick settings button on the map). Everything that can be put on the map, in one list.
 
-{{< shot file="map-layers" title="Map layers" >}}Satellite chosen; the names come from the OsmAnd map, your points are on top.{{< /shot >}}
+{{< shot file="map-layers" title="Layers" >}}Satellite chosen; the names come from the OsmAnd map, your points are on top.{{< /shot >}}
 
 - **{ui:app_layers_base}.** {ui:app_layer_osmand} is your downloaded maps, no internet needed. Instead of it you can choose satellite images (Esri, Sentinel-2) or an online map: Soviet General Staff maps (1 km and 500 m), OpenTopoMap, Esri Topo, OpenStreetMap, OSM Humanitarian, CyclOSM, ÖPNVKarte. To go back, choose {ui:app_layer_osmand} again.
 - **{ui:app_layers_second}** puts one more map, half transparent, over the chosen one: for example, OpenStreetMap over a General Staff map.
@@ -38,7 +38,7 @@ Menu → {ui:app_layers} (or the quick settings button on the map). Everything t
 
 No layer needs a key or registration. Images are downloaded only for the place on the screen, saved to disk and then visible offline; after 30 days they are refreshed when there is a chance. {ui:app_online_offline} shows only what is saved. The same place shows how much space is used and has {ui:app_layers_cache_clear}. Whose maps they are is written in the bottom right corner. Each [profile](/docs/driving/) has its own layers.
 
-## A map on the phone without internet {#offline}
+## A basemap for the phone without internet {#offline}
 
 Menu → {ui:app_offline}. Images of the chosen area are downloaded into one `.sqlitedb` file.
 

@@ -125,11 +125,11 @@ enum class Panel(val titleKey: String, val perProfile: Boolean = false) {
     SEARCH("shared_string_search"),
     ROUTE("app_route"),
     MY_PLACES("app_points_tracks"),
-    /** «Большая чистка»: «Был тут», дубли и прочие разборы (бывшее «Был тут?»). */
+    /** «Разбор данных»: «Был тут», дубли и прочие разборы (бывшее «Был тут?»). */
     VISITS("app_cleanup"),
     SHARED("app_shared"),
     OSM_NOTES("app_osm_notes"),
-    MAPS("shared_string_maps"),
+    MAPS("app_regions"),
     LAYERS("app_layers", perProfile = true),
     OFFLINE("app_offline"),
     CONFIGURE_MAP("app_cfg_map_title", perProfile = true),
@@ -351,7 +351,7 @@ fun MainScreen(
                 MenuItem(tr("app_layers"), Icons.Filled.Layers, tr("app_menu_layers_hint"), s.layers.count { it.on }.takeIf { it > 0 }?.toString(), screen.panel == Panel.LAYERS) { open(Panel.LAYERS) }
                 MenuItem(tr("app_route"), Icons.Filled.Directions, tr("app_menu_route_hint"), selected = screen.panel == Panel.ROUTE) { open(Panel.ROUTE) }
                 MenuItem(tr("app_measure"), Icons.Filled.Straighten, "Ctrl+M", selected = screen.measure.active) { closeMenu(); screen.panel = null; screen.measure.toggle() }
-                MenuItem(tr("shared_string_maps"), Icons.Filled.Map, tr("app_menu_maps_hint"), "${installed.size}", screen.panel == Panel.MAPS) { open(Panel.MAPS) }
+                MenuItem(tr("app_regions"), Icons.Filled.Map, tr("app_menu_maps_hint"), "${installed.size}", screen.panel == Panel.MAPS) { open(Panel.MAPS) }
                 MenuItem(tr("app_offline"), Icons.Filled.PhoneAndroid, tr("app_menu_offline_hint"), screen.offline.job?.let { "${screen.offline.progress * 100 / it.total.coerceAtLeast(1)} %" },
                     screen.panel == Panel.OFFLINE) { open(Panel.OFFLINE) }
                 MenuSection(tr("shared_string_settings"))
@@ -620,7 +620,7 @@ fun MainScreen(
             LaunchedEffect(s.downloadedRegions, installed, regionsTree, catalogNow) {
                 map.setRegions(if (s.downloadedRegions) withContext(Dispatchers.Default) { maps.downloadedRegionPolygons() } else emptyList())
             }
-            // каталог и регионы нужны и без панели «Карты»
+            // каталог и регионы нужны и без панели «Загрузка регионов»
             LaunchedEffect(uiLangNow) { maps.loadRegions(uiLangNow) }
             LaunchedEffect(Unit) { maps.loadCatalog() }
 

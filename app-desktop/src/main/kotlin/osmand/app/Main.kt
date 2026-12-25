@@ -519,7 +519,7 @@ private fun PlacesOnMap(places: PlacesController, map: MapController, s: AppSett
     // выбранный трек — поверх остальных, толще и с тёмной обводкой
     val selTrack = (screen.places.trackId ?: screen.places.focus?.takeIf { id -> screen.places.pointId == null && data.tracks.any { it.id == id } })
         ?.takeIf { screen.panel == Panel.MY_PLACES }
-    // в «Большой чистке» на вкладке «Треки» — выбранные треки (план и запись по нему)
+    // в «Разборе данных» на вкладке «Треки» — выбранные треки (план и запись по нему)
     val cleanupTracks = screen.cleanup.tracksShown.takeIf { screen.panel == Panel.VISITS && screen.cleanup.tab == 4 }.orEmpty()
     LaunchedEffect(selTrack, cleanupTracks, linesRev, px, s.trackColoring) {
         val colored = if (selTrack != null && s.trackColoring != osmand.app.TrackColoring.NONE) coloredTrack(places, selTrack, s.trackColoring, 8f * px) else null

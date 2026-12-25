@@ -15,7 +15,7 @@ OsmAnd Cloud sign-in, auto backup, the “free backup” and “Restore from clo
 Menu → {ui:app_sync}. Connecting takes a repository address and a token, as on the [desktop](/docs/sync/#connect): “Create token” opens GitHub. If there is no store on the phone yet, it is downloaded as a clone.
 
 - State: “Synced 5 min ago”, “Changes waiting to be sent: 3”, paused, error.
-- “Sync now”, “Pause until better times” (tap again — “Resume”); the “Exchange automatically: on open, on close and when the network appears” checkbox is on by default.
+- “Sync now”, “Pause” (tap again — “Resume”); the “Automatically: on open, on close and when the network appears” checkbox is on by default.
 - Auto exchange: when the app opens, comes to the screen, leaves the screen and when the network appears — if there is something unsent or the last exchange failed. No auto exchange while paused or while waiting for a decision. No background exchange while the app is closed — it doesn't drain the battery.
 - Changes reach OsmAnd's favourites and tracks through its own mechanisms. Edits made in OsmAnd go to the store.
 - What is deleted on other devices is deleted here too, without questions. Rumb asks only if more than 20 points vanish at once from the phone's own favourites: “Delete everywhere” removes them from the other devices as well.

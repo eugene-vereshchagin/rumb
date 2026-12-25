@@ -62,7 +62,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-/** Что выбрано в «Большой чистке»: вкладка и настройки разборов. */
+/** Что выбрано в «Разборе данных»: вкладка и настройки разборов. */
 class CleanupSelection {
     var tab by mutableStateOf(0)
     var dupRadius by mutableStateOf(50.0)
@@ -95,7 +95,7 @@ class CleanupSelection {
 }
 
 /**
- * «Большая чистка» (этап 12): разборы моих данных с действиями в одно нажатие — разобранное
+ * «Разбор данных» (этап 12): разборы моих данных с действиями в одно нажатие — разобранное
  * уходит из списка, карта переходит к следующему, последнее действие можно отменить.
  */
 @Composable
