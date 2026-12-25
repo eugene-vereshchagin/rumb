@@ -24,13 +24,15 @@ class SearchService {
     private var mapsKey: List<Pair<String, Long>>? = null
     /** Слой мест выбранных типов на любом масштабе. */
     val poi = PoiService()
+    val wikimapia = Wikimapia(java.io.File(osmand.app.AppPaths.tilesDir, "wikimapia-api"))
     /** Подсветка мест выбранных типов. */
-    val highlight = HighlightService()
+    val highlight = HighlightService(wikimapia = wikimapia)
+    /** Флажки с высотой над вершинами. */
+    val peaks = PeakService()
     /** Щелчок по линии карты (река, тропа). */
     val lines = LineService()
     /** Слой «Википедия». */
     val wiki = WikiService()
-    val wikimapia = Wikimapia(java.io.File(osmand.app.AppPaths.tilesDir, "wikimapia-api"))
     private val _results = MutableStateFlow(SearchResults())
     val results: StateFlow<SearchResults> = _results
 

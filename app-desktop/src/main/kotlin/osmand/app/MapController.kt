@@ -89,8 +89,15 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
             .onFailure { System.err.println("кадр не сохранён: $it") }
     }
 
+    private var wasIdle = false
+    private val _settled = MutableStateFlow(0)
+    /** Меняется, когда карта дорисовалась (после сдвига или загрузки рельефа): места на экране считать уже можно. */
+    val settled: StateFlow<Int> = _settled
+
     private fun onFrame(f: MapFrame) {
         dump(f)
+        if (f.idle && !wasIdle) _settled.value++
+        wasIdle = f.idle
         _image.value = buffers?.publish() ?: run {
             val info = ImageInfo(f.width, f.height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
             ShownFrame(Image.makeRaster(info, f.bgra, f.width * 4).toComposeImageBitmap(), f.frameNo)
@@ -117,7 +124,7 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         }
     }
 
-    fun resize(w: Int, h: Int) = thread.post { resize(w, h) }
+    fun resize(w: Int, h: Int) { widthPx = w; heightPx = h; thread.post { resize(w, h) } }
     fun panBy(dx: Float, dy: Float) = thread.post { panBy(dx, dy) }
     fun zoomAround(delta: Float, px: Float, py: Float) = thread.post { zoomAround(zoom + delta, px, py) }
     fun zoomBy(delta: Float) = thread.post { setZoomLevel(zoom + delta) }
@@ -227,6 +234,17 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         val ys = listOf(0f, height / 2f, height - 1f)
         val pts = xs.flatMap { x -> ys.mapNotNull { y -> locate(x, y) } }
         result(if (pts.size < 2) null else GeoBounds(pts.minOf { it.first }, pts.minOf { it.second }, pts.maxOf { it.first }, pts.maxOf { it.second }))
+    }
+
+    /** Где места на экране (с учётом рельефа); null — не видно. */
+    fun project(pts: List<Pair<Double, Double>>, result: (List<Pair<Float, Float>?>) -> Unit) = thread.query { result(pts.map { screenOf(it.first, it.second) }) }
+    @Volatile var widthPx = 0; private set
+    @Volatile var heightPx = 0; private set
+
+    /** Экран сеткой точек на местности: строки сверху вниз, null — небо. Вместе с тем, что под панелью: её открытие ничего не меняет. */
+    fun screenGrid(result: (List<List<Pair<Double, Double>?>>) -> Unit) = thread.query {
+        val cols = 9; val rows = 7
+        result((0 until rows).map { r -> (0 until cols).map { c -> locate(width * (c + 0.5f) / cols, height * (r + 0.5f) / rows) } })
     }
 
     /** Остановить отрисовку перед выходом. */

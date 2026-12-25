@@ -238,6 +238,8 @@ data class AppSettings(
     val onlineOffline: Boolean = false,
     /** Слой «Википедия» (по скачанным `.wiki.obf`). */
     val wikiLayer: Boolean = false,
+    /** Флажки с высотой над вершинами. */
+    val peakFlags: Boolean = false,
     /** Сетка UTM/MGRS поверх карты. */
     val utmGrid: Boolean = false,
     /** Круги-радиусы вокруг своего места (или центра карты). */
@@ -260,6 +262,8 @@ data class AppSettings(
     val highlightRecent: String = "",
     /** Дополнять подсветку из Викиданных. */
     val highlightWikidata: Boolean = false,
+    /** Дополнять подсветку местами из Викимапии (нужен ключ). */
+    val highlightWikimapia: Boolean = false,
     val poiLayer: Set<osmand.app.search.PoiPreset> = osmand.app.search.PoiPreset.DEFAULT,
     /** Общие репозитории с друзьями. */
     val sharedRepos: List<osmand.app.places.SharedRepo> = emptyList(),
@@ -358,6 +362,7 @@ data class AppSettings(
         p["map.rings"] = rings.toString()
         p["map.utmGrid"] = utmGrid.toString()
         p["map.wiki"] = wikiLayer.toString()
+        p["map.peaks"] = peakFlags.toString()
         p["map.layers"] = LayerCodec.encode(layers)
         p["map.over"] = overMap.orEmpty()
         p["online.custom"] = LayerCodec.encodeCustom(customLayers)
@@ -372,6 +377,7 @@ data class AppSettings(
         p["map.anyZoom"] = anyZoom.toString()
         p["highlight.recent"] = highlightRecent
         p["highlight.wikidata"] = highlightWikidata.toString()
+        p["highlight.wikimapia"] = highlightWikimapia.toString()
         p["map.poi.layerOn"] = poiLayerOn.toString()
         p["map.poi.layer"] = poiLayer.joinToString(",") { it.name }
         p["shared.repos"] = osmand.app.places.SharedRepo.encode(sharedRepos)
@@ -596,6 +602,7 @@ data class AppSettings(
                 rings = p.getProperty("map.rings")?.toBoolean() ?: false,
                 utmGrid = p.getProperty("map.utmGrid")?.toBoolean() ?: false,
                 wikiLayer = p.getProperty("map.wiki")?.toBoolean() ?: false,
+                peakFlags = p.getProperty("map.peaks")?.toBoolean() ?: false,
                 layers = p.getProperty("map.layers")?.let(LayerCodec::decode) ?: LayerCodec.migrate(p::getProperty),
                 overMap = p.getProperty("map.over")?.takeIf { it.isNotEmpty() },
                 customLayers = LayerCodec.decodeCustom(p.getProperty("online.custom").orEmpty()),
@@ -611,6 +618,7 @@ data class AppSettings(
                 anyZoom = (p.getProperty("map.anyZoom") ?: p.getProperty("map.poi.layerOn") ?: p.getProperty("poi.layerOn"))?.toBoolean() ?: false,
                 highlightRecent = p.getProperty("highlight.recent").orEmpty(),
                 highlightWikidata = p.getProperty("highlight.wikidata")?.toBoolean() ?: false,
+                highlightWikimapia = p.getProperty("highlight.wikimapia")?.toBoolean() ?: false,
                 poiLayerOn = p.getProperty("map.anyZoom") != null && p.getProperty("map.poi.layerOn")?.toBoolean() ?: false,
                 poiLayer = (p.getProperty("map.poi.layer") ?: p.getProperty("poi.layer"))?.let { v -> v.split(',').mapNotNull { n -> osmand.app.search.PoiPreset.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: osmand.app.search.PoiPreset.DEFAULT,

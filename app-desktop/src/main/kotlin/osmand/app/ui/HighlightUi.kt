@@ -97,7 +97,7 @@ class HighlightState {
     var name by mutableStateOf("")
     var checked by mutableStateOf<Set<Long>>(emptySet())
     var focus by mutableStateOf<HighlightHit?>(null)
-    /** Место с открытой карточкой (фото и описание из Викиданных). */
+    /** Место с открытой карточкой (фото и описание из Викиданных и Викимапии). */
     var card by mutableStateOf<HighlightHit?>(null)
     /** Повторить запрос к Викиданным. */
     var again by mutableStateOf(0)
@@ -142,12 +142,14 @@ fun HighlightOnMap(st: HighlightState, svc: HighlightService, map: MapController
     val t = LocalStrings.current
     val lang = s.labels.locale.ifEmpty { t.tag }
     val types = st.types.map { it.first }
-    LaunchedEffect(types, st.country, files, lang, s.labels.transliterate, s.highlightWikidata, s.onlineOffline, st.again) {
+    LaunchedEffect(types, st.country, files, lang, s.labels.transliterate, s.highlightWikidata, s.highlightWikimapia, s.wikimapiaKey, s.onlineOffline, st.again) {
         if (types.isEmpty()) { svc.clear(); return@LaunchedEffect }
         val c = st.country?.let(::country)
-        if (c != null) { svc.query(types, c, files, lang, s.labels.transliterate, withWikidata = s.highlightWikidata, offline = s.onlineOffline); return@LaunchedEffect }
+        val wm = s.wikimapiaKey.takeIf { s.highlightWikimapia }
+        fun near() = map.camera.value.let { it.lat to it.lon }
+        if (c != null) { svc.query(types, c, files, lang, s.labels.transliterate, withWikidata = s.highlightWikidata, offline = s.onlineOffline, wikimapiaKey = wm, near = near()); return@LaunchedEffect }
         map.camera.debounce(400).collect {
-            map.visibleArea { b -> if (b != null) svc.query(types, HighlightArea(b.minLat, b.minLon, b.maxLat, b.maxLon), files, lang, s.labels.transliterate, 5000, s.highlightWikidata, s.onlineOffline) }
+            map.visibleArea { b -> if (b != null) svc.query(types, HighlightArea(b.minLat, b.minLon, b.maxLat, b.maxLon), files, lang, s.labels.transliterate, 5000, s.highlightWikidata, s.onlineOffline, wm, near()) }
         }
     }
     val res by svc.state.collectAsState()
@@ -171,7 +173,7 @@ fun HighlightOnMap(st: HighlightState, svc: HighlightService, map: MapController
                 highlightLayout(list, upp, icon, text).mapIndexed { i, m ->
                     val h = m.at.hit
                     MapPointMarker(2_000_000 + i, h.lat, h.lon,
-                        if (m.big) MarkerIcons.marker(MarkerIcons.poiIcon(h.icon, h.category?.let { "${it}_${h.subtype}" }, h.subtype), st.color(m.at.type), if (m.at.onlyWikidata) "square" else "circle", icon.toInt(), MarkerIcons.Look.BOLD)
+                        if (m.big) MarkerIcons.marker(MarkerIcons.poiIcon(h.icon, h.category?.let { "${it}_${h.subtype}" }, h.subtype), st.color(m.at.type), if (m.at.outer) "square" else "circle", icon.toInt(), MarkerIcons.Look.BOLD)
                         else MarkerIcons.pin((13 * px).toInt(), st.color(m.at.type)),
                         h.name.takeIf { m.caption }, text, captionBold = true) to m.big
                 }
@@ -258,7 +260,7 @@ fun HighlightButton(st: HighlightState, svc: HighlightService, s: AppSettings, h
 /** Панель: выбранные типы, где искать, список найденного; отмеченные — в свои точки. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HighlightPanel(st: HighlightState, svc: HighlightService, map: MapController, places: PlacesController, s: AppSettings, here: Region?,
+fun HighlightPanel(st: HighlightState, svc: HighlightService, api: osmand.app.search.Wikimapia, map: MapController, places: PlacesController, s: AppSettings, here: Region?,
                    onChange: ((AppSettings) -> AppSettings) -> Unit) {
     val t = LocalStrings.current
     val res by svc.state.collectAsState()
@@ -302,7 +304,18 @@ fun HighlightPanel(st: HighlightState, svc: HighlightService, map: MapController
                         Text(t(if (s.onlineOffline) "app_hl_wd_offline" else "app_hl_wd_failed"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
                         if (!s.onlineOffline) TextButton(onClick = { svc.wikidata.retry(); st.again++ }) { Text(t("app_hl_wd_again")) }
                     }
-                    if (res.busy || res.wdBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
+                    SwitchRow(t("app_hl_wm"), t(if (s.wikimapiaKey.isEmpty()) "app_hl_wm_need_key" else "app_hl_wm_descr"), checked = s.highlightWikimapia) { v -> onChange { it.copy(highlightWikimapia = v) } }
+                    if (s.highlightWikimapia) {
+                        val bad by api.badKey.collectAsState(); val waiting by api.waiting.collectAsState()
+                        if (s.wikimapiaKey.isEmpty() || bad) WikimapiaKey(s, api, onChange)
+                        else if (res.wmTotal > 0 && (res.wmBusy || res.wmDone < res.wmTotal)) Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val failed = res.wmFailed && !res.wmBusy
+                            Text(t(if (!failed) "app_hl_wm_part" else if (s.onlineOffline) "app_hl_wm_offline" else "app_hl_wm_failed", res.wmDone, res.wmTotal) + if (res.wmBusy && waiting) ". " + t("app_hl_wm_wait") else "", style = MaterialTheme.typography.bodySmall,
+                                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            if (!res.wmBusy && !s.onlineOffline) TextButton(onClick = { api.retry(); st.again++ }) { Text(t(if (failed) "app_hl_wd_again" else "app_hl_wm_more")) }
+                        }
+                    }
+                    if (res.busy || res.wdBusy || res.wmBusy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp))
                     Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(t("app_hl_found", visible.size, visible.count { it.hit.name.isNotBlank() }) + if (res.complete) "" else " " + t("app_hl_cut"),
                             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -319,7 +332,7 @@ fun HighlightPanel(st: HighlightState, svc: HighlightService, map: MapController
             items(rows, key = { it.first.hit.id }) { (h, dist) ->
                 val own = remember(h, data.revision) { nearOwn(data.points, h.hit.lat, h.hit.lon) }
                 Row(Modifier.fillMaxWidth().background(if (st.focus?.hit?.id == h.hit.id) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                    .clickable { st.focus = h; st.card = h.takeIf { it.wd != null }; map.showPoint(h.hit.lat, h.hit.lon, 13f) }.padding(start = 6.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
+                    .clickable { st.focus = h; st.card = h.takeIf { it.wd != null || it.wm != null }; map.showPoint(h.hit.lat, h.hit.lon, 13f) }.padding(start = 6.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(h.hit.id in st.checked, onCheckedChange = { v -> st.checked = if (v) st.checked + h.hit.id else st.checked - h.hit.id })
                     Box(Modifier.size(10.dp).background(Color(st.color(h.type)), CircleShape))
@@ -327,6 +340,7 @@ fun HighlightPanel(st: HighlightState, svc: HighlightService, map: MapController
                         Text(name(h), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
                             color = if (h.hit.name.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                         if (h.onlyWikidata) Text(t("app_hl_wd_only"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (h.onlyWikimapia) Text(t("app_hl_wm_only"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (own) Text(t("app_hl_own"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                     if (h.wd?.image != null) Icon(Icons.Filled.Image, t("app_hl_photo"), Modifier.padding(end = 8.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -366,35 +380,57 @@ fun HighlightPanel(st: HighlightState, svc: HighlightService, map: MapController
     }
 }
 
-/** Карточка места с фото и описанием из Викиданных. */
+/** Карточка места с фото и описанием из Викиданных и Викимапии; [wmInfo] загружает описание Викимапии. */
 @Composable
-fun HighlightCard(h: HighlightHit, svc: HighlightService, lang: String, offline: Boolean, onTarget: () -> Unit, onAddPoint: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun HighlightCard(h: HighlightHit, svc: HighlightService, wmInfo: (Long, (osmand.app.search.WmInfo?) -> Unit) -> Unit, lang: String, offline: Boolean,
+                  onTarget: () -> Unit, onAddPoint: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val t = LocalStrings.current
-    val wd = h.wd ?: return
-    var photo by remember(wd.q) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    var loading by remember(wd.q) { mutableStateOf(wd.image != null) }
-    LaunchedEffect(wd.q) {
-        val i = wd.image ?: return@LaunchedEffect
-        photo = withContext(Dispatchers.IO) { svc.wikidata.photo(i, offline)?.let { b -> runCatching { org.jetbrains.skia.Image.makeFromEncoded(b).toComposeImageBitmap() }.getOrNull() } }
+    val wd = h.wd; val wm = h.wm
+    if (wd == null && wm == null) return
+    var photo by remember(h.hit.id) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var loading by remember(h.hit.id) { mutableStateOf(wd?.image != null) }
+    var info by remember(wm?.id) { mutableStateOf<osmand.app.search.WmInfo?>(null) }
+    var infoDone by remember(wm?.id) { mutableStateOf(wm == null) }
+    fun decode(b: ByteArray) = runCatching { org.jetbrains.skia.Image.makeFromEncoded(b).toComposeImageBitmap() }.getOrNull()
+    LaunchedEffect(h.hit.id, wd?.q) {
+        val i = wd?.image ?: return@LaunchedEffect
+        photo = withContext(Dispatchers.IO) { svc.wikidata.photo(i, offline)?.let(::decode) }
+        loading = false
+    }
+    LaunchedEffect(wm?.id) { wm?.let { w -> wmInfo(w.id) { info = it; infoDone = true } } }
+    // фото из Викимапии — если в Викиданных снимка нет
+    LaunchedEffect(info) {
+        val u = info?.photoUrl?.takeIf { wd?.image == null && !offline } ?: return@LaunchedEffect
+        loading = true
+        photo = withContext(Dispatchers.IO) { osmand.bridge.OnlineTileProvider.fetch(u)?.let(::decode) }
         loading = false
     }
     val type = SearchService.poiName(lang, h.hit.key)
     Surface(modifier.widthIn(max = 400.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            CardTitle(h.hit.name.ifBlank { wd.name }.ifBlank { type }, onClose)
-            Text(type + if (h.onlyWikidata) " · " + t("app_hl_wd_only") else "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            val title = h.hit.name.ifBlank { wd?.name.orEmpty() }.ifBlank { wm?.name.orEmpty() }.ifBlank { type }
+            CardTitle(title, onClose)
+            Text(type + when { h.onlyWikidata -> " · " + t("app_hl_wd_only"); h.onlyWikimapia -> " · " + t("app_hl_wm_only"); else -> "" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 photo?.let { androidx.compose.foundation.Image(it, null, Modifier.heightIn(max = 260.dp)) }
                 if (loading) Text(t("app_hl_photo_loading"), style = MaterialTheme.typography.bodySmall)
-                if (wd.name.isNotBlank() && h.hit.name.isNotBlank() && !wd.name.equals(h.hit.name, true)) Text(wd.name, style = MaterialTheme.typography.bodyMedium)
-                if (wd.description.isNotBlank()) Text(wd.description, style = MaterialTheme.typography.bodyMedium)
+                for (n in listOf(wd?.name.orEmpty(), info?.title ?: wm?.name.orEmpty()).distinctBy { it.lowercase() })
+                    if (n.isNotBlank() && !n.equals(title, true)) Text(n, style = MaterialTheme.typography.bodyMedium)
+                if (wd != null && wd.description.isNotBlank()) Text(wd.description, style = MaterialTheme.typography.bodyMedium)
                 // подробности из OSM (часы, сайт, высота) — как в обычном меню места
                 for ((k, v) in poiInfo(h.hit.tags, lang)) if (k in listOf("ele", "opening_hours", "phone", "website", "description")) Text(v, style = MaterialTheme.typography.bodySmall)
+                if (wm != null) {
+                    val d = info?.description.orEmpty()
+                    if (d.isNotBlank()) androidx.compose.foundation.text.selection.SelectionContainer { Text(d, style = MaterialTheme.typography.bodyMedium) }
+                    else Text(t(if (!infoDone) "app_wikimapia_loading" else if (info == null) "app_wikimapia_failed" else "app_wikimapia_no_descr"), style = MaterialTheme.typography.bodySmall)
+                    Text("Wikimapia (CC BY-SA)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             FlowRowButtons {
-                wd.article?.let { a -> TextButton(onClick = { openInBrowser(a) }) { Text(t("app_hl_article")) } }
-                if (wd.article == null) TextButton(onClick = { openInBrowser(wd.pageUrl) }) { Text(t("app_hl_wd_page")) }
-                wd.imagePage?.let { a -> TextButton(onClick = { openInBrowser(a) }) { Text(t("app_hl_photo_author")) } }
+                wd?.article?.let { a -> TextButton(onClick = { openInBrowser(a) }) { Text(t("app_hl_article")) } }
+                if (wd != null && wd.article == null) TextButton(onClick = { openInBrowser(wd.pageUrl) }) { Text(t("app_hl_wd_page")) }
+                wd?.imagePage?.let { a -> TextButton(onClick = { openInBrowser(a) }) { Text(t("app_hl_photo_author")) } }
+                if (wm != null) TextButton(onClick = { openInBrowser(osmand.app.search.Wikimapia.pageUrl(wm.id, lang)) }) { Text(t("app_hl_wm_page")) }
                 TextButton(onClick = onTarget) { Text(t("app_target_set")) }
                 TextButton(onClick = onAddPoint) { Text(t("favourites_context_menu_add")) }
             }

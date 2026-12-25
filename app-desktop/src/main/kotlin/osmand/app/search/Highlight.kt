@@ -62,14 +62,21 @@ object HighlightTypes {
 /** Найденное место и id подсвеченного типа, к которому оно относится. */
 data class HighlightHit(val hit: PoiHit, val type: String,
                         /** Что об этом месте есть в Викиданных. */
-                        val wd: WdPlace? = null) {
+                        val wd: WdPlace? = null,
+                        /** То же место в Викимапии. */
+                        val wm: WmSpot? = null) {
     /** Есть только в Викиданных, в картах OSM такого места нет. */
     val onlyWikidata get() = hit.id < 0 && wd != null && hit.id == -wd.q
+    val onlyWikimapia get() = hit.id < 0 && wm != null && hit.id == wm.hitId
+    /** В картах OSM такого места нет. */
+    val outer get() = onlyWikidata || onlyWikimapia
 }
 
 data class HighlightResult(val hits: List<HighlightHit> = emptyList(), val complete: Boolean = true, val busy: Boolean = false,
                            /** Викиданные ещё загружаются / не ответили. */
-                           val wdBusy: Boolean = false, val wdFailed: Boolean = false)
+                           val wdBusy: Boolean = false, val wdFailed: Boolean = false,
+                           /** Викимапия: загружается; не ответила; сколько участков из скольких загружено. */
+                           val wmBusy: Boolean = false, val wmFailed: Boolean = false, val wmDone: Int = 0, val wmTotal: Int = 0)
 
 /** Где искать: рамка и границы страны (многоугольники, широта и долгота парами); без границ — вся рамка. */
 class HighlightArea(val minLat: Double, val minLon: Double, val maxLat: Double, val maxLon: Double, val polygons: List<FloatArray> = emptyList()) {
@@ -98,7 +105,8 @@ class HighlightArea(val minLat: Double, val minLon: Double, val maxLat: Double, 
 }
 
 /** Подсветка мест выбранных типов: поиск в скачанных картах своим потоком; новый запрос отменяет старый. */
-class HighlightService(val wikidata: Wikidata = Wikidata(File(osmand.app.AppPaths.cacheDir, "wikidata"))) {
+class HighlightService(val wikidata: Wikidata = Wikidata(File(osmand.app.AppPaths.cacheDir, "wikidata")),
+                       val wikimapia: Wikimapia? = null) {
     private val online = Executors.newSingleThreadExecutor { Thread(it, "poi-highlight-wikidata").apply { isDaemon = true } }
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "poi-highlight").apply { isDaemon = true } }
     private val finder by lazy { PoiFinder() }
@@ -115,7 +123,9 @@ class HighlightService(val wikidata: Wikidata = Wikidata(File(osmand.app.AppPath
 
     fun query(types: List<HighlightType>, area: HighlightArea, maps: List<File>, lang: String, translit: Boolean, limit: Int = 20000,
               /** Дополнить из Викиданных; [offline] — только из сохранённого. */
-              withWikidata: Boolean = false, offline: Boolean = false) {
+              withWikidata: Boolean = false, offline: Boolean = false,
+              /** Дополнить из Викимапии с этим ключом, начиная с мест около [near]. */
+              wikimapiaKey: String? = null, near: Pair<Double, Double>? = null) {
         val my = gen.incrementAndGet()
         if (types.isEmpty()) { clear(); return }
         _state.value = _state.value.copy(busy = true)
@@ -130,19 +140,37 @@ class HighlightService(val wikidata: Wikidata = Wikidata(File(osmand.app.AppPath
                 HighlightResult(f.hits.filter { area.contains(it.lat, it.lon) }.mapNotNull { h -> byKey[h.key]?.let { HighlightHit(h, it) } }, f.complete)
             }.onFailure { osmand.model.log.Log.w("poi", "подсветка: $it") }.getOrElse { HighlightResult() }
             if (gen.get() != my) return@execute
-            if (!withWikidata) { _state.value = r; return@execute }
-            // места OSM показываем сразу, Викиданные добавляем, когда ответят
-            _state.value = r.copy(wdBusy = true)
+            val wm = wikimapia?.takeIf { !wikimapiaKey.isNullOrEmpty() }
+            if (!withWikidata && wm == null) { _state.value = r; return@execute }
+            // места OSM показываем сразу, остальные добавляем, когда ответят
+            _state.value = r.copy(wdBusy = withWikidata, wmBusy = wm != null)
             online.execute {
-                var res = r
-                for (t in types) {
+                fun inside(p: OuterPlace) = area.contains(p.lat, p.lon) && p.lat in area.minLat..area.maxLat && p.lon in area.minLon..area.maxLon
+                var res = r.copy(wmBusy = wm != null)
+                if (withWikidata) for (t in types) {
                     if (gen.get() != my) return@execute
                     val p = runCatching { wikidata.places(t, area, lang, offline) }.onFailure { osmand.model.log.Log.w("poi", "Викиданные: $it") }.getOrNull()
-                    res = if (p == null) res.copy(wdFailed = true)
-                    else res.copy(hits = Wikidata.merge(res.hits, p.filter { area.contains(it.lat, it.lon) && it.lat in area.minLat..area.maxLat && it.lon in area.minLon..area.maxLon }, t, lang, translit))
+                    res = if (p == null) res.copy(wdFailed = true) else res.copy(hits = Wikidata.merge(res.hits, p.filter(::inside), t, lang, translit))
                     if (gen.get() == my) _state.value = res.copy(wdBusy = true)
                 }
-                if (gen.get() == my) _state.value = res
+                if (wm != null) {
+                    val budget = AtomicInteger(Wikimapia.BUDGET)
+                    var shownAt = 0L
+                    for (t in types) {
+                        if (gen.get() != my) return@execute
+                        val base = res
+                        fun add(p: Wikimapia.Spots) = base.copy(hits = Wikidata.merge(base.hits, p.list.filter(::inside), t, lang, translit),
+                            wmDone = base.wmDone + p.done, wmTotal = base.wmTotal + p.total, wmFailed = base.wmFailed || p.failed)
+                        val p = runCatching {
+                            wm.spots(t, area, near ?: ((area.minLat + area.maxLat) / 2 to (area.minLon + area.maxLon) / 2), wikimapiaKey!!, lang, offline, budget, { gen.get() != my }) { part ->
+                                // участков много: карту перерисовываем не чаще раза в полторы секунды
+                                if (System.currentTimeMillis() - shownAt > 1500 && gen.get() == my) { _state.value = add(part); shownAt = System.currentTimeMillis() }
+                            }
+                        }.onFailure { osmand.model.log.Log.w("poi", "Викимапия: ${it.javaClass.simpleName}") }.getOrElse { Wikimapia.Spots(emptyList(), 0, 1, true) }
+                        res = add(p)
+                    }
+                }
+                if (gen.get() == my) _state.value = res.copy(wmBusy = false)
             }
         }
     }

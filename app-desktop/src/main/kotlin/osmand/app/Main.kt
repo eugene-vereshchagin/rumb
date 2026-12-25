@@ -208,13 +208,18 @@ private fun runApp(
         }
     }
     // Вид карты следует за настройками
-    // язык подписей по стране в центре карты: страну ищем, когда карта остановилась
-    LaunchedEffect(Unit) {
-        map.camera.debounce(700).collect { c -> withContext(Dispatchers.Default) { maps.updateCenter(c.lat, c.lon) } }
-    }
+    // язык подписей — по стране, которой на экране больше: ищем, когда карта остановилась
     val regionsLoaded by maps.regions.collectAsState()
-    LaunchedEffect(regionsLoaded) { withContext(Dispatchers.Default) { map.camera.value.let { maps.updateCenter(it.lat, it.lon) } } }
-    val chain by maps.currentChain.collectAsState()
+    LaunchedEffect(regionsLoaded) {
+        kotlinx.coroutines.flow.combine(map.camera, map.settled) { c, _ -> c }.debounce(700).collect { c ->
+            withContext(Dispatchers.Default) { maps.updateCenter(c.lat, c.lon) }
+            val grid = kotlinx.coroutines.CompletableDeferred<List<List<Pair<Double, Double>?>>>()
+            map.screenGrid { grid.complete(it) }
+            val g = grid.await()
+            withContext(Dispatchers.Default) { maps.updateLabels(weighSamples(g)) }
+        }
+    }
+    val chain by maps.labelChain.collectAsState()
     val labelsNow = s.labelsFor(chain)
     // пока места подсвечены, остальные значки карты спрятаны (сами настройки не меняются)
     val dim = screen.highlight.active && screen.highlight.dimOthers
@@ -339,8 +344,9 @@ private fun runApp(
                 PlacesOnMap(places, map, s, screen)
                 PoiLayerOnMap(search.poi, places, maps, map, if (dim) s.copy(poiLayerOn = false, anyZoom = false) else s)
                 val installed by maps.installed.collectAsState()
-                osmand.app.ui.HighlightOnMap(screen.highlight, search.highlight, map,
-                    remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }, s)
+                val mapFiles = remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }
+                osmand.app.ui.PeaksOnMap(search.peaks, map, mapFiles, s.copy(labels = labelsNow)) // названия — на языке карты
+                osmand.app.ui.HighlightOnMap(screen.highlight, search.highlight, map, mapFiles, s)
                 RecordingOnMap(record, map, s)
                 LocationOnMap(location, map, s, screen)
             }

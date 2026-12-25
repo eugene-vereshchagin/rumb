@@ -131,16 +131,28 @@ class MapsManager(mapsDir: File, private val onMapsChanged: (Set<MapKind>) -> Un
         selection.value = hit.filter { r -> r.descendants().none { it in set } }.sortedBy { it.name }
     }
 
-    /** Страна в центре карты (для языка подписей по стране). */
+    /** Страна в центре карты. */
     val currentCountry = MutableStateFlow<Region?>(null)
-    /** Путь регионов в центре карты, от мелкого к крупному (id). */
-    val currentChain = MutableStateFlow<List<String>>(emptyList())
+    /** Страна, занимающая бо́льшую часть экрана (для языка подписей по стране). */
+    val labelCountry = MutableStateFlow<Region?>(null)
+    /** Путь регионов этой страны на экране, от мелкого к крупному (id). */
+    val labelChain = MutableStateFlow<List<String>>(emptyList())
 
     fun updateCenter(lat: Double, lon: Double) {
         val reg = _regions.value ?: return
-        val r = reg.at(lat, lon).firstOrNull()
-        currentCountry.value = r?.let(reg::country)
-        currentChain.value = r?.let { (it.ancestors + it).reversed().map { x -> x.id } } ?: emptyList()
+        currentCountry.value = reg.countryAt(lat, lon)
+    }
+
+    fun updateLabels(screen: List<ScreenSample>) {
+        val reg = _regions.value ?: return
+        val byRegion = HashMap<Region, Double>()
+        for (p in screen) reg.at(p.lat, p.lon).firstOrNull()?.let { byRegion.merge(it, p.weight, Double::plus) }
+        val byCountry = byRegion.entries.groupBy { reg.country(it.key) }
+        val id = pickLabelCountry(byCountry.entries.associate { (c, l) -> c.id to l.sumOf { it.value } }, labelCountry.value?.id)
+        val won = byCountry.entries.firstOrNull { it.key.id == id }
+        if (id != labelCountry.value?.id) osmand.model.log.Log.i("map", "подписи: ${labelCountry.value?.id} → $id, на экране " + byCountry.entries.joinToString { (c, l) -> "${c.id} %.1f".format(java.util.Locale.ROOT, l.sumOf { it.value }) })
+        labelCountry.value = won?.key
+        labelChain.value = won?.value?.maxByOrNull { it.value }?.key?.let { (it.ancestors + it).reversed().map { x -> x.id } } ?: emptyList()
     }
 
     /**

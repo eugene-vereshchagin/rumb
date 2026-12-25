@@ -98,6 +98,7 @@ fun LayersPanel(s: AppSettings, map: MapController, wikimapia: osmand.app.search
             if (kind == LayerKind.BASE) TextButton(onClick = { adding = true }, modifier = Modifier.padding(start = 8.dp)) {
                 Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_add"))
             }
+            if (kind == LayerKind.TERRAIN) LayerRow(t("app_quick_peaks"), t("app_peaks_descr"), s.peakFlags, choice = false) { onChange { it.copy(peakFlags = !it.peakFlags) } }
             if (kind == LayerKind.TERRAIN) TextButton(onClick = onMaps, modifier = Modifier.padding(start = 8.dp)) { Text(t("app_layers_terrain_get")) }
         }
         SectionDivider()
@@ -141,7 +142,7 @@ private fun LayerRow(title: String, descr: String?, on: Boolean, choice: Boolean
 
 /** Ключ Викимапии: с ним — названия при наведении и описания по щелчку. */
 @Composable
-private fun WikimapiaKey(s: AppSettings, api: osmand.app.search.Wikimapia, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+internal fun WikimapiaKey(s: AppSettings, api: osmand.app.search.Wikimapia, onChange: ((AppSettings) -> AppSettings) -> Unit) {
     val t = LocalStrings.current
     val scope = rememberCoroutineScope()
     val bad by api.badKey.collectAsState()

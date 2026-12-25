@@ -77,6 +77,18 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
     private var nextMarkerId = 1
 
     /**
+     * Строители ядра, пока ими пользуются. Каждый вызов в цепочке возвращает новую обёртку без права владения, и
+     * единственного владельца сборщик мусора мог удалить на полпути: карта зависала на чужом замке или падала
+     * (найдено 25.12.2026). Держим последние — к этому времени предыдущие уже собраны.
+     */
+    private val alive = ArrayDeque<Any>()
+    private fun <T : Any> keep(b: T): T {
+        alive.addLast(b)
+        if (alive.size > 64) alive.removeFirst()
+        return b
+    }
+
+    /**
      * Обновить значки точек в том же наборе: убрать исчезнувшие, добавить новые. Замена набора
      * целиком гасила все значки, пока ядро не загрузит новый (на стоящей карте — секунды).
      */
@@ -92,7 +104,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         for (m in list) {
             val q = markerByKey.getOrPut(key(m)) { ArrayDeque() }
             if (q.size >= wanted.getValue(key(m))) continue
-            q += MapMarkerBuilder()
+            q += keep(MapMarkerBuilder())
                 .setMarkerId(nextMarkerId++)
                 .setBaseOrder(FAVORITES_ORDER)
                 .setIsAccuracyCircleSupported(false)
@@ -183,7 +195,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
                 val pts = QVectorPointI()
                 for (k in t)
                     pts.add(PointI(MercatorMath.x31(poly[2 * k + 1].toDouble()), MercatorMath.y31(poly[2 * k].toDouble())))
-                PolygonBuilder().setBaseOrder(order).setIsHidden(false).setPolygonId(++id).setPoints(pts)
+                keep(PolygonBuilder()).setBaseOrder(order).setIsHidden(false).setPolygonId(++id).setPoints(pts)
                     .setFillColor(color).buildAndAddToCollection(c)
             }
             order--
@@ -208,7 +220,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
             val c = VectorLinesCollection()
             val pts = QVectorPointI()
             for (i in lats.indices) pts.add(PointI(MercatorMath.x31(lons[i]), MercatorMath.y31(lats[i])))
-            VectorLineBuilder()
+            keep(VectorLineBuilder())
                 .setLineId(1)
                 .setBaseOrder(MEASURE_LINE_ORDER)
                 .setLineWidth(widthPx * LINE_SCALE)
@@ -225,7 +237,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         }
         if (dot != null) {
             val c = MapMarkersCollection()
-            for (i in lats.indices) MapMarkerBuilder()
+            for (i in lats.indices) keep(MapMarkerBuilder())
                 .setBaseOrder(MEASURE_DOTS_ORDER)
                 .setIsAccuracyCircleSupported(false)
                 .setPinIcon(icon(dot))
@@ -259,7 +271,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
                 val pts = QVectorPointI()
                 for (i in lats.indices) pts.add(PointI(MercatorMath.x31(lons[i]), MercatorMath.y31(lats[i])))
                 val w = if (straight.getOrElse(n) { false }) widthPx * 0.5f else widthPx
-                VectorLineBuilder()
+                keep(VectorLineBuilder())
                     .setLineId(n + 1)
                     .setBaseOrder(ROUTE_LINE_ORDER)
                     .setLineWidth(w * LINE_SCALE)
@@ -277,7 +289,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         }
         if (pLats.isNotEmpty()) {
             val c = MapMarkersCollection()
-            for (i in pLats.indices) MapMarkerBuilder()
+            for (i in pLats.indices) keep(MapMarkerBuilder())
                 .setBaseOrder(ROUTE_DOTS_ORDER)
                 .setIsAccuracyCircleSupported(false)
                 .setPinIcon(icon(icons[i.coerceAtMost(icons.size - 1)]))
@@ -298,7 +310,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         if (System.getProperty("osmand.debugOverlays") != null) System.err.println("overlays: highlight $lat,$lon ring=${ring?.key}")
         if (lat == null || lon == null || ring == null) return redraw()
         val c = MapMarkersCollection()
-        MapMarkerBuilder()
+        keep(MapMarkerBuilder())
             .setBaseOrder(FAVORITES_ORDER + 10)
             .setIsAccuracyCircleSupported(false)
             .setPinIcon(icon(ring))
@@ -334,7 +346,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         if (mk == null || arrow != locationArrow) {
             location?.let { renderer.removeSymbolsProvider(it); retired += it }
             val c = MapMarkersCollection()
-            val b = MapMarkerBuilder()
+            val b = keep(MapMarkerBuilder())
                 .setBaseOrder(LOCATION_ORDER)
                 .setIsAccuracyCircleSupported(true)
                 .setAccuracyCircleBaseColor(FColorRGB(0.2f, 0.45f, 0.9f))
@@ -372,7 +384,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         }
         if (dots.isNotEmpty()) {
             val c = MapMarkersCollection()
-            for (m in dots) MapMarkerBuilder()
+            for (m in dots) keep(MapMarkerBuilder())
                 .setMarkerId(m.id)
                 .setBaseOrder(order - 50000)
                 .setIsAccuracyCircleSupported(false)
@@ -391,7 +403,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
     private fun buildLine(l: MapTrackLine, order: Int): VectorLineBuilder {
         val pts = QVectorPointI()
         for (i in l.x31.indices) pts.add(PointI(l.x31[i], l.y31[i]))
-        val b = VectorLineBuilder()
+        val b = keep(VectorLineBuilder())
             .setLineId(l.id)
             .setBaseOrder(order)
             .setLineWidth(l.widthPx * LINE_SCALE)

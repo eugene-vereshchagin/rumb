@@ -482,7 +482,7 @@ fun MainScreen(
                     // трек — если щёлкнули прямо по линии (ближе, чем значок карты)
                     val track = if (own == null && s.showTracks) ll?.let { places.pickTrack(it.first, it.second, upp, 9.0 * density.density) } else null
                     val lit = if (own == null && track == null) ll?.let { search.highlight.at(it.first, it.second, upp, radius) } else null
-                    val layerPoi = if (own == null && track == null) ll?.let { lit?.hit ?: search.poi.at(it.first, it.second, upp, radius) } else null
+                    val layerPoi = if (own == null && track == null) ll?.let { lit?.hit ?: search.peaks.at(pos.x, pos.y) ?: search.poi.at(it.first, it.second, upp, radius) } else null
                     val wikiHit = if (own == null && track == null && layerPoi == null && s.wikiLayer) ll?.let { search.wiki.at(it.first, it.second, upp, radius) } else null
                     val poi = if (own == null && track == null && layerPoi == null && wikiHit == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
                     val wm = if (wantWm && poi == null) ll?.let { search.wikimapia.at(it.first, it.second, uiLangNow) } else null
@@ -506,7 +506,7 @@ fun MainScreen(
                                 screen.panel = Panel.MY_PLACES
                             }
                             wikiHit != null -> wikiShown = wikiHit
-                            lit?.wd != null -> { screen.highlight.focus = lit; screen.highlight.card = lit }
+                            lit != null && (lit.wd != null || lit.wm != null) -> { screen.highlight.focus = lit; screen.highlight.card = lit }
                             layerPoi != null -> pick = MapPick(pos, layerPoi.lat, layerPoi.lon,
                                 layerPoi.name.ifBlank { osmand.app.search.SearchService.poiName(uiLangNow, layerPoi.key) },
                                 poiInfo(layerPoi.tags + listOfNotNull(layerPoi.category?.let { it to layerPoi.subtype }), uiLangNow))
@@ -820,8 +820,8 @@ fun MainScreen(
             }
 
             screen.highlight.card?.let { h ->
-                val name = h.hit.name.ifBlank { h.wd?.name.orEmpty() }.ifBlank { osmand.app.search.SearchService.poiName(wikiLang, h.hit.key) }
-                HighlightCard(h, search.highlight, wikiLang, s.onlineOffline,
+                val name = h.hit.name.ifBlank { h.wd?.name.orEmpty() }.ifBlank { h.wm?.name.orEmpty() }.ifBlank { osmand.app.search.SearchService.poiName(wikiLang, h.hit.key) }
+                HighlightCard(h, search.highlight, { id, done -> search.wikimapia.info(id, s.wikimapiaKey, wikiLang, s.onlineOffline) { i -> uiScope.launch { done(i) } } }, wikiLang, s.onlineOffline,
                     onTarget = { settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(h.hit.lat, h.hit.lon, name)).takeLast(5)) },
                     onAddPoint = { screen.places.newPoint(h.hit.lat, h.hit.lon, name); screen.panel = Panel.MY_PLACES; screen.highlight.card = null },
                     onClose = { screen.highlight.card = null },
@@ -1096,7 +1096,7 @@ fun MainScreen(
                         })
                         Panel.HIGHLIGHT -> {
                             val here by maps.currentCountry.collectAsState()
-                            HighlightPanel(screen.highlight, search.highlight, map, places, s, here, onChange = { f -> settings.value = f(settings.value) })
+                            HighlightPanel(screen.highlight, search.highlight, search.wikimapia, map, places, s, here, onChange = { f -> settings.value = f(settings.value) })
                         }
                         Panel.OFFLINE -> OfflinePanel(screen.offline, screen.route, s, map, places)
                         Panel.VISITS -> CleanupPanel(places, map, s, screen.visits, screen.cleanup, onSettings = { f -> settings.value = f(settings.value) })
@@ -1162,7 +1162,7 @@ fun MainScreen(
                         Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.LAYERS -> LayersPanel(s, map, search.wikimapia, onChange = { f -> settings.value = f(settings.value) }, onMaps = { screen.panel = Panel.MAPS })
                         Panel.CONFIGURE_MAP -> {
-                            val country by maps.currentCountry.collectAsState()
+                            val country by maps.labelCountry.collectAsState()
                             ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) }, country = country,
                                 countries = { maps.regions.value?.countries().orEmpty() }, regionName = { id -> maps.regions.value?.byId(id)?.name ?: id }, onLayers = { screen.panel = Panel.LAYERS })
                         }

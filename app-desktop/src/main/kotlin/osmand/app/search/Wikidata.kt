@@ -14,9 +14,21 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.cos
 
+/** Место из внешнего источника, которое сводится с местами OSM. */
+interface OuterPlace {
+    val lat: Double
+    val lon: Double
+    val name: String
+    /** Номер для списка подсветки, если в OSM такого места нет (отрицательный). */
+    val hitId: Long
+    /** Точка точно относится к этому месту. */
+    fun covers(lat: Double, lon: Double): Boolean = false
+}
+
 /** Место из Викиданных: [q] — номер (Q42202), фото на Викискладе, статья Википедии. */
-data class WdPlace(val q: Long, val lat: Double, val lon: Double, val name: String, val description: String,
-                   val image: String?, val article: String?) {
+data class WdPlace(val q: Long, override val lat: Double, override val lon: Double, override val name: String, val description: String,
+                   val image: String?, val article: String?) : OuterPlace {
+    override val hitId get() = -q
     val pageUrl get() = "https://www.wikidata.org/wiki/Q$q"
     /** Страница фото: автор и лицензия. */
     val imagePage get() = image?.let { "https://commons.wikimedia.org/wiki/File:" + enc(it) }
@@ -124,7 +136,7 @@ SERVICE wikibase:label { bd:serviceParam wikibase:language "$lang,en,mul,ru,uk,k
 
         private fun norm(s: String) = s.lowercase().replace('ё', 'е').filter { it.isLetterOrDigit() || it == ' ' }
         /** Слова, которые есть в названии у многих, — не признак того же места. */
-        private val COMMON = setOf("пещера", "грот", "водопад", "крепость", "замок", "перевал", "гора", "родник", "источник", "ледник", "озеро",
+        private val COMMON = setOf("пещера", "пещеры", "грот", "крепости", "башня", "руины", "развалины", "caves", "ruins", "tower", "водопад", "крепость", "замок", "перевал", "гора", "родник", "источник", "ледник", "озеро",
             "cave", "grotto", "waterfall", "falls", "fortress", "castle", "fort", "pass", "mount", "mountain", "peak", "spring", "glacier", "the", "of", "natural", "monument")
         private fun words(s: String) = norm(s).split(' ').filter { it.length > 2 && it !in COMMON }.toSet()
 
@@ -132,40 +144,41 @@ SERVICE wikibase:label { bd:serviceParam wikibase:language "$lang,en,mul,ru,uk,k
          * Свести с местами OSM: тот же номер Викиданных, или рядом (150 м), или до 1,5 км при общем слове в названии.
          * Совпавшее дополняет место OSM, остальное добавляется отдельными местами типа [type].
          */
-        fun merge(osm: List<HighlightHit>, places: List<WdPlace>, type: HighlightType, lang: String, translit: Boolean): List<HighlightHit> {
+        fun merge(osm: List<HighlightHit>, places: List<OuterPlace>, type: HighlightType, lang: String, translit: Boolean): List<HighlightHit> {
             val info = type.keys.firstNotNullOfOrNull { k -> PoiFinder.typeInfo(k)?.let { k to it } }
             val out = osm.toMutableList()
             val byQ = HashMap<Long, Int>()
             val cells = HashMap<Long, MutableList<Int>>()
             fun cell(la: Double, lo: Double) = (Math.floor(la / STEP).toLong() shl 32) xor (Math.floor(lo / STEP).toLong() and 0xFFFFFFFFL)
             osm.forEachIndexed { i, h ->
-                h.hit.tags["wikidata"]?.removePrefix("Q")?.toLongOrNull()?.let { byQ.putIfAbsent(it, i) }
+                h.hit.tags["wikidata"]?.removePrefix("Q")?.toLongOrNull()?.let { byQ.putIfAbsent(-it, i) }
                 if (h.type == type.id) cells.getOrPut(cell(h.hit.lat, h.hit.lon)) { ArrayList() } += i
             }
             val taken = HashSet<Int>()
-            val rest = ArrayList<WdPlace>()
+            val rest = ArrayList<OuterPlace>()
             // сначала верные совпадения по номеру, чтобы соседнее место их не заняло
-            for (p in places) { val i = byQ[p.q]; if (i != null && taken.add(i)) out[i] = out[i].copy(wd = p) else if (i == null) rest += p }
+            for (p in places) { val i = byQ[p.hitId]; if (i != null && taken.add(i)) out[i] = out[i].with(p) else if (i == null) rest += p }
             val pairs = rest.flatMap { p ->
                 val w = words(p.name)
                 (-1..1).flatMap { dy -> (-LON_CELLS..LON_CELLS).flatMap { dx -> cells[cell(p.lat + dy * STEP, p.lon + dx * STEP)].orEmpty() } }.distinct().mapNotNull { i ->
                     val h = osm[i].hit
                     if (abs(h.lat - p.lat) > 0.014 || abs(h.lon - p.lon) * cos(Math.toRadians(p.lat)) > 0.014) return@mapNotNull null
-                    val d = GpxReader.distanceMeters(h.lat, h.lon, p.lat, p.lon)
+                    val d = if (p.covers(h.lat, h.lon)) 0.0 else GpxReader.distanceMeters(h.lat, h.lon, p.lat, p.lon)
                     val same = w.isNotEmpty() && words(h.name).any { it in w }
                     if (d <= 150 || d <= 1500 && same) Triple(p, i, if (same) d - 2000 else d) else null
                 }
             }.sortedBy { it.third }
             val done = HashSet<Long>()
-            for ((p, i, _) in pairs) if (p.q !in done && taken.add(i)) { out[i] = out[i].copy(wd = p); done += p.q }
+            for ((p, i, _) in pairs) if (p.hitId !in done && taken.add(i)) { out[i] = out[i].with(p); done += p.hitId }
             // место рядом с уже занятым — то же самое, второй раз не показываем
-            val near = pairs.map { it.first.q }.toSet()
-            for (p in rest) if (p.q !in done && p.q !in near) {
+            val near = pairs.map { it.first.hitId }.toSet()
+            for (p in rest) if (p.hitId !in done && p.hitId !in near) {
                 val name = if (p.name.isEmpty() || !translit && PoiFinder.readable(p.name, lang)) p.name else PoiFinder.latin(p.name).replaceFirstChar { it.uppercase() }
-                out += HighlightHit(PoiHit(-p.q, p.lat, p.lon, name, info?.second?.value ?: type.id, info?.second?.tag, info?.second?.icon, null, key = info?.first ?: type.id), type.id, p)
+                out += HighlightHit(PoiHit(p.hitId, p.lat, p.lon, name, info?.second?.value ?: type.id, info?.second?.tag, info?.second?.icon, null, key = info?.first ?: type.id), type.id).with(p)
             }
             return out
         }
+        private fun HighlightHit.with(p: OuterPlace) = when (p) { is WdPlace -> copy(wd = p); is WmSpot -> copy(wm = p); else -> this }
         private const val STEP = 0.02
         private const val LON_CELLS = 3
     }

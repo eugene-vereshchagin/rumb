@@ -20,9 +20,9 @@ The {ui:map_locale} button in “Quick buttons” (Ctrl+L), or {ui:app_menu_map}
 | Armenia | Russian and transliteration |
 | Russia | Russian |
 
-“Add: <country>” makes a rule for the country the map centre is over right now; {ui:app_labels_add_other} does it for any country, from a list with search. Elsewhere the language chosen above applies.
+“Add: <country>” makes a rule for the country that fills most of the screen right now; {ui:app_labels_add_other} does it for any country, from a list with search. Elsewhere the language chosen above applies.
 
-The country is taken from the map centre and the whole screen uses one language, so near a border the neighbouring country is labelled the same way. The phone has no rules by country yet. Each [profile](/docs/driving/) has its own rules.
+The whole screen uses one language, set by the country that fills most of it (on a tilted map the foreground counts more than the distance), so near a border the neighbouring country is labelled the same way. A small lead does not switch the language, so it does not jump back and forth. The phone has no rules by country yet. Each [profile](/docs/driving/) has its own rules.
 
 ## Map layers {#layers}
 
@@ -34,6 +34,7 @@ Menu → {ui:app_layers} (or the quick settings button on the map). Everything t
 - **{ui:app_layers_second}** puts one more map, half transparent, over the chosen one: for example, OpenStreetMap over a General Staff map.
 - **{ui:app_layers_lines}.** The eye turns each one on and off: Wikimapia outlines and names, public GPS tracks, hiking, cycling and horse routes, ski pistes, railways, sea marks; below them, hillshade, slope and colour by height from downloaded files. Each has its own transparency. Your points and tracks are always on top.
 - **Wikimapia.** The image does not name every place. With a free key ({ui:app_wikimapia_key_enter} under the layer) you see the name when you point at a place, and a click opens its description with a photo. It works once the map is close enough; what you have viewed is saved to disk. The key is stored only on this computer.
+- **{ui:app_quick_peaks}**: flags with the height and name over the mountains around, no internet needed. Heights come from OSM: a peak without a height has no flag. Where it is crowded, the highest ones stay; zoom in and the rest appear. Shown from zoom 9, best on a tilted map. Click a flag for details.
 - {ui:app_layer_add} takes any map with an address like `https://…/{z}/{x}/{y}.png`; use `{-y}` if rows are counted from the bottom.
 
 No layer needs a key or registration. Images are downloaded only for the place on the screen, saved to disk and then visible offline; after 30 days they are refreshed when there is a chance. {ui:app_online_offline} shows only what is saved. The same place shows how much space is used and has {ui:app_layers_cache_clear}. Whose maps they are is written in the bottom right corner. Each [profile](/docs/driving/) has its own layers.

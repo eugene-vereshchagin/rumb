@@ -215,6 +215,40 @@ object MarkerIcons {
         MarkerIcon("pin|$s|$argb", s, s, pixels(surface, s, s))
     }
 
+    private val flagFace: org.jetbrains.skia.Typeface? by lazy {
+        val m = org.jetbrains.skia.FontMgr.default
+        listOf("Noto Sans", "DejaVu Sans", "Segoe UI", "Helvetica Neue", "Arial").firstNotNullOfOrNull { m.matchFamilyStyle(it, org.jetbrains.skia.FontStyle.BOLD) }
+            ?: m.legacyMakeTypeface("", org.jetbrains.skia.FontStyle.BOLD)
+    }
+    private fun flagFont(size: Float) = org.jetbrains.skia.Font(flagFace, size)
+    private fun short(name: String) = if (name.length > 20) name.take(19).trimEnd() + "…" else name
+
+    /** Размер полотнища флажка: высота вершины и, если есть, название строкой ниже. */
+    fun flagSize(ele: String, name: String?, px: Float): Pair<Float, Float> {
+        val w = maxOf(flagFont(13 * px).measureTextWidth(ele), name?.let { flagFont(10 * px).measureTextWidth(short(it)) } ?: 0f)
+        return w + 12 * px to (if (name == null) 19 else 32) * px
+    }
+
+    /** Флажок вершины: остриё древка — в середине картинки, поэтому стоит ровно на месте. */
+    fun flag(ele: String, name: String?, px: Float, lift: Float): MarkerIcon = markerCache.getOrPut("flag|$px|$ele|${name.orEmpty()}") {
+        val (fw, fh) = flagSize(ele, name, px)
+        val pad = 3 * px
+        val w = ((fw + pad) * 2).toInt() + 1; val h = ((fh + lift + pad) * 2).toInt() + 1
+        val surface = Surface.makeRaster(ImageInfo(w, h, ColorType.RGBA_8888, ColorAlphaType.PREMUL))
+        val c = surface.canvas
+        val x = w / 2f; val y = h / 2f
+        fun paint(argb: Int, stroke: Float = 0f) = Paint().apply { color = argb; isAntiAlias = true; if (stroke > 0) { mode = PaintMode.STROKE; strokeWidth = stroke } }
+        c.drawLine(x, y, x, y - lift - fh, paint(0xFFFFFFFF.toInt(), 4 * px))
+        c.drawLine(x, y, x, y - lift - fh, paint(FLAG_COLOR, 2 * px))
+        c.drawCircle(x, y, 3 * px, paint(0xFFFFFFFF.toInt())); c.drawCircle(x, y, 2 * px, paint(FLAG_COLOR))
+        val cloth = RRect.makeXYWH(x, y - lift - fh, fw, fh, 0f, 4 * px, 4 * px, 0f)
+        c.drawRRect(cloth, paint(FLAG_COLOR)); c.drawRRect(cloth, paint(0xFFFFFFFF.toInt(), 1.5f * px))
+        c.drawString(ele, x + 6 * px, y - lift - fh + 14 * px, flagFont(13 * px), paint(0xFFFFFFFF.toInt()))
+        if (name != null) c.drawString(short(name), x + 6 * px, y - lift - fh + 26 * px, flagFont(10 * px), paint(0xFFFFFFFF.toInt()))
+        MarkerIcon("flag|$px|$ele|${name.orEmpty()}", w, h, pixels(surface, w, h))
+    }
+    private const val FLAG_COLOR = 0xFF4E342E.toInt()
+
     private fun render(icon: String?, color: Int, background: String?, sizePx: Int,
                        look: Look = Look.NORMAL, pin: Boolean = false, alpha: Int = 255): Triple<Int, Int, ByteArray> {
         val pad = (sizePx * (if (look == Look.BOLD) 0.2f else 0.12f)).toInt().coerceAtLeast(2)

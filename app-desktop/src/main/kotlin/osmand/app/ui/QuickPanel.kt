@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.filled.GridOn
@@ -73,6 +74,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
     CONTOURS("app_quick_contours", androidx.compose.material.icons.Icons.Filled.Terrain),
     RELIEF("app_quick_relief", androidx.compose.material.icons.Icons.Filled.Landscape),
     HILLSHADE("shared_string_hillshade", androidx.compose.material.icons.Icons.Filled.FilterHdr),
+    PEAKS("app_quick_peaks", androidx.compose.material.icons.Icons.Filled.Flag),
     REGIONS("app_quick_regions", androidx.compose.material.icons.Icons.Filled.Map),
     CENTER("app_center_mark", androidx.compose.material.icons.Icons.Filled.CenterFocusStrong),
     RINGS("app_quick_rings", androidx.compose.material.icons.Icons.Filled.TrackChanges),
@@ -105,6 +107,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             UTM_GRID -> s.utmGrid
             SATELLITE -> s.layerOn("esri-sat")
             WIKI -> s.wikiLayer
+            PEAKS -> s.peakFlags
             BUILDINGS -> !style("hideBuildings")
             HORSE -> style("horseRoutes")
             HIKING -> !s.styleValues["hikingRoutesOSMC"].isNullOrEmpty() && s.styleValues["hikingRoutesOSMC"] != "disabled"
@@ -133,6 +136,7 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
             UTM_GRID -> s.copy(utmGrid = v)
             SATELLITE -> s.withLayer("esri-sat", v)
             WIKI -> s.copy(wikiLayer = v)
+            PEAKS -> s.copy(peakFlags = v)
             BUILDINGS -> style("hideBuildings", !v)
             HORSE -> style("horseRoutes", v)
             HIKING -> s.copy(styleValues = s.styleValues + ("hikingRoutesOSMC" to if (v) "walkingRoutesOSMC" else ""))

@@ -40,4 +40,14 @@ Turn on {ui:app_hl_wd} in the highlight list. [Wikidata](https://www.wikidata.or
 - The first time, each type takes up to half a minute. The answer is kept on the computer for 30 days and is available without internet, and so are the photos you have viewed.
 - The Wikidata server receives the place type and the area bounds to the nearest degree; your points and tracks are not sent.
 
+### Places from Wikimapia {#wikimapia}
+
+Turn on {ui:app_hl_wm} in the highlight list. It needs a free Wikimapia key: {ui:app_wikimapia_key_enter} right there or in the map layers. The Wikimapia layer itself does not have to be on.
+
+- Places missing from OSM have square icons and the note “{ui:app_hl_wm_only}”. A click opens a card: description, photo and a link to the Wikimapia page.
+- Anyone can edit Wikimapia: the type, position and name may be inaccurate.
+- Places load in one-degree areas, from the map centre outwards; you see how many are ready. A key is limited to 100 requests in 5 minutes, so a large country does not load at once: {ui:app_hl_wm_more} continues from where it stopped.
+- What is loaded is kept on the computer for 30 days and is available without internet, and so are the descriptions you have read.
+- The Wikimapia server receives your key, the place type and the area bounds; your points and tracks are not sent.
+
 {{< see-also "docs/map-settings" "docs/points" >}}
