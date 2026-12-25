@@ -74,6 +74,9 @@ fun kindKey(k: MapKind) = when (k) {
     MapKind.HEIGHTMAP -> "app_kind_heightmaps"
 }
 
+/** Название одного файла региона. */
+fun fileKey(k: MapKind) = when (k) { MapKind.MAP -> "app_kind_map"; MapKind.ROADS -> "app_kind_road_map"; else -> kindKey(k) }
+
 /** Название части света / верхнего узла дерева на языке интерфейса. */
 @Composable
 private fun regionName(r: Region): String = if (r.downloadName != null) r.name else {
@@ -283,7 +286,7 @@ private fun RegionRow(
         if (expanded) {
             val extra = bundle.filter { b -> ownFiles.none { it.kind == b.kind } }
             for (m in ownFiles + extra) Box(Modifier.padding(start = 24.dp)) {
-                CatalogRow(m, m.targetPath in have, downloads[m.fileName], manager, title = t(when (m.kind) { MapKind.MAP -> "app_kind_map"; MapKind.ROADS -> "app_kind_road_map"; else -> kindKey(m.kind) }) +
+                CatalogRow(m, m.targetPath in have, downloads[m.fileName], manager, title = t(fileKey(m.kind)) +
                     (if (m in extra) " · " + manager.regions.value?.byDownloadName(m.regionKey)?.name.orEmpty() else ""))
             }
             HorizontalDivider()

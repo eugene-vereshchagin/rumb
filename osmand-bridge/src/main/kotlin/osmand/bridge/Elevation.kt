@@ -5,30 +5,30 @@ import net.osmand.core.jni.PointI
 import net.osmand.core.jni.QListFloat
 import net.osmand.core.jni.QListPointI
 import net.osmand.core.jni.ZoomLevel
+import osmand.bridge.maps.MapFolders
 import java.io.File
 
 /**
  * Высота над уровнем моря по файлам высот OsmAnd («Карты рельефа 3D», `Heightmap_*.tif`
- * в папке `geotiff`), как `MapRendererContext.calculateHeights` в OsmAnd. Ядро должно быть
+ * в папках карт), как `MapRendererContext.calculateHeights` в OsmAnd. Ядро должно быть
  * загружено ([OsmAndCoreRuntime.init]). Вызовы — с одного потока за раз.
  */
 class Elevation(cacheDir: File) {
     private val collection = GeoTiffCollection()
     private var dir: File? = null
-    private var originId: Int? = null
+    private var origins: List<Int> = emptyList()
 
     init {
         cacheDir.mkdirs()
         collection.setLocalCache(cacheDir.absolutePath)
     }
 
-    /** Папка с файлами высот; [force] — перечитать её (появились или удалены файлы). */
+    /** Папка карт, где искать файлы высот; [force] — перечитать её (появились или удалены файлы). */
     @Synchronized
     fun setDir(d: File, force: Boolean = false) {
         if (d == dir && !force) return
-        originId?.let { collection.remove(it) }
-        d.mkdirs()
-        originId = collection.addDirectory(d.absolutePath)
+        origins.forEach { collection.remove(it) }
+        origins = MapFolders.folders(d).filter { MapFolders.heights(it).isNotEmpty() }.map { collection.addDirectory(it.absolutePath, false) }
         dir = d
     }
 

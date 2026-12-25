@@ -33,6 +33,7 @@ import org.lwjgl.opengl.GL12.GL_BGRA
 import org.lwjgl.opengl.GL30.*
 import org.lwjgl.opengl.GL32.*
 import java.io.File
+import osmand.bridge.maps.MapFolders
 import java.nio.ByteBuffer
 
 /**
@@ -128,6 +129,10 @@ class MapRenderSession(
     /** Папка стилей OsmAnd (*.render.xml); без неё — только встроенный в ядро default. */
     stylesDir: File? = null,
     private val symbols: Boolean = true,
+    /** Выключенные карты (имена папок). */
+    private var mapsOff: Set<String> = emptySet(),
+    /** Папка кэша индексов карт. */
+    private val indexCacheDir: File = DEFAULT_INDEX_CACHE,
 ) : AutoCloseable {
 
     val tileSizePx: Float get() = 256f * look.density
@@ -137,6 +142,9 @@ class MapRenderSession(
     private val styles = MapStylesCollection()
     private var obfs = ObfsCollection()
     private var providers: Providers
+    /** Карты со своим стилем: у каждой свой набор поставщиков, рисуются над слоями. */
+    private var ownObfs: List<Pair<String, ObfsCollection>> = emptyList()
+    private var own: List<Providers> = emptyList()
     private val retired = ArrayList<Any>()
     // слои над картой, снизу вверх (см. setLayers)
     private var layers: List<MapLayer> = emptyList()
@@ -210,8 +218,9 @@ class MapRenderSession(
             val catalog = osmand.bridge.style.MapStyles(stylesDir)
             (catalog.addonFiles + catalog.styleFilesForCore).forEach { styles.addStyleFromFile(it.absolutePath) }
         }
-        obfs.addDirectory(mapsDir.absolutePath, false)
+        loadObfs()
         providers = buildProviders()
+        own = buildOwn()
         renderer = OsmAndCore.createMapRenderer(MapRendererClass.AtlasMapRenderer_OpenGL2plus)
             ?: error("Нет рендерера AtlasMapRenderer_OpenGL2plus")
         setupOptions.gpuWorkerThreadEnabled = false
@@ -233,9 +242,55 @@ class MapRenderSession(
         applyLookToRenderer()
     }
 
-    private fun buildProviders(): Providers {
-        val style = styles.getResolvedStyleByName(look.style)
-            ?: styles.getResolvedStyleByName("default") ?: error("Стиль default не найден")
+    /** Включённые карты: обычные — одним набором, карты со своим стилем — каждая своим. */
+    private fun loadObfs() {
+        val (styled, plain) = MapFolders.folders(mapsDir, mapsOff).filter { MapFolders.obfs(it).isNotEmpty() }
+            .partition { it != mapsDir && MapFolders.styleOf(it) != null }
+        indexCacheDir.mkdirs()
+        obfs = collection("maps", plain)
+        ownObfs = styled.map { folder ->
+            // ядро различает стили по имени файла, а в разных папках они могут называться одинаково
+            val name = "own ${folder.name}"
+            val copy = File(indexCacheDir, name + MapFolders.STYLE)
+            // через свой временный файл: рядом может работать вторая программа с тем же кэшем
+            runCatching {
+                val tmp = File.createTempFile("style", ".tmp", indexCacheDir)
+                MapFolders.styleOf(folder)!!.copyTo(tmp, overwrite = true)
+                java.nio.file.Files.move(tmp.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
+            styles.addStyleFromFile(copy.absolutePath, false)
+            name to collection(name, listOf(folder))
+        }
+    }
+
+    /** Набор из папок целиком: на отдельных файлах (`addFile`) ядро падает — кэш индексов оно заводит лишь для папок. */
+    private fun collection(name: String, folders: List<File>) = ObfsCollection().apply {
+        val cache = File(indexCacheDir, "$name.cache")
+        // ядро узнаёт файл в кэше по имени и размеру; карту могли пересобрать
+        if (folders.any { d -> MapFolders.obfs(d).any { it.lastModified() > cache.lastModified() } }) cache.delete()
+        setIndexCacheFile(cache.absolutePath)
+        folders.forEach { addDirectory(it.absolutePath, false) }
+    }
+
+    private fun buildOwn() = ownObfs.map { (style, files) -> buildProviders(style, files, background = false) }
+
+    private fun reloadObfs() {
+        retired += obfs
+        retired.add(ownObfs)
+        loadObfs()
+        replaceProviders()
+    }
+
+    /** Включить и выключить карты: [off] — имена папок выключенных. */
+    fun setMapsOff(off: Set<String>) {
+        if (off == mapsOff) return
+        mapsOff = off
+        reloadObfs()
+    }
+
+    private fun buildProviders(styleName: String = look.style, obfs: ObfsCollection = this.obfs, background: Boolean = true): Providers {
+        val style = styles.getResolvedStyleByName(styleName)
+            ?: styles.getResolvedStyleByName(look.style) ?: styles.getResolvedStyleByName("default") ?: error("Стиль default не найден")
         val env = MapPresentationEnvironment(style, look.density, look.magnifier, look.textScale)
         env.setLocaleLanguageId(look.labels.locale.ifEmpty { "en" })
         env.setLanguagePreference(look.labels.preference)
@@ -247,15 +302,21 @@ class MapRenderSession(
         // Как MapRendererContext.getRasterTileSize в OsmAnd
         val m = look.magnifier
         val rasterTileSize = (tileSizePx * (if (m > 2f) 2f else minOf(m, 1f))).toInt()
-        val primitives = MapPrimitivesProvider(objects, primitiviser, rasterTileSize.toLong())
+        // карта поверх других: без заливки суши и воды, иначе закроет всё под собой
+        val primitives = if (background) MapPrimitivesProvider(objects, primitiviser, rasterTileSize.toLong())
+            else MapPrimitivesProvider(objects, primitiviser, rasterTileSize.toLong(), MapPrimitivesProvider.Mode.WithoutSurface)
         val symbolsProvider = MapObjectsSymbolsProvider(primitives, rasterTileSize.toFloat())
-        val raster = MapRasterLayerProvider_Software(primitives)
+        val raster = MapRasterLayerProvider_Software(primitives, background)
         return Providers(env, primitiviser, objects, primitives, symbolsProvider, raster)
     }
 
     private fun attachProviders() {
         if (symbols && mapLabels) renderer.addSymbolsProvider(providers.symbols)
         renderer.setMapLayerProvider(0, providers.raster)
+        own.forEachIndexed { i, p ->
+            if (symbols) renderer.addSymbolsProvider(p.symbols)
+            renderer.setMapLayerProvider(OWN_LAYER + i, p.raster)
+        }
         overlays?.reattach()
     }
 
@@ -322,13 +383,13 @@ class MapRenderSession(
     private var geoTiffs: GeoTiffCollection? = null
     private var geoTiffsDir: File? = null
 
-    /** Файлы высот папки карт (`geotiff`); при смене папки — новый набор (старый не отпускаем). */
+    /** Файлы высот всех карт, и выключенных тоже: у рельефа свой выключатель; при смене папки — новый набор (старый не отпускаем). */
     private fun geoTiffs(): GeoTiffCollection {
-        val dir = File(mapsDir, "geotiff")
+        val dir = mapsDir
         geoTiffs?.let { if (dir == geoTiffsDir) return it; retired += it }
         return GeoTiffCollection().also { c ->
             terrainCache?.let { it.mkdirs(); c.setLocalCache(it.absolutePath) }
-            if (dir.isDirectory) c.addDirectory(dir.absolutePath)
+            MapFolders.folders(dir).filter { MapFolders.heights(it).isNotEmpty() }.forEach { c.addDirectory(it.absolutePath, false) }
             geoTiffs = c
             geoTiffsDir = dir
         }
@@ -449,8 +510,11 @@ class MapRenderSession(
     private fun replaceProviders() {
         renderer.removeAllSymbolsProviders()
         renderer.resetMapLayerProvider(0)
+        own.indices.forEach { renderer.resetMapLayerProvider(OWN_LAYER + it) }
         retired += providers
+        retired.add(own)
         providers = buildProviders()
+        own = buildOwn()
         attachProviders()
     }
 
@@ -489,10 +553,7 @@ class MapRenderSession(
         if (same && !force) return
         mapsDir = dir
         if (!same || obf) {
-            retired += obfs
-            obfs = ObfsCollection()
-            obfs.addDirectory(dir.absolutePath, false)
-            replaceProviders()
+            reloadObfs()
         }
         if (!same || heights) {
             geoTiffs?.let { retired += it }
@@ -582,7 +643,7 @@ class MapRenderSession(
         val cache = terrainCache
         if (!terrain.relief || cache == null) return 0.0
         val e = heights ?: Elevation(File(cache, "points")).also { heights = it }
-        e.setDir(File(mapsDir, "geotiff"))
+        e.setDir(mapsDir)
         return (e.height(lat, lon) ?: 0f).coerceAtLeast(0f).toDouble() * terrain.exaggeration
     }
 
@@ -754,6 +815,9 @@ class MapRenderSession(
     companion object {
         /** Слои — над картой (слой 0). */
         const val FIRST_LAYER = 1
+        val DEFAULT_INDEX_CACHE = File(System.getProperty("java.io.tmpdir"), "rumb-obf-index")
+        /** Карты со своим стилем — выше всех слоёв. */
+        const val OWN_LAYER = 500
         const val SYMBOLS_UPDATE_INTERVAL_MS = 300
         private const val SYMBOLS_SETTLE_NANOS = 1_500_000_000L
         private val DEBUG_FRAMES = System.getProperty("osmand.debugFrames") != null

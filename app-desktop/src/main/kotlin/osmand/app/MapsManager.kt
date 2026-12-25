@@ -6,11 +6,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import osmand.bridge.maps.CatalogMap
 import osmand.bridge.maps.MapCatalog
 import osmand.bridge.maps.MapDownloader
+import osmand.bridge.maps.MapFolders
 import osmand.bridge.maps.MapKind
 import osmand.bridge.maps.Region
 import osmand.bridge.maps.Regions
@@ -19,11 +21,15 @@ import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Установленная карта (.obf в папке карт) или файл высот (.tif в папке geotiff). */
+/** Установленный файл карты: .obf или высоты (.tif) в папке [folder] папки карт. */
 data class InstalledMap(val file: File, val title: String, val continent: String, val sizeBytes: Long, val modified: Long,
-                        val kind: MapKind = MapKind.MAP) {
-    /** Путь в папке карт, как [CatalogMap.targetPath]. */
-    val path: String get() = if (kind == MapKind.HEIGHTMAP) "${CatalogMap.GEOTIFF_DIR}/${file.name}" else file.name
+                        val kind: MapKind = MapKind.MAP,
+                        /** Папка карты: её и выключают (см. [MapFolders]). */
+                        val folder: String = "",
+                        /** Не из каталога OsmAnd: своя карта, включается в «Слоях карты». */
+                        val own: Boolean = false) {
+    /** Для сверки с [CatalogMap.targetPath]: папку могли переименовать, поэтому — по имени файла. */
+    val path: String get() = "${MapFolders.nameFor(file.name)}/${file.name}"
 }
 
 /** Насколько подробно качать регион: готовые наборы видов файлов. */
@@ -66,6 +72,13 @@ class MapsManager(mapsDir: File, private val onMapsChanged: (Set<MapKind>) -> Un
 
     private val _installed = MutableStateFlow<List<InstalledMap>>(emptyList())
     val installed: StateFlow<List<InstalledMap>> = _installed
+
+    private val off = MutableStateFlow<Set<String>>(emptySet())
+    /** Установленные без выключенных — по ним идут поиск, маршруты и Википедия. */
+    val active: StateFlow<List<InstalledMap>> = kotlinx.coroutines.flow.combine(_installed, off) { l, o -> l.filter { it.folder !in o } }
+        .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
+
+    fun setOff(names: Set<String>) { off.value = names }
 
     private val _catalog = MutableStateFlow<CatalogState>(CatalogState.Idle)
     val catalogState: StateFlow<CatalogState> = _catalog
@@ -188,28 +201,27 @@ class MapsManager(mapsDir: File, private val onMapsChanged: (Set<MapKind>) -> Un
         list.filter { it.targetPath !in have }.forEach(::download)
     }
 
-    /** Папка файлов высот (как `geotiff/` у OsmAnd). */
-    val heightmapDir: File get() = File(_mapsDir.value, CatalogMap.GEOTIFF_DIR)
-
     fun setMapsDir(dir: File) {
+        tidyMaps(dir)
         _mapsDir.value = dir
         refreshInstalled()
     }
 
     fun refreshInstalled() {
-        val files = _mapsDir.value.listFiles { f -> f.isFile && f.name.endsWith(".obf") && !f.name.startsWith(".") }
-            ?: emptyArray()
-        val heights = heightmapDir.listFiles { f -> f.isFile && f.name.endsWith(".tif") && !f.name.startsWith(".") } ?: emptyArray()
+        val dir = _mapsDir.value
         val reg = _regions.value
-        // название — из дерева регионов («Воронежская область»), иначе по имени файла
-        fun title(name: String, fallback: String) = reg?.byDownloadName(MapCatalog.regionKey(name))?.name ?: fallback
-        _installed.value = (files.map { f ->
-            val (title, continent) = MapCatalog.describe(f.name + ".zip")
-            InstalledMap(f, title(f.name, title), continent, f.length(), f.lastModified(), MapCatalog.kindOf(f.name))
-        } + heights.map { f ->
-            val (title, continent) = MapCatalog.describe(f.name)
-            InstalledMap(f, title(f.name, title), continent, f.length(), f.lastModified(), MapKind.HEIGHTMAP)
-        }).sortedWith(compareBy({ it.title }, { it.kind }))
+        // карта — своя, если ни один её файл не из каталога; пока дерево регионов не загружено, не отличить; карты мира в дереве нет
+        fun known(f: File) = f.name.startsWith("World_") || reg?.byDownloadName(MapCatalog.regionKey(f.name)) != null
+        _installed.value = MapFolders.folders(dir).flatMap { folder ->
+            val files = MapFolders.obfs(folder) + MapFolders.heights(folder)
+            val own = reg != null && folder != dir && files.none(::known)
+            files.map { f ->
+                val (fallback, continent) = MapCatalog.describe(f.name)
+                // название — из дерева регионов («Воронежская область»), иначе по имени файла; у своей карты — имя папки
+                val title = if (own) folder.name.replace('_', ' ') else reg?.byDownloadName(MapCatalog.regionKey(f.name))?.name ?: fallback
+                InstalledMap(f, title, continent, f.length(), f.lastModified(), MapCatalog.kindOf(f.name), MapFolders.nameOf(f, dir), own)
+            }
+        }.sortedWith(compareBy({ it.title }, { it.folder }, { it.kind }, { it.file.name }))
     }
 
     fun loadCatalog(refresh: Boolean = false) {
@@ -235,7 +247,10 @@ class MapsManager(mapsDir: File, private val onMapsChanged: (Set<MapKind>) -> Un
                 if (cancel.get()) throw MapDownloader.Cancelled()
                 _downloads.update { it + (map.fileName to DownloadState(0f)) }
                 var last = 0L
-                downloader.download(map, _mapsDir.value, cancel) { p ->
+                // обновление — на место старого файла, даже если папку переименовали
+                val dir = _mapsDir.value
+                val target = _installed.value.firstOrNull { it.path == map.targetPath }?.file ?: File(dir, map.targetPath)
+                downloader.download(map, dir, cancel, target) { p ->
                     val now = System.currentTimeMillis()
                     if (now - last > 100 || p >= 1f) {
                         last = now
@@ -288,7 +303,15 @@ class MapsManager(mapsDir: File, private val onMapsChanged: (Set<MapKind>) -> Un
     /** Удаляет карту из папки (вызывать после подтверждения пользователя). */
     fun delete(map: InstalledMap) {
         map.file.delete()
+        // пустую папку карты — тоже; если в ней остался стиль или что-то ещё, она останется
+        map.file.parentFile.takeIf { it != _mapsDir.value }?.delete()
         refreshInstalled()
         onMapsChanged(setOf(map.kind))
     }
+}
+
+/** Разложить карты по папкам (до того, как их откроет ядро). */
+fun tidyMaps(dir: File) {
+    runCatching { MapFolders.tidy(dir) }.onSuccess { if (it > 0) osmand.model.log.Log.i("maps", "разложено по папкам: файлов $it") }
+        .onFailure { osmand.model.log.Log.w("maps", "карты не разложены по папкам: $it") }
 }

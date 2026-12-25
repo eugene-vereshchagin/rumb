@@ -24,10 +24,10 @@ class MapDownloaderNetTest {
         assertTrue(file.isFile && file.length() == map.unpackedBytes, "размер ${file.length()} ≠ ${map.unpackedBytes}")
         assertEquals(map.timestamp, file.lastModified())
         assertTrue(steps.isNotEmpty() && steps.last() >= 0.95f)
-        assertTrue(maps.listFiles()!!.none { it.name.endsWith(".part") }, "остались временные файлы")
+        assertTrue(maps.walk().none { it.name.endsWith(".part") }, "остались временные файлы")
     }
 
-    /** Изолинии (zip с .srtm.obf) и файл высот (.tif без архива, в geotiff/) — маленькие, ~9 и ~14 МБ. */
+    /** Изолинии (zip с .srtm.obf) и файл высот (.tif без архива) — маленькие, ~9 и ~14 МБ. */
     @Test
     fun downloadsContoursAndHeightmap() {
         val dir = System.getProperty("osmand.netTest")?.let(::File) ?: return

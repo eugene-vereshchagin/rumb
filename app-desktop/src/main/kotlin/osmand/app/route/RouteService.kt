@@ -19,6 +19,7 @@ class RouteService(private var mapsDir: File, private val regions: () -> Regions
     private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "router").apply { isDaemon = true } }.asCoroutineDispatcher()
     private var router: Router? = null
     private var mapsDirty = true
+    private var mapsOff: Set<String> = emptySet()
 
     private data class Key(val a: Pair<Double, Double>, val b: Pair<Double, Double>, val profile: String, val params: Set<String>, val avoid: Set<Long>)
     private val cache = object : LinkedHashMap<Key, RouteLeg?>(64, 0.75f, true) {
@@ -26,14 +27,15 @@ class RouteService(private var mapsDir: File, private val regions: () -> Regions
     }
 
     /** Карты поменялись (скачаны, удалены, другая папка): участки посчитать заново. */
-    fun mapsChanged(dir: File = mapsDir) {
+    fun mapsChanged(dir: File = mapsDir, off: Set<String> = mapsOff) {
         mapsDir = dir
+        mapsOff = off
         mapsDirty = true
     }
 
     private fun router(): Router {
         val r = router ?: Router(regions() ?: runCatching { Regions.load(AppPaths.cacheDir, "en") }.getOrNull()).also { router = it }
-        if (mapsDirty) { r.setMaps(mapsDir); synchronized(cache) { cache.clear() }; mapsDirty = false }
+        if (mapsDirty) { r.setMaps(mapsDir, mapsOff); synchronized(cache) { cache.clear() }; mapsDirty = false }
         return r
     }
 

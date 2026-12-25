@@ -23,6 +23,8 @@ class MapRenderThread(
     private val onError: (Throwable) -> Unit = { it.printStackTrace() },
     /** Читать кадры прямо в память интерфейса (см. [FrameTarget]); без него — в [MapFrame.bgra]. */
     private val target: FrameTarget? = null,
+    private val mapsOff: Set<String> = emptySet(),
+    private val indexCacheDir: File = MapRenderSession.DEFAULT_INDEX_CACHE,
 ) : AutoCloseable {
 
     private val commands = LinkedBlockingQueue<MapRenderSession.() -> Unit>()
@@ -63,7 +65,7 @@ class MapRenderThread(
         try {
             OsmAndCoreRuntime.init(OsmAndCoreRuntime.defaultCoreDir())
             GlContext.create()
-            session = MapRenderSession(mapsDir, look, stylesDir)
+            session = MapRenderSession(mapsDir, look, stylesDir, mapsOff = mapsOff, indexCacheDir = indexCacheDir)
             session.setCamera(initialCamera)
             session.resize(16, 16) // initializeRendering — сразу, до окна
         } catch (t: Throwable) {

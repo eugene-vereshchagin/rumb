@@ -7,19 +7,18 @@ import osmand.bridge.Elevation
 import java.io.File
 
 /**
- * Высота точки над уровнем моря по скачанным файлам высот OsmAnd (папка `geotiff` в папке
- * карт). Запросы — в одном фоновом потоке, ядро должно быть уже запущено.
+ * Высота точки над уровнем моря по скачанным файлам высот OsmAnd (лежат в папках карт). Запросы — в одном фоновом потоке, ядро должно быть уже запущено.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-class ElevationService(heightmapDir: File) {
+class ElevationService(mapsDir: File) {
     private val io = Dispatchers.IO.limitedParallelism(1)
-    @Volatile private var dir = heightmapDir
+    @Volatile private var dir = mapsDir
     private val elevation: Elevation? by lazy {
         runCatching { Elevation(File(AppPaths.cacheDir, "geotiff")).apply { setDir(dir) } }
             .onFailure { osmand.model.log.Log.w("elevation", "высоты недоступны: $it") }.getOrNull()
     }
 
-    /** Папка файлов высот сменилась или в ней что-то скачали/удалили. */
+    /** Папка карт сменилась или в ней что-то скачали/удалили. */
     suspend fun setDir(d: File) = withContext(io) {
         dir = d
         elevation?.setDir(d, force = true)

@@ -128,6 +128,7 @@ fun main() {
     AppProxy.apply(settings.value.proxy)
     val stylesDir = OsmAndCoreRuntime.defaultStylesDir()
     val styles = stylesDir?.let(::MapStyles)
+    tidyMaps(settings.value.mapsDir)
     // Ядро запускаем и ждём ДО создания окна: иначе OpenGL-контекст интерфейса мешает его запуску
     val map = MapController(settings.value, settings.value.mapLook(styles, isNight(settings.value, settings.value.camera)), stylesDir)
     val startError = map.awaitReady()?.let { it.message ?: it.toString() }
@@ -139,9 +140,9 @@ fun main() {
         val heights = osmand.bridge.maps.MapKind.HEIGHTMAP in kinds
         val obf = kinds.any { it != osmand.bridge.maps.MapKind.HEIGHTMAP && it != osmand.bridge.maps.MapKind.WIKI }
         if (obf || heights) map.rescanMaps(obf, heights)
-        if (heights) kotlinx.coroutines.runBlocking { elevation.setDir(File(settings.value.mapsDir, osmand.bridge.maps.CatalogMap.GEOTIFF_DIR)) }
+        if (heights) kotlinx.coroutines.runBlocking { elevation.setDir(settings.value.mapsDir) }
     })
-    elevation = ElevationService(maps.heightmapDir)
+    elevation = ElevationService(settings.value.mapsDir)
     routes = osmand.app.route.RouteService(settings.value.mapsDir) { maps.regions.value }
     // журнал ввода карты (поиск «слишком чувствительной мыши»): ~/.cache/rumb/map-input.log
     osmand.bridge.MapInputLog.file = java.io.File(AppPaths.cacheDir, "map-input.log")
@@ -231,6 +232,7 @@ private fun runApp(
     val layers = s.mapLayers()
     val mapLabels = s.osmandLabels()
     LaunchedEffect(mapLabels) { map.setMapLabels(mapLabels) }
+    LaunchedEffect(s.mapsOff) { maps.setOff(s.mapsOff); map.setMapsOff(s.mapsOff); routes.mapsChanged(off = s.mapsOff) }
     LaunchedEffect(layers, s.onlineOffline) { map.setLayers(layers, s.onlineOffline) }
     val strings = remember(s.uiLanguage) { Strings.load(s.uiLanguage) }
     val dark = when (s.theme) {
@@ -343,7 +345,7 @@ private fun runApp(
                 osmand.app.diag.UiStateLog(screen, s)
                 PlacesOnMap(places, map, s, screen)
                 PoiLayerOnMap(search.poi, places, maps, map, if (dim) s.copy(poiLayerOn = false, anyZoom = false) else s)
-                val installed by maps.installed.collectAsState()
+                val installed by maps.active.collectAsState()
                 val mapFiles = remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }
                 osmand.app.ui.PeaksOnMap(search.peaks, map, mapFiles, s.copy(labels = labelsNow)) // названия — на языке карты
                 osmand.app.ui.HighlightOnMap(screen.highlight, search.highlight, map, mapFiles, s)
@@ -439,7 +441,7 @@ private fun autoZoomFor(speed: Double): Float = when {
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 @Composable
 private fun PoiLayerOnMap(poi: osmand.app.search.PoiService, places: PlacesController, maps: MapsManager, map: MapController, s: AppSettings) {
-    val installed by maps.installed.collectAsState()
+    val installed by maps.active.collectAsState()
     val files = remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }
     val px = LocalDensity.current.density
     val sets = if (s.poiLayerOn) s.poiLayer else emptySet()

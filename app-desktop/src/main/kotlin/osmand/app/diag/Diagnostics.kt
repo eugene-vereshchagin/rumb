@@ -72,8 +72,8 @@ object Diagnostics {
                 appendLine(system())
                 appendLine("Хранилище:")
                 appendLine(storeStats)
-                appendLine("Карты: файлов ${settings.mapsDir.listFiles { f -> f.name.endsWith(".obf") }?.size ?: 0}, " +
-                    "высот ${File(settings.mapsDir, "geotiff").listFiles()?.size ?: 0}")
+                appendLine("Карты: файлов ${osmand.bridge.maps.MapFolders.allObfs(settings.mapsDir).size}, " +
+                    "высот ${osmand.bridge.maps.MapFolders.folders(settings.mapsDir).sumOf { osmand.bridge.maps.MapFolders.heights(it).size }}")
             })
             put("settings.properties", settingsText())
             for ((name, f) in files()) {

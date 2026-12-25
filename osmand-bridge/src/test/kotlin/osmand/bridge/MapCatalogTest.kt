@@ -30,11 +30,11 @@ class MapCatalogTest {
         assertEquals("https://download.osmand.net/download?wiki=yes&file=Georgia_asia_2.wiki.obf.zip", all.single { it.kind == osmand.bridge.maps.MapKind.WIKI }.downloadUrl)
         val c = all.single { it.kind == osmand.bridge.maps.MapKind.CONTOURS }
         assertEquals("Georgia" to "asia", c.title to c.continent)
-        assertEquals("Georgia_asia_2.srtm.obf", c.targetPath)
+        assertEquals("Georgia_asia/Georgia_asia_2.srtm.obf", c.targetPath)
         assertEquals("https://download.osmand.net/download?srtmcountry=yes&file=Georgia_asia_2.srtm.obf.zip", c.downloadUrl)
         val h = all.single { it.kind == osmand.bridge.maps.MapKind.HEIGHTMAP }
         assertEquals("Georgia" to "asia", h.title to h.continent)
-        assertEquals("geotiff/Heightmap_Georgia_asia.tif", h.targetPath)
+        assertEquals("Georgia_asia/Heightmap_Georgia_asia.tif", h.targetPath)
         assertEquals("https://download.osmand.net/download?heightmap=yes&file=Heightmap_Georgia_asia.tif", h.downloadUrl)
         val maps = all.filter { it.kind == osmand.bridge.maps.MapKind.MAP }
         assertEquals(1, maps.size)

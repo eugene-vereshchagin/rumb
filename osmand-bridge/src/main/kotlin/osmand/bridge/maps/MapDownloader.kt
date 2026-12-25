@@ -11,8 +11,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipInputStream
 
 /**
- * Скачивание карты: архив .obf.zip → временный файл → распаковка .obf в папку карт
- * (файл высот .tif не упакован — переименовывается в `geotiff/`).
+ * Скачивание карты: архив .obf.zip → временный файл → распаковка .obf в папку региона
+ * (файл высот .tif не упакован — просто переименовывается).
  * Готовый файл появляется в папке только целиком (переименованием), поэтому ядро
  * никогда не видит недокачанную карту.
  */
@@ -28,11 +28,10 @@ class MapDownloader {
     class Cancelled : IOException("отменено")
 
     /**
-     * Скачивает и распаковывает [map] в [mapsDir]. [progress] получает долю 0..1.
+     * Скачивает и распаковывает [map] в папку карт [mapsDir] или на место уже установленного файла [target]. [progress] получает долю 0..1.
      * Блокирующий вызов; отмена — через [cancel]. Возвращает готовый файл .obf.
      */
-    fun download(map: CatalogMap, mapsDir: File, cancel: AtomicBoolean, progress: (Float) -> Unit): File {
-        val target = File(mapsDir, map.targetPath)
+    fun download(map: CatalogMap, mapsDir: File, cancel: AtomicBoolean, target: File = File(mapsDir, map.targetPath), progress: (Float) -> Unit): File {
         val dir = target.parentFile
         dir.mkdirs()
         val zipTmp = File(dir, ".${map.fileName}.part")

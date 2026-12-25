@@ -6,7 +6,7 @@ import java.io.File
 enum class TerrainOverlay { HILLSHADE, SLOPE, HEIGHT }
 
 /**
- * Рельеф по файлам высот OsmAnd (`<папка карт>/geotiff/Heightmap_*.tif`):
+ * Рельеф по файлам высот OsmAnd (`Heightmap_*.tif` в папках карт):
  * [relief] — объёмный (виден при наклоне карты), [exaggeration] — преувеличение высоты,
  * [shadows] — тени склонов на объёмном рельефе; цветные слои (отмывка,
  * крутизна, высота цветом) — [MapLayer]. [paletteDir] — палитры OsmAnd

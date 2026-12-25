@@ -231,6 +231,8 @@ data class AppSettings(
     val layers: List<LayerState> = emptyList(),
     /** Вторая карта: полупрозрачно поверх выбранной; null — нет. */
     val overMap: String? = null,
+    /** Выключенные карты (имена папок в папке карт). */
+    val mapsOff: Set<String> = emptySet(),
     val customLayers: List<CustomLayer> = emptyList(),
     /** Свой ключ API Викимапии (названия и описания мест); пусто — только картинка. */
     val wikimapiaKey: String = "",
@@ -365,6 +367,7 @@ data class AppSettings(
         p["map.peaks"] = peakFlags.toString()
         p["map.layers"] = LayerCodec.encode(layers)
         p["map.over"] = overMap.orEmpty()
+        p["map.off"] = mapsOff.sorted().joinToString("\n")
         p["online.custom"] = LayerCodec.encodeCustom(customLayers)
         // «token» в имени — чтобы ключ не попал в отчёт об ошибке ([Diagnostics])
         p["online.wikimapia.token"] = wikimapiaKey
@@ -605,6 +608,7 @@ data class AppSettings(
                 peakFlags = p.getProperty("map.peaks")?.toBoolean() ?: false,
                 layers = p.getProperty("map.layers")?.let(LayerCodec::decode) ?: LayerCodec.migrate(p::getProperty),
                 overMap = p.getProperty("map.over")?.takeIf { it.isNotEmpty() },
+                mapsOff = p.getProperty("map.off").orEmpty().split('\n').filter { it.isNotEmpty() }.toSet(),
                 customLayers = LayerCodec.decodeCustom(p.getProperty("online.custom").orEmpty()),
                 wikimapiaKey = p.getProperty("online.wikimapia.token").orEmpty(),
                 onlineOffline = p.getProperty("online.offline")?.toBoolean() ?: false,

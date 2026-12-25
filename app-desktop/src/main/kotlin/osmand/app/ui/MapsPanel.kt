@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Update
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,6 +62,7 @@ import osmand.app.DownloadState
 import osmand.app.InstalledMap
 import osmand.app.MapsManager
 import osmand.bridge.maps.CatalogMap
+import osmand.bridge.maps.MapFolders
 import osmand.bridge.maps.MapKind
 
 private const val BASEMAP = "World_basemap_2.obf.zip"
@@ -69,7 +72,7 @@ private const val BASEMAP = "World_basemap_2.obf.zip"
 fun continentName(key: String) = LocalStrings.current.or("app_continent_$key", key)
 
 @Composable
-fun MapsPanel(manager: MapsManager, onSelectArea: () -> Unit = {}, onSelectMine: () -> Unit = {}, footer: @Composable () -> Unit = {}) {
+fun MapsPanel(manager: MapsManager, off: Set<String>, onOff: (String) -> Unit, onSelectArea: () -> Unit = {}, onSelectMine: () -> Unit = {}, footer: @Composable () -> Unit = {}) {
     val installed by manager.installed.collectAsState()
     val catalog by manager.catalogState.collectAsState()
     val downloads by manager.downloads.collectAsState()
@@ -88,7 +91,7 @@ fun MapsPanel(manager: MapsManager, onSelectArea: () -> Unit = {}, onSelectMine:
 
     Column(Modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(tr("app_tab_installed", installed.size)) })
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(tr("app_tab_installed", installed.distinctBy { it.folder }.size)) })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(tr("shared_string_download")) })
         }
         val hasBasemap = installed.any { it.kind == MapKind.MAP && it.file.name + ".zip" == BASEMAP }
@@ -98,7 +101,7 @@ fun MapsPanel(manager: MapsManager, onSelectArea: () -> Unit = {}, onSelectMine:
         }
         Box(Modifier.weight(1f)) {
             when (tab) {
-                0 -> InstalledList(installed, catalog, downloads, manager, onDelete = { toDelete = it })
+                0 -> InstalledList(installed, catalog, downloads, manager, off, onOff, onDelete = { toDelete = it })
                 else -> RegionCatalog(catalog, installed, downloads, manager, onSelectArea, onSelectMine)
             }
         }
@@ -110,7 +113,7 @@ fun MapsPanel(manager: MapsManager, onSelectArea: () -> Unit = {}, onSelectMine:
         AlertDialog(
             onDismissRequest = { toDelete = null },
             title = { Text(tr("app_delete_map_title")) },
-            text = { Text(tr("app_delete_map_text", m.title, LocalStrings.current.formatSize(m.sizeBytes))) },
+            text = { Text(tr("app_delete_map_text", if (m.own) m.file.name else m.title + " · " + tr(fileKey(m.kind)), LocalStrings.current.formatSize(m.sizeBytes))) },
             confirmButton = {
                 TextButton(onClick = { manager.delete(m); toDelete = null }) { Text(tr("shared_string_delete")) }
             },
@@ -153,6 +156,8 @@ private fun InstalledList(
     catalog: CatalogState,
     downloads: Map<String, DownloadState>,
     manager: MapsManager,
+    off: Set<String>,
+    onOff: (String) -> Unit,
     onDelete: (InstalledMap) -> Unit,
 ) {
     if (installed.isEmpty()) {
@@ -166,16 +171,34 @@ private fun InstalledList(
     }
     val byName = (catalog as? CatalogState.Loaded)?.maps?.associateBy { it.targetPath } ?: emptyMap()
     LazyColumn(Modifier.fillMaxSize()) {
-        items(installed, key = { it.path }) { m ->
+        // карта — папка: её название и глазок, под ними файлы
+        for ((folder, files) in installed.groupBy { it.folder }) {
+          item(key = folder) {
+            ListItem(
+                headlineContent = { Text(if (folder == MapFolders.LOOSE) tr("app_maps_loose") else files.first().title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
+                supportingContent = if (files.first().own || folder == MapFolders.LOOSE) null else ({ Text(continentName(files.first().continent)) }),
+                trailingContent = {
+                    // высоты показывает рельеф, у него свой выключатель
+                    if (files.any { it.kind != MapKind.HEIGHTMAP }) {
+                        val hidden = folder in off
+                        val label = tr(if (hidden) "shared_string_show_on_map" else "app_eye_hide")
+                        Hint(label) { IconButton(onClick = { onOff(folder) }) { Icon(if (hidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, label) } }
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+            )
+          }
+          items(files, key = { it.file.path }) { m ->
             val remote = byName[m.path]
             // Карты выходят раз в недели; запас в сутки — на часовые пояса и время из zip-архива
             val updatable = remote != null && remote.timestamp - m.modified > 24 * 3600_000L
             val dl = remote?.let { downloads[it.fileName] }
             ListItem(
-                headlineContent = { KindTitle(m.title, m.kind) },
+                modifier = Modifier.padding(start = 16.dp),
+                headlineContent = { Text(if (m.own || folder == MapFolders.LOOSE) m.file.name else tr(fileKey(m.kind)), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = {
                     Column {
-                        Text(tr("app_map_line", continentName(m.continent), LocalStrings.current.formatSize(m.sizeBytes), LocalStrings.current.formatDate(m.modified)))
+                        Text(LocalStrings.current.formatSize(m.sizeBytes) + " · " + LocalStrings.current.formatDate(m.modified))
                         if (updatable && dl == null) Text(tr("app_update_available", remote!!.date), color = MaterialTheme.colorScheme.primary)
                         DownloadProgress(dl, onCancel = { remote?.let { manager.cancel(it.fileName) } },
                             onDismiss = { remote?.let { manager.dismissError(it.fileName) } })
@@ -195,6 +218,7 @@ private fun InstalledList(
                 },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
             )
+          }
         }
     }
 }
@@ -239,17 +263,5 @@ private fun DownloadProgress(dl: DownloadState?, onCancel: () -> Unit, onDismiss
         if (dl.queued) LinearProgressIndicator(Modifier.weight(1f)) else LinearProgressIndicator({ dl.progress }, Modifier.weight(1f))
         Text(if (dl.queued) tr("app_queued") else "%d%%".format((dl.progress * 100).toInt()), style = MaterialTheme.typography.labelSmall)
         IconButton(onClick = onCancel, modifier = Modifier.size(28.dp)) { Icon(Icons.Filled.Close, tr("shared_string_cancel"), Modifier.width(18.dp)) }
-    }
-}
-
-/** Название карты; у файла высот — с пометкой «высоты». */
-@Composable
-private fun KindTitle(title: String, kind: MapKind) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (kind != MapKind.MAP) Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.padding(start = 8.dp)) {
-            Text(tr(when (kind) { MapKind.HEIGHTMAP -> "app_kind_heightmap_tag"; MapKind.WIKI -> "app_kind_wiki_tag"; MapKind.ROADS -> "app_kind_roads_tag"; else -> "app_kind_contours_tag" }), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
-        }
     }
 }

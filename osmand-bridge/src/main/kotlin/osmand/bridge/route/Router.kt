@@ -66,9 +66,8 @@ class Router(private val regions: Regions?) {
     }
 
     /** Открыть карты из папки [dir] (повторный вызов — только изменения). */
-    fun setMaps(dir: File) {
-        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".obf") && !f.name.contains(".srtm") && !f.name.contains(".wiki") }
-            .orEmpty().toSet()
+    fun setMaps(dir: File, off: Set<String> = emptySet()) {
+        val files = osmand.bridge.maps.MapFolders.allObfs(dir, off).filter { !it.name.contains(".srtm") && !it.name.contains(".wiki") }.toSet()
         (readers.keys - files).forEach { readers.remove(it)?.close() }
         for (f in files) if (f !in readers) runCatching {
             val r = BinaryMapIndexReader(RandomAccessFile(f, "r"), f)

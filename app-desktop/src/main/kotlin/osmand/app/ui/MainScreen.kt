@@ -113,6 +113,7 @@ import osmand.model.withStatus
 import osmand.app.AppSettings
 import osmand.app.MapController
 import osmand.app.MapsManager
+import osmand.app.toggleMap
 import osmand.app.places.PlacesController
 import osmand.app.i18n.tr
 import osmand.bridge.style.MapStyles
@@ -216,6 +217,7 @@ fun MainScreen(
     val metersPerPixel by map.metersPerPixel.collectAsState()
     val coreError by map.error.collectAsState()
     val installed by maps.installed.collectAsState()
+    val active by maps.active.collectAsState()
     val placesData by places.data.collectAsState()
     val visitsState by places.visits.collectAsState()
     val syncState by places.sync.collectAsState()
@@ -514,7 +516,7 @@ fun MainScreen(
                             poi != null && ll != null && isLineLabel(poi.tags) -> {
                                 val menu = MapPick(pos, poi.lat, poi.lon, poi.name, poiInfo(poi.tags, uiLangNow))
                                 search.lines.pick(osmand.bridge.MercatorMath.x31(ll.second), osmand.bridge.MercatorMath.y31(ll.first),
-                                    upp * 14.0 * density.density, installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file },
+                                    upp * 14.0 * density.density, active.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file },
                                     hint = poi.tags.filterKeys { it in osmand.bridge.search.LinePicker.LINE_TAGS }, hintName = poi.name) { found ->
                                     if (!found) uiScope.launch { pick = menu }
                                 }
@@ -523,7 +525,7 @@ fun MainScreen(
                             wm != null && ll != null -> wmShown = Triple(wm, ll.first, ll.second)
                             // ничего своего и значков — может, река, дорога или тропа: подсветить целиком
                             ll != null -> search.lines.pick(osmand.bridge.MercatorMath.x31(ll.second), osmand.bridge.MercatorMath.y31(ll.first),
-                                upp * 8.0 * density.density, installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file })
+                                upp * 8.0 * density.density, active.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file })
                             else -> {}
                         }
                     }
@@ -635,7 +637,7 @@ fun MainScreen(
             LaunchedEffect(Unit) { maps.loadCatalog() }
 
             // маршрут на карте: участки, точки (перетаскиваемая — там, где мышь)
-            RouteComputer(screen.route, routes, s, installed)
+            RouteComputer(screen.route, routes, s, active)
             val rPlan = screen.route
             LaunchedEffect(rPlan.points, rPlan.legs, rPlan.drag, density.density) {
                 val pts = rPlan.points.toMutableList()
@@ -775,7 +777,7 @@ fun MainScreen(
             // слой «Википедия»: самые важные статьи в видимой области; щелчок — карточка статьи
             val wikiHits by search.wiki.hits.collectAsState()
             val wikiDensity = androidx.compose.ui.platform.LocalDensity.current.density
-            val wikiFiles = remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.WIKI }.map { it.file } }
+            val wikiFiles = remember(active) { active.filter { it.kind == osmand.bridge.maps.MapKind.WIKI }.map { it.file } }
             val wikiLang = LocalStrings.current.locale.language
             LaunchedEffect(s.wikiLayer, wikiFiles, wikiLang) {
                 if (!s.wikiLayer) { search.wiki.clear(); return@LaunchedEffect }
@@ -1090,7 +1092,7 @@ fun MainScreen(
                     width = panelWidth,
                     onResize = ::resizeSide, onResizeEnd = ::resizeSideEnd) {
                     when (p) {
-                        Panel.SEARCH -> SearchPanel(search, screen.search, map, s, installed.map { it.file }, onAddPoint = { f ->
+                        Panel.SEARCH -> SearchPanel(search, screen.search, map, s, active.map { it.file }, onAddPoint = { f ->
                             screen.places.newPoint(f.lat, f.lon, f.name)
                             screen.panel = Panel.MY_PLACES
                         })
@@ -1100,7 +1102,7 @@ fun MainScreen(
                         }
                         Panel.OFFLINE -> OfflinePanel(screen.offline, screen.route, s, map, places)
                         Panel.VISITS -> CleanupPanel(places, map, s, screen.visits, screen.cleanup, onSettings = { f -> settings.value = f(settings.value) })
-                        Panel.MAPS -> MapsPanel(maps, onSelectArea = { screen.areaSelect = true; screen.panel = null }, onSelectMine = {
+                        Panel.MAPS -> MapsPanel(maps, s.mapsOff, onOff = { n -> settings.value = settings.value.toggleMap(n) }, onSelectArea = { screen.areaSelect = true; screen.panel = null }, onSelectMine = {
                             uiScope.launch {
                                 val cat = (maps.catalogState.value as? osmand.app.CatalogState.Loaded)?.maps ?: return@launch
                                 val locs = places.coverage()
@@ -1113,6 +1115,7 @@ fun MainScreen(
                                 maps.setMapsDir(dir)
                                 map.setMapsDir(dir)
                                 routes.mapsChanged(dir)
+                                uiScope.launch { elevation.setDir(dir) }
                             })
                         })
                         Panel.ROUTE -> RoutePanel(screen.route, routes, s, elevation,
@@ -1127,7 +1130,7 @@ fun MainScreen(
                             },
                             onShowPoint = { map.showPoint(it.first, it.second) },
                             extra = {
-                                val obf = remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }
+                                val obf = remember(active) { active.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }
                                 RouteAlongSection(screen.route, search.poi, obf, map, s)
                             })
                         Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
@@ -1160,7 +1163,7 @@ fun MainScreen(
                             },
                             onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true }, elevation = elevation)
                         Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
-                        Panel.LAYERS -> LayersPanel(s, map, search.wikimapia, onChange = { f -> settings.value = f(settings.value) }, onMaps = { screen.panel = Panel.MAPS })
+                        Panel.LAYERS -> LayersPanel(s, map, search.wikimapia, installed.filter { it.own }, onChange = { f -> settings.value = f(settings.value) }, onMaps = { screen.panel = Panel.MAPS })
                         Panel.CONFIGURE_MAP -> {
                             val country by maps.labelCountry.collectAsState()
                             ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) }, country = country,

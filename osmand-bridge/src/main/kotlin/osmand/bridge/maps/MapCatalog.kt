@@ -32,8 +32,8 @@ data class CatalogMap(
 ) {
     /** Имя файла после распаковки: Georgia_asia_2.obf (высоты не упакованы: Heightmap_Georgia_asia.tif). */
     val obfName: String get() = fileName.removeSuffix(".zip")
-    /** Путь готового файла в папке карт: высоты лежат в `geotiff/`, как у OsmAnd. */
-    val targetPath: String get() = if (kind == MapKind.HEIGHTMAP) "$GEOTIFF_DIR/$obfName" else obfName
+    /** Путь готового файла в папке карт: у региона своя папка (см. [MapFolders]). */
+    val targetPath: String get() = "${MapFolders.nameFor(fileName)}/$obfName"
     val zipped: Boolean get() = fileName.endsWith(".zip")
     /** Регион по-OsmAnd'овски (download name): russia_voronezh_asia. */
     val regionKey: String get() = MapCatalog.regionKey(fileName)
@@ -45,10 +45,6 @@ data class CatalogMap(
             MapKind.ROADS -> "road=yes"
             MapKind.MAP -> "standard=yes"
         }) + "&file=$fileName"
-
-    companion object {
-        const val GEOTIFF_DIR = "geotiff"
-    }
 }
 
 /**
@@ -148,13 +144,10 @@ class MapCatalog(private val cacheFile: File) {
         }
 
         /** «Russia_voronezh_asia_2.wiki.obf.zip», «Heightmap_Russia_voronezh_asia.tif» → «russia_voronezh_asia». */
-        fun regionKey(fileName: String): String = fileName.removeSuffix(".zip").removeSuffix(".obf")
-            .removeSuffix(".srtm").removeSuffix(".wiki").removeSuffix(".road").removeSuffix(".tif")
-            .removePrefix("Heightmap_").removeSuffix("_2").lowercase()
+        fun regionKey(fileName: String): String = MapFolders.nameFor(fileName).lowercase()
 
         fun describe(fileName: String): Pair<String, String> {
-            val base = fileName.removeSuffix(".zip").removeSuffix(".obf").removeSuffix(".srtm").removeSuffix(".wiki").removeSuffix(".road").removeSuffix(".tif")
-                .removePrefix("Heightmap_").removeSuffix("_2")
+            val base = MapFolders.nameFor(fileName)
             val parts = base.split('_')
             val last = parts.last().lowercase()
             val continent = last.takeIf { it in CONTINENTS }

@@ -24,6 +24,8 @@ data class TileSource(
     val tilePx: Int = 256,
     /** Карта из файла на диске: в сеть за ней не ходим. */
     val file: TileFileSpec? = null,
+    /** Откуда брать картинку, которой в этом источнике нет: та же карта на другие места. */
+    val fallback: TileSource? = null,
 ) {
     /** Адрес тайла; {-y} — счёт строк снизу (TMS), {w} — номер сервера Викимапии. */
     fun urlOf(z: Int, x: Int, y: Int): String = url.replace("{z}", "$z").replace("{x}", "$x").replace("{y}", "$y")
@@ -37,8 +39,9 @@ data class TileSource(
     }
 }
 
-/** Кэш тайлов источника на диске; ядро карты не нужно. */
+/** Кэш тайлов источника (и запасных, у каждого своя папка) на диске; ядро карты не нужно. */
 class TileCache(private val source: TileSource, private val cacheDir: File) {
+    private val next = source.fallback?.let { TileCache(it, cacheDir) }
     /** Сколько тайлов скачано и сколько не удалось (для подсказки в интерфейсе). */
     val downloaded = AtomicLong(); val failed = AtomicLong()
 
@@ -61,7 +64,8 @@ class TileCache(private val source: TileSource, private val cacheDir: File) {
                 if (!tmp.renameTo(f)) { f.delete(); if (!tmp.renameTo(f)) tmp.delete() }
             }
         } ?: old.also { failed.incrementAndGet() }
-        return b?.takeIf { it.isNotEmpty() }
+        // пусто — здесь такой картинки нет; не получилось скачать (null) — к запасному не идём, иначе карта пойдёт пятнами
+        return if (b != null && b.isEmpty()) next?.bytes(z, x, y, cacheOnly) else b
     }
 
     companion object {

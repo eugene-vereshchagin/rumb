@@ -64,6 +64,8 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         initialCamera = settings.camera,
         onFrame = ::onFrame,
         target = buffers,
+        mapsOff = settings.mapsOff,
+        indexCacheDir = java.io.File(AppPaths.cacheDir, "obf-index"),
         onError = { t ->
             osmand.model.log.Log.e("map", "ошибка ядра карты", t)
             _error.value = t.message ?: t.toString()
@@ -138,6 +140,7 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     /** Рельеф (объёмный и цветной слой) по файлам высот папки карт. */
     fun setTerrain(t: osmand.bridge.Terrain) = osmand.model.log.Log.i("map", "рельеф: $t").let { thread.post { setTerrain(t, File(AppPaths.cacheDir, "geotiff-render")) } }
     /** Слои над картой, снизу вверх; тайлы кэшируются в `<cache>/tiles`. */
+    fun setMapsOff(off: Set<String>) { thread.post { setMapsOff(off) } }
     fun setMapLabels(on: Boolean) { thread.post { setMapLabels(on) } }
     fun setLayers(l: List<osmand.bridge.MapLayer>, offline: Boolean) { thread.post { setLayers(l, AppPaths.tilesDir, offline) } }
     /** Перечитать папку карт (после скачивания или удаления). */

@@ -61,6 +61,7 @@ import osmand.app.shownLayers
 import osmand.app.withLayer
 import osmand.app.withOsmandMap
 import osmand.app.withSecondMap
+import osmand.app.toggleMap
 import osmand.app.withLayerOpacity
 import osmand.app.withoutCustomLayer
 import osmand.bridge.MercatorMath
@@ -79,7 +80,8 @@ internal fun LayerInfo.title(t: Strings) = name ?: t(nameKey!!)
  * у выбранного и включённого под именем появляется прозрачность.
  */
 @Composable
-fun LayersPanel(s: AppSettings, map: MapController, wikimapia: osmand.app.search.Wikimapia, onChange: ((AppSettings) -> AppSettings) -> Unit, onMaps: () -> Unit) {
+fun LayersPanel(s: AppSettings, map: MapController, wikimapia: osmand.app.search.Wikimapia, own: List<osmand.app.InstalledMap>,
+                onChange: ((AppSettings) -> AppSettings) -> Unit, onMaps: () -> Unit) {
     val t = LocalStrings.current
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
@@ -108,6 +110,12 @@ fun LayersPanel(s: AppSettings, map: MapController, wikimapia: osmand.app.search
                 modifier = Modifier.padding(start = 8.dp)) { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_file")) }
             if (kind == LayerKind.TERRAIN) LayerRow(t("app_quick_peaks"), t("app_peaks_descr"), s.peakFlags, choice = false) { onChange { it.copy(peakFlags = !it.peakFlags) } }
             if (kind == LayerKind.TERRAIN) TextButton(onClick = onMaps, modifier = Modifier.padding(start = 8.dp)) { Text(t("app_layers_terrain_get")) }
+        }
+        if (own.isNotEmpty()) {
+            SectionDivider()
+            SectionTitle(t("app_layers_own"))
+            for (m in own.distinctBy { it.folder }) LayerRow(m.title, t(if (osmand.bridge.maps.MapFolders.styleOf(m.file.parentFile) != null) "app_layers_own_styled" else "app_layers_own_plain"),
+                on = m.folder !in s.mapsOff, choice = false) { onChange { it.toggleMap(m.folder) } }
         }
         SectionDivider()
         SwitchRow(t("app_online_offline"), t("app_online_offline_descr"), checked = s.onlineOffline) { v -> onChange { it.copy(onlineOffline = v) } }

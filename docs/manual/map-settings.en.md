@@ -30,7 +30,11 @@ Menu → {ui:app_layers} (or the quick settings button on the map). Everything t
 
 {{< shot file="map-layers" title="Map layers" >}}Satellite chosen; the names come from the OsmAnd map, your points are on top.{{< /shot >}}
 
-- **{ui:app_layers_base}.** {ui:app_layer_osmand} is your downloaded maps, no internet needed. Instead of it you can choose satellite images (Esri, Sentinel-2) or an online map: Soviet General Staff maps (1 km and 500 m), OpenTopoMap, Esri Topo, OpenStreetMap, OSM Humanitarian, CyclOSM, ÖPNVKarte. To go back, choose {ui:app_layer_osmand} again.
+{{< shot file="general-staff-3d" title="A General Staff map in 3D" >}}A Soviet General Staff map over 3D terrain, with peak flags. The Main Caucasian Range.{{< /shot >}}
+
+{{< shot file="peaks" title="{ui:app_quick_peaks}" >}}The same mountains on the OsmAnd map: flags with the height and name.{{< /shot >}}
+
+- **{ui:app_layers_base}.** {ui:app_layer_osmand} is your downloaded maps, no internet needed. Instead of it you can choose satellite images (Esri, Sentinel-2) or an online map: General Staff maps (1 km everywhere, 500 m and 250 m in places; where there is no sheet, the OsmAnd map shows through), OpenTopoMap, Esri Topo, OpenStreetMap, OSM Humanitarian, CyclOSM, ÖPNVKarte. To go back, choose {ui:app_layer_osmand} again.
 - **{ui:app_layers_second}** puts one more map, half transparent, over the chosen one: for example, OpenStreetMap over a General Staff map.
 - **{ui:app_layers_lines}.** The eye turns each one on and off: Wikimapia outlines and names, public GPS tracks, hiking, cycling and horse routes, ski pistes, railways, sea marks; below them, hillshade, slope and colour by height from downloaded files. Each has its own transparency. Your points and tracks are always on top.
 - **Wikimapia.** The image does not name every place. With a free key ({ui:app_wikimapia_key_enter} under the layer) you see the name when you point at a place, and a click opens its description with a photo. It works once the map is close enough; what you have viewed is saved to disk. The key is stored only on this computer.
@@ -39,6 +43,22 @@ Menu → {ui:app_layers} (or the quick settings button on the map). Everything t
 - {ui:app_layer_add} takes any map with an address like `https://…/{z}/{x}/{y}.png`; use `{-y}` if rows are counted from the bottom.
 
 No layer needs a key or registration. Images are downloaded only for the place on the screen, saved to disk and then visible offline; after 30 days they are refreshed when there is a chance. {ui:app_online_offline} shows only what is saved. The same place shows how much space is used and has {ui:app_layers_cache_clear}. Whose maps they are is written in the bottom right corner. Each [profile](/docs/driving/) has its own layers.
+
+## Your own OsmAnd maps {#own}
+
+A map is a folder inside the maps folder. It holds one or more `.obf` files and, if you want a look of its own, a `.render.xml` style (OsmAnd style format). The folder name is the map name:
+
+```
+My places/
+    places.obf
+    style.render.xml
+```
+
+It is picked up at the next start and appears at the bottom of “Map layers”, under {ui:app_layers_own}: the eye removes it from the map, search and routing, while the files stay. Downloaded regions are kept in folders too and can be switched off with the eye in the list of installed maps. Terrain has its own switch.
+
+Loose `.obf` and height files in the maps folder are moved into folders at start.
+
+A map with a style is drawn above all layers, satellite included. Without a style it is drawn as part of the OsmAnd map.
 
 ## A basemap for the phone without internet {#offline}
 
@@ -54,5 +74,7 @@ On the phone: Rumb menu → “Import map from file” → choose the file in me
 ## Everything else {#other}
 
 Map style (all OsmAnd styles and {ui:app_style_road}), day and night, terrain ({ui:relief_3d} with vertical exaggeration up to ×5 and shadows), {ui:rendering_attr_contourLines_name} and {ui:show_borders_of_downloaded_maps} are OsmAnd settings, carried over as they are. Terrain and contour files are downloaded in [“Maps”](/docs/maps-download/).
+
+{{< shot file="terrain-ridge" title="{ui:relief_3d}" >}}The Main Caucasian Range, Dombay and Teberda: an offline map with terrain and shadows.{{< /shot >}}
 
 {{< see-also "features#desktop" "docs/search" "docs/maps-download" >}}
