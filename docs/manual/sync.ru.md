@@ -12,7 +12,7 @@ weight: 120
 
 ## Подключить {#connect}
 
-{ui:shared_string_settings} → «Синхронизация».
+{ui:app_my_data} → {ui:app_sync}.
 
 {{< shot file="sync" title="Синхронизация" >}}{{< /shot >}}
 

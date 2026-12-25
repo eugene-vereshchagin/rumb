@@ -136,6 +136,7 @@ enum class Panel(val titleKey: String, val perProfile: Boolean = false) {
     CONFIGURE_SCREEN("app_cfg_screen_title", perProfile = true),
     POINTS_SETTINGS("app_cfg_points_title"),
     SYNC("app_sync"),
+    LOCATION("app_cfg_location"),
     SETTINGS("app_cfg_app_title"),
 }
 
@@ -347,21 +348,22 @@ fun MainScreen(
                 MenuItem(tr("app_osm_notes"), Icons.Filled.EditNote, tr("app_menu_notes_hint"), osmNotesList.count { it.sentId == null }.takeIf { it > 0 }?.toString(),
                     screen.panel == Panel.OSM_NOTES) { open(Panel.OSM_NOTES) }
                 MenuItem(tr("app_import_osmand"), Icons.Filled.FileDownload, tr("app_menu_import_hint")) { closeMenu(); screen.importOpen = true }
+                // не отправлено на сервер — число записей
+                MenuItem(tr("app_sync"), Icons.Filled.Sync, tr("app_menu_sync_hint"), syncState.status?.takeIf { it.remote != null && it.ahead > 0 }?.let { "↑${it.ahead}" },
+                    screen.panel == Panel.SYNC) { open(Panel.SYNC) }
                 MenuSection(tr("app_menu_map"))
+                val profile = tr(s.profile.titleKey)
                 MenuItem(tr("app_layers"), Icons.Filled.Layers, tr("app_menu_layers_hint"), s.layers.count { it.on }.takeIf { it > 0 }?.toString(), screen.panel == Panel.LAYERS) { open(Panel.LAYERS) }
+                MenuItem(tr("app_cfg_map"), Icons.Filled.Palette, tr("app_menu_cfg_map_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_MAP) { open(Panel.CONFIGURE_MAP) }
                 MenuItem(tr("app_route"), Icons.Filled.Directions, tr("app_menu_route_hint"), selected = screen.panel == Panel.ROUTE) { open(Panel.ROUTE) }
                 MenuItem(tr("app_measure"), Icons.Filled.Straighten, "Ctrl+M", selected = screen.measure.active) { closeMenu(); screen.panel = null; screen.measure.toggle() }
                 MenuItem(tr("app_regions"), Icons.Filled.Map, tr("app_menu_maps_hint"), "${installed.size}", screen.panel == Panel.MAPS) { open(Panel.MAPS) }
                 MenuItem(tr("app_offline"), Icons.Filled.PhoneAndroid, tr("app_menu_offline_hint"), screen.offline.job?.let { "${screen.offline.progress * 100 / it.total.coerceAtLeast(1)} %" },
                     screen.panel == Panel.OFFLINE) { open(Panel.OFFLINE) }
                 MenuSection(tr("shared_string_settings"))
-                val profile = tr(s.profile.titleKey)
-                MenuItem(tr("app_cfg_map"), Icons.Filled.Palette, tr("app_menu_cfg_map_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_MAP) { open(Panel.CONFIGURE_MAP) }
-                MenuItem(tr("app_cfg_screen"), Icons.Filled.Dashboard, tr("app_menu_cfg_screen_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_SCREEN) { open(Panel.CONFIGURE_SCREEN) }
                 MenuItem(tr("app_cfg_points"), Icons.Filled.Tune, tr("app_menu_cfg_points_hint"), selected = screen.panel == Panel.POINTS_SETTINGS) { open(Panel.POINTS_SETTINGS) }
-                // не отправлено на сервер — число записей
-                MenuItem(tr("app_sync"), Icons.Filled.Sync, tr("app_menu_sync_hint"), syncState.status?.takeIf { it.remote != null && it.ahead > 0 }?.let { "↑${it.ahead}" },
-                    screen.panel == Panel.SYNC) { open(Panel.SYNC) }
+                MenuItem(tr("app_cfg_location"), Icons.Filled.MyLocation, tr("app_menu_cfg_location_hint") + " · " + profile, selected = screen.panel == Panel.LOCATION) { open(Panel.LOCATION) }
+                MenuItem(tr("app_cfg_screen"), Icons.Filled.Dashboard, tr("app_menu_cfg_screen_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_SCREEN) { open(Panel.CONFIGURE_SCREEN) }
                 MenuItem(tr("app_cfg_app"), Icons.Filled.Settings, tr("app_menu_cfg_app_hint"), selected = screen.panel == Panel.SETTINGS) { open(Panel.SETTINGS) }
                 HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
                 MenuItem(tr("app_report_title"), Icons.Filled.BugReport) { report = true; closeMenu() }
@@ -718,7 +720,7 @@ fun MainScreen(
                             onStart = { record.start() }, onPause = { record.pause() }, onResume = { record.resume() },
                             onStop = { save, name -> record.stop(save, name); screen.recordOpen = false },
                             onChange = { f -> settings.value = f(settings.value) },
-                            onLocationSettings = { screen.recordOpen = false; open(Panel.SETTINGS) })
+                            onLocationSettings = { screen.recordOpen = false; open(Panel.LOCATION) })
                     }
                 }
             }
@@ -1070,13 +1072,21 @@ fun MainScreen(
                             screen.panel = Panel.MY_PLACES
                         })
                         Panel.OFFLINE -> OfflinePanel(screen.offline, screen.route, s, map, places)
-                        Panel.VISITS -> CleanupPanel(places, map, s, screen.visits, screen.cleanup)
+                        Panel.VISITS -> CleanupPanel(places, map, s, screen.visits, screen.cleanup, onSettings = { f -> settings.value = f(settings.value) })
                         Panel.MAPS -> MapsPanel(maps, onSelectArea = { screen.areaSelect = true; screen.panel = null }, onSelectMine = {
                             uiScope.launch {
                                 val cat = (maps.catalogState.value as? osmand.app.CatalogState.Loaded)?.maps ?: return@launch
                                 val locs = places.coverage()
                                 withContext(Dispatchers.Default) { maps.selectPlaces(locs, cat) }
                             }
+                        }, footer = {
+                            HorizontalDivider()
+                            MapsFolder(s, installed.size, onMapsDir = { dir ->
+                                settings.value = settings.value.copy(mapsDir = dir)
+                                maps.setMapsDir(dir)
+                                map.setMapsDir(dir)
+                                routes.mapsChanged(dir)
+                            })
                         })
                         Panel.ROUTE -> RoutePanel(screen.route, routes, s, elevation,
                             onChange = { f -> settings.value = f(settings.value) },
@@ -1129,23 +1139,12 @@ fun MainScreen(
                             ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) }, country = country,
                                 countries = { maps.regions.value?.countries().orEmpty() }, regionName = { id -> maps.regions.value?.byId(id)?.name ?: id }, onLayers = { screen.panel = Panel.LAYERS })
                         }
-                        Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, placesData.groups.filter { !it.deleted && it.from == null }, onChange = { f -> settings.value = f(settings.value) })
+                        Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.OSM_NOTES -> OsmNotesPanel(osmNotes, map)
                         Panel.SHARED -> SharedPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
                         Panel.SYNC -> SyncPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
-                        Panel.SETTINGS -> SettingsPanel(
-                            settings = s,
-                            installedCount = installed.size,
-                            onChange = { f -> settings.value = f(settings.value) },
-                            onMapsDir = { dir ->
-                                settings.value = settings.value.copy(mapsDir = dir)
-                                maps.setMapsDir(dir)
-                                map.setMapsDir(dir)
-                                routes.mapsChanged(dir)
-                            },
-                            tracks = placesData.tracks,
-                            location = loc,
-                        )
+                        Panel.LOCATION -> LocationPanel(s, placesData.tracks, loc, onChange = { f -> settings.value = f(settings.value) })
+                        Panel.SETTINGS -> SettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
                     }
                 }
             }

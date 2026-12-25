@@ -67,6 +67,8 @@ class VisitsSelection {
     var shown by mutableStateOf<Suggestion?>(null)
     /** Показывать: null — всё, true — только смену статуса, false — только журнал. */
     var statusOnly by mutableStateOf<Boolean?>(null)
+    /** Вместо предложений — правила. */
+    var rulesOpen by mutableStateOf(false)
 
     fun checked(s: Suggestion) = marks[s.key] ?: s.confident
 }
@@ -76,7 +78,7 @@ class VisitsSelection {
  * визит в журнал. Само ничего не меняется: галочки, «Применить», «Отклонить», отмена.
  */
 @Composable
-fun VisitsPanel(places: PlacesController, map: MapController, s: AppSettings, sel: VisitsSelection) {
+fun VisitsPanel(places: PlacesController, map: MapController, s: AppSettings, sel: VisitsSelection, onSettings: ((AppSettings) -> AppSettings) -> Unit) {
     val t = LocalStrings.current
     val st by places.visits.collectAsState()
     val data by places.data.collectAsState()
@@ -87,14 +89,21 @@ fun VisitsPanel(places: PlacesController, map: MapController, s: AppSettings, se
         Text(t("app_visits_descr"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp))
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { places.checkVisits() }, enabled = !st.running) {
+            OutlinedButton(onClick = { sel.rulesOpen = false; places.checkVisits() }, enabled = !st.running) {
                 Text(t(if (st.checked) "app_visits_recheck" else "app_visits_check"))
             }
+            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = { sel.rulesOpen = !sel.rulesOpen }) { Text(t(if (sel.rulesOpen) "app_visits_rules_close" else "app_visits_rules")) }
             Spacer(Modifier.width(12.dp))
             if (st.running) Text(t("app_visits_progress", st.done, st.total), style = MaterialTheme.typography.bodySmall)
         }
         if (st.running) LinearProgressIndicator(progress = { if (st.total == 0) 0f else st.done / st.total.toFloat() },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+
+        if (sel.rulesOpen) {
+            VisitRules(s, data.groups.filter { !it.deleted && it.from == null }, onSettings)
+            return@Column
+        }
 
         st.undo?.let { u ->
             Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),

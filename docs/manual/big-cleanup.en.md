@@ -17,7 +17,7 @@ The {ui:app_visits_check} button goes through recorded tracks (a new recording i
 - A rejected suggestion is not offered again for the same track.
 - The status only goes up; the point's log gets “Was nearby” with a link to the track.
 
-Folders where any visit means “visited” right away (stops, overnight stays) — {ui:shared_string_settings} → {ui:app_cfg_points} → “Visit means “visited””.
+Folders where any visit means “visited” right away (stops, overnight stays) — the {ui:app_cleanup_visits} tab → {ui:app_visits_rules} → “Visit means “visited””.
 
 ## Duplicates {#duplicates}
 

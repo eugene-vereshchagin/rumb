@@ -6,9 +6,18 @@ weight: 140
 
 ## Where things are {#where}
 
-{ui:shared_string_settings} in the menu: {ui:app_cfg_map}, {ui:app_cfg_screen}, {ui:app_cfg_points}, {ui:app_sync}, “App”. {ui:app_cfg_map} and {ui:app_cfg_screen} belong to the [profile](/docs/driving/#profiles), and the profile name is shown. “App” is shared, except the “Profile “…”” section (orientation, your position, auto zoom, screen stays on), the theme, units and coordinate format: they belong to the profile too. {ui:app_cfg_points} — showing points and tracks, icon size, the status of a new point, the hover hint, how to highlight your points, the {ui:app_visits} rules.
+{ui:shared_string_settings} in the menu:
 
-{ui:units_and_formats} (in “App”): coordinates DD, DM, DMS, UTM, MGRS, OLC; length units.
+- {ui:app_cfg_points} — showing points and tracks, icon size, the status of a new point, the hover hint, how to highlight your points.
+- {ui:app_cfg_location} — the [source](/docs/driving/#location), map rotation, your position on the screen, auto zoom, screen stays on.
+- {ui:app_cfg_screen} — [widgets and buttons on the map](/docs/screen-and-buttons/).
+- {ui:app_cfg_app} — language, theme, units, proxy.
+
+The rest is next to what it controls: the map style is in {ui:app_menu_map} → {ui:app_cfg_map}, the {ui:app_visits} rules in {ui:app_cleanup}, the maps folder in {ui:app_regions}, the store in {ui:app_sync}.
+
+Each [profile](/docs/driving/#profiles) has its own {ui:app_cfg_map}, {ui:app_cfg_screen}, driving, theme, units and coordinate format.
+
+{ui:units_and_formats} ({ui:app_cfg_app}): coordinates DD, DM, DMS, UTM, MGRS, OLC; length units.
 
 ## Folders on disk {#folders}
 
@@ -19,7 +28,7 @@ weight: 140
 | Base layer and track cache | `~/.cache/rumb` | `Caches/rumb` |
 | Logs | `~/.local/state/rumb` | `Logs/rumb` |
 
-The maps and store folders can be changed in “App”; a new store folder takes effect after a restart. Settings survive a restart — a test checks this for every field.
+The maps folder can be changed at the bottom of {ui:app_regions}, the store folder in {ui:app_sync}; a new store folder takes effect after a restart. Settings survive a restart — a test checks this for every field.
 
 ## Report a problem {#report}
 

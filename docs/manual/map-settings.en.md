@@ -6,7 +6,7 @@ weight: 50
 
 ## Label language {#labels}
 
-The {ui:map_locale} button in “Quick buttons” (Ctrl+L), or {ui:shared_string_settings} → {ui:app_cfg_map}, the first section: a language from the OsmAnd list, Latin script where there is no translation, and the local name next to it if you like.
+The {ui:map_locale} button in “Quick buttons” (Ctrl+L), or {ui:app_menu_map} → {ui:app_cfg_map}, the first section: a language from the OsmAnd list, Latin script where there is no translation, and the local name next to it if you like.
 
 {{< shot file="map-settings" title="Map settings" >}}At the top, the map language and the rules by country; below, the style and the other settings.{{< /shot >}}
 

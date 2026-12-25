@@ -99,7 +99,7 @@ class CleanupSelection {
  * уходит из списка, карта переходит к следующему, последнее действие можно отменить.
  */
 @Composable
-fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, visits: VisitsSelection, sel: CleanupSelection) {
+fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, visits: VisitsSelection, sel: CleanupSelection, onSettings: ((AppSettings) -> AppSettings) -> Unit) {
     val t = LocalStrings.current
     val data by places.data.collectAsState()
     val vst by places.visits.collectAsState()
@@ -135,7 +135,7 @@ fun CleanupPanel(places: PlacesController, map: MapController, s: AppSettings, v
         }
         HorizontalDivider()
         when (sel.tab) {
-            0 -> VisitsPanel(places, map, s, visits)
+            0 -> VisitsPanel(places, map, s, visits, onSettings)
             1 -> DuplicatesTab(places, map, s, data, pairs, sel)
             2 -> ImportSortTab(places, map, data, folders, sel)
             3 -> StopsTab(places, map, s, data, stops, sel)

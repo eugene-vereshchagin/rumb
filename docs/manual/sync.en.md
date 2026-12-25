@@ -12,7 +12,7 @@ Every point is a separate file, not a line in a shared group file as in OsmAnd. 
 
 ## Connect {#connect}
 
-{ui:shared_string_settings} → “Sync”.
+{ui:app_my_data} → {ui:app_sync}.
 
 {{< shot file="sync" title="Sync" >}}{{< /shot >}}
 

@@ -26,7 +26,7 @@ weight: 65
 
 ## Откуда местоположение {#location}
 
-{ui:shared_string_settings} → {ui:app_cfg_app} → источник:
+{ui:shared_string_settings} → {ui:app_cfg_location} → источник:
 
 - **gpsd** — если он уже работает;
 - **NMEA по сети** — приложения на телефоне, которые раздают GPS по Wi-Fi (например, gpsdRelay);

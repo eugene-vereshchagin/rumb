@@ -200,7 +200,6 @@ fun SyncPanel(places: PlacesController, s: AppSettings, onChange: ((AppSettings)
                 }
             }
             repoError?.let { Text(t("app_error", it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            Text(t("app_sync_store", places.storePath), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         // 3. Состояние и синхронизация
@@ -237,5 +236,8 @@ fun SyncPanel(places: PlacesController, s: AppSettings, onChange: ((AppSettings)
             if (st.running || busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
         SwitchRow(t("app_sync_auto"), t("app_sync_auto_descr"), checked = s.autoSync) { v -> onChange { it.copy(autoSync = v) } }
+        SectionDivider()
+        StoreFolder(s, onChange)
+        androidx.compose.foundation.layout.Spacer(Modifier.padding(12.dp))
     }
 }

@@ -26,7 +26,7 @@ Built on top of the standard OsmAnd style, not from scratch: the standard one is
 
 ## Where the location comes from {#location}
 
-{ui:shared_string_settings} → {ui:app_cfg_app} → source:
+{ui:shared_string_settings} → {ui:app_cfg_location} → source:
 
 - **gpsd** — if it is already running;
 - **NMEA over the network** — phone apps that share GPS over Wi-Fi (for example, gpsdRelay);
