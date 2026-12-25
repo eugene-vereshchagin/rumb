@@ -38,16 +38,19 @@ fun PeaksOnMap(svc: PeakService, map: MapController, files: List<File>, s: AppSe
     }
     val feet = s.units == LengthUnits.MI_FT
     LaunchedEffect(peaks, px, feet) {
-        if (peaks.isEmpty()) { svc.shown = emptyList(); map.setLayer("peaks", emptyList(), emptyList(), ORDER); return@LaunchedEffect }
+        // один список на весь проход: peaks — живое состояние, новый поиск может сменить его между
+        // расчётом мест на экране и раскладкой
+        val list = peaks
+        if (list.isEmpty()) { svc.shown = emptyList(); map.setLayer("peaks", emptyList(), emptyList(), ORDER); return@LaunchedEffect }
         fun text(p: Peak) = "%.0f".format(t.locale, if (feet) p.ele / 0.3048 else p.ele)
         var last: List<MapPointMarker>? = null
         combine(map.camera, map.settled) { _, _ -> }.debounce(350).collect {
             val at = CompletableDeferred<List<Pair<Float, Float>?>>()
-            map.project(peaks.map { it.hit.lat to it.hit.lon }) { at.complete(it) }
+            map.project(list.map { it.hit.lat to it.hit.lon }) { at.complete(it) }
             val pos = at.await()
             val marks = withContext(Dispatchers.Default) {
                 val lift = 16 * px
-                val flags = peakLayout(peaks, pos, map.widthPx.toFloat(), map.heightPx.toFloat(), lift) { p, named -> MarkerIcons.flagSize(text(p), p.hit.name.takeIf { named }, px) }
+                val flags = peakLayout(list, pos, map.widthPx.toFloat(), map.heightPx.toFloat(), lift) { p, named -> MarkerIcons.flagSize(text(p), p.hit.name.takeIf { named }, px) }
                 svc.shown = flags
                 flags.mapIndexed { i, f -> MapPointMarker(3_000_000 + i, f.peak.hit.lat, f.peak.hit.lon, MarkerIcons.flag(text(f.peak), f.peak.hit.name.takeIf { f.named }, px, lift)) }
             }
