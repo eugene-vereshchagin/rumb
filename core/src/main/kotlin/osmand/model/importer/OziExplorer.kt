@@ -96,9 +96,9 @@ object OziExplorer {
     private val ISO = DateTimeFormatter.ISO_INSTANT
 
     /** Трек — в GPX 1.1 (UTF-8). */
-    fun toGpx(t: Track): String = buildString {
+    fun toGpx(t: Track, creator: String = "Rumb (OziExplorer .plt)"): String = buildString {
         append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-        append("<gpx version=\"1.1\" creator=\"Rumb (OziExplorer .plt)\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+        append("<gpx version=\"1.1\" creator=\"").append(creator).append("\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
         append("  <trk>\n    <name>").append(esc(t.name)).append("</name>\n")
         for (seg in t.segments) {
             append("    <trkseg>\n")

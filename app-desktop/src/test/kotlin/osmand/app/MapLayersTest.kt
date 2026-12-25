@@ -83,6 +83,18 @@ class MapLayersTest {
     }
 
     @Test
+    fun mapFromFileSurvivesSaving() {
+        val file = CustomLayer("my-2", "Яндекс, спутник", "", osmand.bridge.TileFileSpec("/карты/a b;c.sqlitedb", 3, 17, 512, ellipsoid = true))
+        val url = CustomLayer("my-1", "По адресу", "https://a.b/{z}/{x}/{y}.png")
+        val back = LayerCodec.decodeCustom(LayerCodec.encodeCustom(listOf(url, file)))
+        assertEquals(listOf(url, file), back)
+        val s = base.copy(customLayers = back).withLayer("my-2", true)
+        assertEquals(file.file, s.mapLayers().single().tiles?.file)
+        // готовый файл заново не скачиваем
+        assertEquals(0, s.layerCatalog().first { it.id == "my-2" }.offlineTiles)
+    }
+
+    @Test
     fun oldSettingsMove() {
         val a = reload("map.online" to "esri-sat", "map.onlineOverlay" to "false", "map.terrain.overlay" to "SLOPE", "map.terrain.opacity" to "0.35")
         assertEquals(listOf(LayerState("slope", 0.35f), LayerState("esri-sat", 1f)), a.layers)

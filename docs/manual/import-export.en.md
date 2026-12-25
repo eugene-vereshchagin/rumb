@@ -1,6 +1,6 @@
 ---
 title: "Import, export and photos"
-description: "Importing from OsmAnd and other people's files (GPX, OziExplorer, Garmin) into “Import/…”, exporting to GPX and KML, photos onto the map."
+description: "Importing from OsmAnd and other people's files (GPX, KML, OziExplorer, Garmin) into “Import/…”, exporting to GPX and KML, photos onto the map."
 weight: 100
 ---
 
@@ -9,7 +9,9 @@ weight: 100
 {ui:app_my_data} → {ui:app_import_osmand} (or the import icon in “Points and tracks”); the window has {ui:app_import_mode_osmand} or {ui:app_import_friend}:
 
 - **From OsmAnd** — the OsmAnd data folder (a phone backup or the osmand folder with favorites and tracks): favourites become points, GPX files become tracks.
-- **File from a friend** — GPX, OziExplorer (.plt, .wpt), Garmin (.gdb, .fit, .tcx — if GPSBabel is installed); a file or a folder with subfolders. The same point from two formats becomes one.
+- **File from a friend** — GPX, KML and KMZ (Google Earth, My Maps), OziExplorer (.plt, .wpt), Garmin (.gdb, .fit, .tcx — if GPSBabel is installed); a file or a folder with subfolders. The same point from two formats becomes one.
+
+From KML come points, lines, recorded tracks and polygon outlines (as lines); folders are kept. Colours, icons and pictures are not carried over, and a file that only links to data on the internet cannot be read.
 
 Everything imported goes into “Import/<subfolder>”: the dialog suggests the subfolder from the source name. Sort it in the [{ui:app_cleanup_import} tab of {ui:app_cleanup}](/docs/big-cleanup/#import).
 

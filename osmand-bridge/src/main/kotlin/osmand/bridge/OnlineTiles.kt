@@ -22,6 +22,8 @@ data class TileSource(
     val transparent: Boolean = false,
     /** Сторона картинки в пикселях. */
     val tilePx: Int = 256,
+    /** Карта из файла на диске: в сеть за ней не ходим. */
+    val file: TileFileSpec? = null,
 ) {
     /** Адрес тайла; {-y} — счёт строк снизу (TMS), {w} — номер сервера Викимапии. */
     fun urlOf(z: Int, x: Int, y: Int): String = url.replace("{z}", "$z").replace("{x}", "$x").replace("{y}", "$y")
@@ -72,10 +74,26 @@ class TileCache(private val source: TileSource, private val cacheDir: File) {
  * Тайлы из сети с кэшем на диске (`<cacheDir>/<id>/<z>/<x>/<y>`): ядро просит тайл — берём из
  * кэша, нет — качаем (если [offline] не включён). Как TileSourceProxyProvider в OsmAnd для Android.
  */
-class OnlineTileProvider(private val source: TileSource, cacheDir: File, @Volatile var offline: Boolean) :
-    interface_ImageMapLayerProvider() {
+class OnlineTileProvider(private val source: TileSource, private val cacheDir: File, @Volatile var offline: Boolean) :
+    interface_ImageMapLayerProvider(), AutoCloseable {
 
     private val cache = TileCache(source, cacheDir)
+    private var opened: TileFile? = null
+    private var retryAt = 0L
+    private var closed = false
+
+    /** Файл карты; не открылся (флешку вынули) — пробуем снова не чаще раза в 5 с. */
+    @Synchronized
+    private fun tileFile(spec: TileFileSpec): TileFile? {
+        if (opened == null && !closed && System.currentTimeMillis() >= retryAt) {
+            opened = runCatching { TileFile.open(File(spec.path), cacheDir) }.getOrNull()
+            if (opened == null) retryAt = System.currentTimeMillis() + 5000
+        }
+        return opened
+    }
+
+    @Synchronized
+    override fun close() { closed = true; opened?.close(); opened = null }
 
     override fun getDesiredStubsStyle(): MapStubStyle = MapStubStyle.Unspecified
     override fun getMinZoom(): ZoomLevel = ZoomLevel.swigToEnum(source.minZoom)
@@ -92,8 +110,12 @@ class OnlineTileProvider(private val source: TileSource, cacheDir: File, @Volati
 
     override fun obtainImageData(request: IMapTiledDataProvider.Request, out: SWIGTYPE_p_QByteArray): Long {
         val z = request.zoom.swigValue(); val x = request.tileId.x; val y = request.tileId.y
-        val b = cache.bytes(z, x, y, offline || request.cacheOnly) ?: return 0
-        val img = runCatching { javax.imageio.ImageIO.read(b.inputStream()) }.getOrNull() ?: return 0
+        val spec = source.file
+        val img = if (spec != null) runCatching { tileFile(spec)?.image(z, x, y, spec) }.getOrNull() ?: return 0
+        else {
+            val b = cache.bytes(z, x, y, offline || request.cacheOnly) ?: return 0
+            runCatching { javax.imageio.ImageIO.read(b.inputStream()) }.getOrNull() ?: return 0
+        }
         val w = img.width; val h = img.height
         // сырые пиксели RGBA (как Bitmap.copyPixelsToBuffer в Android)
         val px = ByteArray(w * h * 4)

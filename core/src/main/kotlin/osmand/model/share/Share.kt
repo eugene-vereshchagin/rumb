@@ -7,6 +7,7 @@ import osmand.model.Track
 import osmand.model.TrackKind
 import osmand.model.gpx.GpxReader
 import osmand.model.importer.GpsBabel
+import osmand.model.importer.Kml
 import osmand.model.importer.OsmAndImporter
 import osmand.model.importer.OziExplorer
 import osmand.model.FolderRole
@@ -110,7 +111,7 @@ data class FriendImportReport(
  * Данные друга — в подпапку импорта «Импорт/<into>/…» (по умолчанию <into> — имя друга): точки —
  * в группы с пометкой [Group.from], треки — планами в папку с тем же путём и меткой «от: <друг>».
  * «Был тут?» их не трогает: точки друга — не мои планы, его треки — не мои поездки. Читает GPX
- * (избранное OsmAnd или треки), OziExplorer (`.plt` — трек, `.wpt` — точки) и через GPSBabel —
+ * (избранное OsmAnd или треки), KML и KMZ, OziExplorer (`.plt` — трек, `.wpt` — точки) и через GPSBabel —
  * Garmin (`.gdb`, `.fit`, `.tcx`). Папка — целиком,
  * с подпапками: их имена — в имена групп и папок треков. Повторный импорт ничего не удваивает:
  * точки узнаются по месту, имени и времени, треки — по содержимому.
@@ -174,6 +175,15 @@ class FriendImport(private val store: DataStore) {
                     runCatching {
                         when {
                             f.extension.equals("gpx", true) -> gpx(f, f.nameWithoutExtension, base, sub)
+                            Kml.canRead(f) -> {
+                                val k = Kml.read(f)
+                                points(k.points) { w -> groupFor(if (w.type.isNullOrBlank()) base else "$base/${w.type}") }
+                                for (l in k.lines) {
+                                    val name = l.track.name.ifBlank { f.nameWithoutExtension }
+                                    tmp.writeText(OziExplorer.toGpx(l.track.copy(name = name), "Rumb (KML)"))
+                                    track(tmp, name, listOf(sub, l.folder).filter { it.isNotEmpty() }.joinToString("/"))
+                                }
+                            }
                             GpsBabel.canRead(f) -> {
                                 GpsBabel.toGpx(f, tmp)
                                 // точки — в группу по имени файла, как у .wpt

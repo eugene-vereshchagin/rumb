@@ -2,13 +2,14 @@ package osmand.app
 
 import osmand.bridge.MapLayer
 import osmand.bridge.TerrainOverlay
+import osmand.bridge.TileFileSpec
 import osmand.bridge.TileSource
 
 /** Слой в настройках: включён ли и непрозрачность 0…1 (помнится и у выключенного). */
 data class LayerState(val id: String, val opacity: Float, val on: Boolean = true)
 
-/** Свой слой по адресу тайлов. */
-data class CustomLayer(val id: String, val name: String, val url: String)
+/** Своя карта: по адресу тайлов или из файла ([file], тогда адреса нет). */
+data class CustomLayer(val id: String, val name: String, val url: String, val file: TileFileSpec? = null)
 
 /** BASE — сама карта, всегда одна на выбор (ни одна не выбрана — карта OsmAnd); остальные кладутся поверх неё. */
 enum class LayerKind(val titleKey: String) { BASE("app_layers_base"), LINES("app_layers_lines"), TERRAIN("app_layers_terrain") }
@@ -69,7 +70,9 @@ class LayerInfo(
             terrain("height", "altitude", TerrainOverlay.HEIGHT),
         )
 
-        fun of(c: CustomLayer) = LayerInfo(c.id, LayerKind.BASE, c.name, null, null, "", TileSource(c.id, c.url, maxZoom = 19, transparent = true), offlineTiles = 20_000)
+        fun of(c: CustomLayer) = if (c.file != null) LayerInfo(c.id, LayerKind.BASE, c.name, null, null, "",
+            TileSource(c.id, "", minZoom = c.file.minZoom, maxZoom = c.file.maxZoom, transparent = true, tilePx = c.file.tilePx, file = c.file))
+        else LayerInfo(c.id, LayerKind.BASE, c.name, null, null, "", TileSource(c.id, c.url, maxZoom = 19, transparent = true), offlineTiles = 20_000)
     }
 }
 
@@ -149,8 +152,17 @@ internal object LayerCodec {
         if (v.size < 3) null else LayerState(v[0], (v[1].toFloatOrNull() ?: return@mapNotNull null).coerceIn(0.05f, 1f), v[2] == "1")
     }.distinctBy { it.id }
 
-    fun encodeCustom(l: List<CustomLayer>) = l.joinToString("\n") { "${it.id}\t${it.name}\t${it.url}" }
-    fun decodeCustom(s: String) = s.split('\n').mapNotNull { e -> e.split('\t').takeIf { it.size == 3 }?.let { (id, n, u) -> CustomLayer(id, n, u) } }
+    fun encodeCustom(l: List<CustomLayer>) = l.joinToString("\n") { c ->
+        "${c.id}\t${c.name}\t" + (c.file?.run { "$path\t$minZoom,$maxZoom,$tilePx,${if (ellipsoid) 1 else 0}" } ?: c.url)
+    }
+    fun decodeCustom(s: String) = s.split('\n').mapNotNull { e ->
+        val v = e.split('\t')
+        when (v.size) {
+            3 -> CustomLayer(v[0], v[1], v[2])
+            4 -> v[3].split(',').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 }?.let { (min, max, px, el) -> CustomLayer(v[0], v[1], "", TileFileSpec(v[2], min, max, px, el == 1)) }
+            else -> null
+        }
+    }
 
     /** До 0.5.0: одна подложка (вместо карты или поверх) и один слой рельефа — отдельными настройками. */
     fun migrate(p: (String) -> String?): List<LayerState> {

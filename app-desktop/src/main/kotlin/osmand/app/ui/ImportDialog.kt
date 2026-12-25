@@ -93,7 +93,7 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(friendFile, { friendFile = it; suggest(it) }, singleLine = true, label = { Text(t("app_path")) }, modifier = Modifier.weight(1f))
                         OutlinedButton(onClick = {
-                            scope.launch { SystemDialogs.openFile(t("app_import_friend"), "*.gpx *.plt *.wpt *.gdb *.fit *.tcx *.GPX *.PLT *.WPT *.GDB *.FIT *.TCX")?.let { friendFile = it; suggest(it); if (friend.isBlank()) friend = File(it).nameWithoutExtension } }
+                            scope.launch { SystemDialogs.openFile(t("app_import_friend"), "*.gpx *.kml *.kmz *.plt *.wpt *.gdb *.fit *.tcx *.GPX *.KML *.KMZ *.PLT *.WPT *.GDB *.FIT *.TCX")?.let { friendFile = it; suggest(it); if (friend.isBlank()) friend = File(it).nameWithoutExtension } }
                         }, modifier = Modifier.padding(top = 8.dp)) { Text(t("app_browse")) }
                         OutlinedButton(onClick = {
                             scope.launch { SystemDialogs.folder(t("app_import_friend"))?.let { friendFile = it; suggest(it); if (friend.isBlank()) friend = File(it).name } }

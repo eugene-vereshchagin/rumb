@@ -65,7 +65,11 @@ import osmand.app.withLayerOpacity
 import osmand.app.withoutCustomLayer
 import osmand.bridge.MercatorMath
 import osmand.bridge.OnlineTileProvider
+import osmand.bridge.TileFile
+import osmand.bridge.TileFileError
+import osmand.bridge.TileFileSpec
 import osmand.bridge.TileSource
+import java.io.File
 import kotlin.math.roundToInt
 
 internal fun LayerInfo.title(t: Strings) = name ?: t(nameKey!!)
@@ -77,7 +81,9 @@ internal fun LayerInfo.title(t: Strings) = name ?: t(nameKey!!)
 @Composable
 fun LayersPanel(s: AppSettings, map: MapController, wikimapia: osmand.app.search.Wikimapia, onChange: ((AppSettings) -> AppSettings) -> Unit, onMaps: () -> Unit) {
     val t = LocalStrings.current
+    val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
+    var opening by remember { mutableStateOf<File?>(null) }
     val catalog = s.layerCatalog()
     val base = s.baseMap()
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -89,7 +95,7 @@ fun LayersPanel(s: AppSettings, map: MapController, wikimapia: osmand.app.search
             for (l in catalog.filter { it.kind == kind }) {
                 val choice = kind == LayerKind.BASE
                 val on = if (choice) base?.id == l.id else s.layerOn(l.id)
-                LayerRow(l.title(t), l.descrKey?.let { t(it) } ?: if (l.custom) l.tiles!!.url else null, on, choice,
+                LayerRow(l.title(t), l.descrKey?.let { t(it) } ?: if (l.custom) l.tiles!!.let { s -> s.file?.let { fileLine(t, it) } ?: s.url } else null, on, choice,
                     onDelete = if (l.custom) ({ onChange { it.withoutCustomLayer(l.id) } }) else null) { onChange { it.withLayer(l.id, choice || !on) } }
                 // выбранная карта непрозрачна, прозрачность — у того, что лежит поверх
                 if (on && !choice) Transparency(s.layers.first { it.id == l.id }.opacity) { v -> onChange { it.withLayerOpacity(l.id, v) } }
@@ -98,6 +104,8 @@ fun LayersPanel(s: AppSettings, map: MapController, wikimapia: osmand.app.search
             if (kind == LayerKind.BASE) TextButton(onClick = { adding = true }, modifier = Modifier.padding(start = 8.dp)) {
                 Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_add"))
             }
+            if (kind == LayerKind.BASE) TextButton(onClick = { scope.launch { SystemDialogs.openFile(t("app_layer_file"), "*.sqlitedb *.mbtiles *.SQLITEDB *.MBTILES")?.let { opening = File(it) } } },
+                modifier = Modifier.padding(start = 8.dp)) { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_file")) }
             if (kind == LayerKind.TERRAIN) LayerRow(t("app_quick_peaks"), t("app_peaks_descr"), s.peakFlags, choice = false) { onChange { it.copy(peakFlags = !it.peakFlags) } }
             if (kind == LayerKind.TERRAIN) TextButton(onClick = onMaps, modifier = Modifier.padding(start = 8.dp)) { Text(t("app_layers_terrain_get")) }
         }
@@ -108,12 +116,20 @@ fun LayersPanel(s: AppSettings, map: MapController, wikimapia: osmand.app.search
     }
     if (adding) AddLayerDialog(map, onDismiss = { adding = false }) { name, url ->
         adding = false
-        onChange { st ->
-            val id = LayerInfo.CUSTOM + (st.customLayers.maxOfOrNull { it.id.removePrefix(LayerInfo.CUSTOM).toLongOrNull() ?: 0 } ?: 0).coerceAtLeast(System.currentTimeMillis() / 1000).plus(1)
-            st.copy(customLayers = st.customLayers + CustomLayer(id, name, url)).withLayer(id, true)
-        }
+        onChange { it.withNewLayer { id -> CustomLayer(id, name, url) } }
     }
+    opening?.let { f -> OpenMapDialog(f, map, onDismiss = { opening = null }) { name, spec ->
+        opening = null
+        onChange { it.withNewLayer { id -> CustomLayer(id, name, "", spec) } }
+    } }
 }
+
+private fun AppSettings.withNewLayer(make: (String) -> CustomLayer): AppSettings {
+    val id = LayerInfo.CUSTOM + (customLayers.maxOfOrNull { it.id.removePrefix(LayerInfo.CUSTOM).toLongOrNull() ?: 0 } ?: 0).coerceAtLeast(System.currentTimeMillis() / 1000).plus(1)
+    return copy(customLayers = customLayers + make(id)).withLayer(id, true)
+}
+
+private fun fileLine(t: Strings, f: TileFileSpec) = if (File(f.path).isFile) f.path else t("app_layer_file_gone", f.path)
 
 @Composable
 private fun RowIcon(icon: ImageVector, label: String, enabled: Boolean = true, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) = Hint(label) {
@@ -247,6 +263,48 @@ private fun AddLayerDialog(map: MapController, onDismiss: () -> Unit, onAdd: (St
             }
             busy = false
             if (ok) onAdd(name.trim().replace(Regex("\\s+"), " "), u) else error = t("app_layer_url_fail")
+        }
+    }) { Text(t("shared_string_add")) } }, dismissButton = { TextButton(onClick = onDismiss) { Text(t("shared_string_cancel")) } })
+}
+
+/** Карта из файла: что внутри, имя и проекция. Если на экране этой карты нет, переходим туда, где она есть. */
+@Composable
+private fun OpenMapDialog(file: File, map: MapController, onDismiss: () -> Unit, onAdd: (String, TileFileSpec) -> Unit) {
+    val t = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(file.nameWithoutExtension) }
+    var spec by remember { mutableStateOf<TileFileSpec?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(file) {
+        withContext(Dispatchers.IO) { runCatching { TileFile.probe(file, AppPaths.cacheDir) { f, s -> f.title to s } } }
+            .onSuccess { (title, s) -> title?.let { name = it }; spec = s }
+            .onFailure { error = t("app_layer_file_" + ((it as? TileFileError)?.reason ?: TileFileError.Reason.NOT_A_MAP).name.lowercase()) }
+    }
+    TrackPopup()
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(t("app_layer_file_title")) }, text = {
+        Column {
+            Text(file.path, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(8.dp))
+            val s = spec
+            when {
+                error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
+                s == null -> Text(t("app_layer_file_reading"))
+                else -> {
+                    OutlinedTextField(name, { name = it }, label = { Text(t("shared_string_name")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        supportingText = { Text(t("app_layer_file_zooms", s.minZoom, s.maxZoom)) })
+                    SwitchRow(t("app_layer_file_yandex"), t("app_layer_file_yandex_descr"), checked = s.ellipsoid) { v -> spec = s.copy(ellipsoid = v) }
+                }
+            }
+        }
+    }, confirmButton = { TextButton(enabled = !busy && spec != null && name.isNotBlank(), onClick = {
+        val s = spec!!
+        busy = true
+        scope.launch {
+            val cam = map.camera.value
+            val go = withContext(Dispatchers.IO) { runCatching { TileFile.open(file, AppPaths.cacheDir).use { f -> if (f.covers(cam.lat, cam.lon, s)) null else f.somewhere(s.ellipsoid) } }.getOrNull() }
+            go?.let { (south, west, north, east) -> map.showArea(south, west, north, east) }
+            onAdd(name.trim().replace(Regex("\\s+"), " "), s)
         }
     }) { Text(t("shared_string_add")) } }, dismissButton = { TextButton(onClick = onDismiss) { Text(t("shared_string_cancel")) } })
 }

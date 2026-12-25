@@ -285,7 +285,7 @@ class MapRenderSession(
     private fun applyLayers(was: Int) {
         for (i in 0 until maxOf(was, layers.size)) renderer.resetMapLayerProvider(FIRST_LAYER + i)
         val used = layers.mapNotNull { it.tiles }.toSet()
-        tiles.keys.filter { it !in used }.forEach { retired += tiles.remove(it)!! }
+        tiles.keys.filter { it !in used }.forEach { k -> retired += tiles.remove(k)!!.also { it.provider.close() } }
         layers.forEachIndexed { i, l ->
             val p = l.tiles?.let(::tilesFor) ?: l.terrain?.let(::terrainLayer) ?: return@forEachIndexed
             renderer.setMapLayerProvider(FIRST_LAYER + i, p)
