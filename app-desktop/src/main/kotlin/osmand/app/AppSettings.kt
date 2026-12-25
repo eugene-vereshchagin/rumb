@@ -89,6 +89,7 @@ enum class ScreenElement(val titleKey: String, val descrKey: String? = null) {
     /** Панель кнопок у левого края (отдельно от кнопки «Слои»). */
     QUICK_BAR("app_qb_title", "app_el_quickbar_descr"),
     ROUTE("app_route", "app_el_route_descr"),
+    HIGHLIGHT("app_highlight", "app_el_highlight_descr"),
     RECORD("record_plugin_name", "app_el_record_descr");
 
     companion object {
@@ -255,6 +256,8 @@ data class AppSettings(
     val anyZoom: Boolean = false,
     /** Слой выбранных типов мест на любом масштабе: включён ли и какие наборы. */
     val poiLayerOn: Boolean = false,
+    /** «Подсветить места»: недавние типы, через запятую. */
+    val highlightRecent: String = "",
     val poiLayer: Set<osmand.app.search.PoiPreset> = osmand.app.search.PoiPreset.DEFAULT,
     /** Общие репозитории с друзьями. */
     val sharedRepos: List<osmand.app.places.SharedRepo> = emptyList(),
@@ -365,6 +368,7 @@ data class AppSettings(
         p["points.tipFields"] = pointTipFields.joinToString(",") { it.name }
         // слой мест — свой у профиля (map.*), как прочие слои; до 19.12.2026 был общим (poi.*)
         p["map.anyZoom"] = anyZoom.toString()
+        p["highlight.recent"] = highlightRecent
         p["map.poi.layerOn"] = poiLayerOn.toString()
         p["map.poi.layer"] = poiLayer.joinToString(",") { it.name }
         p["shared.repos"] = osmand.app.places.SharedRepo.encode(sharedRepos)
@@ -602,6 +606,7 @@ data class AppSettings(
                     ?: PointTipField.DEFAULT,
                 // до 0.3.1 той же кнопкой включались только выбранные наборы (map.poi.layerOn)
                 anyZoom = (p.getProperty("map.anyZoom") ?: p.getProperty("map.poi.layerOn") ?: p.getProperty("poi.layerOn"))?.toBoolean() ?: false,
+                highlightRecent = p.getProperty("highlight.recent").orEmpty(),
                 poiLayerOn = p.getProperty("map.anyZoom") != null && p.getProperty("map.poi.layerOn")?.toBoolean() ?: false,
                 poiLayer = (p.getProperty("map.poi.layer") ?: p.getProperty("poi.layer"))?.let { v -> v.split(',').mapNotNull { n -> osmand.app.search.PoiPreset.entries.firstOrNull { it.name == n } }.toSet() }
                     ?: osmand.app.search.PoiPreset.DEFAULT,

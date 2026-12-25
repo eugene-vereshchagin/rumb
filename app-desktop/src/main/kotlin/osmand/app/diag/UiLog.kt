@@ -82,6 +82,7 @@ fun UiStateLog(screen: ScreenState, s: AppSettings) {
     LaunchedEffect(screen.places.draft != null) { if (screen.places.draft != null) Log.i("ui", "новая точка: карточка") }
     LaunchedEffect(screen.cleanup.tab) { Log.i("ui", "чистка: вкладка ${screen.cleanup.tab}") }
     LaunchedEffect(screen.importOpen) { if (screen.importOpen) Log.i("ui", "импорт: окно") }
+    LaunchedEffect(screen.highlight.types) { if (screen.highlight.active) Log.i("ui", "подсветка: ${screen.highlight.types.joinToString { it.first.id }}") }
     LaunchedEffect(screen.measure.active) { if (screen.measure.active) Log.i("ui", "линейка") }
     LaunchedEffect(screen.areaSelect) { if (screen.areaSelect) Log.i("ui", "выбор области") }
     LaunchedEffect(screen.recordOpen) { if (screen.recordOpen) Log.i("ui", "запись трека: окно") }

@@ -33,7 +33,7 @@ The author's request (22.12.2026): “clicking a point gives no menu for edits, 
 
 ## Main menu {#menu}
 
-The menu button in the top left corner or F10. The menu pushes the left panel aside; it can be pinned. When not pinned, it closes when you pick an item, click the map or press Esc. All items are visible at once, in sections; hover over one for a hint about what is inside. {ui:shared_string_search}; {ui:app_my_data} (points, tracks, organize data, shared with friends, OSM notes, import from OsmAnd, sync); {ui:app_menu_map} ({ui:app_layers}, {ui:app_cfg_map}, {ui:app_route}, {ui:app_measure}, {ui:app_regions}, {ui:app_offline}); {ui:shared_string_settings} ({ui:app_cfg_points}, {ui:app_cfg_location}, {ui:app_cfg_screen}, {ui:app_cfg_app}), and at the bottom {ui:app_report_title} and {ui:shared_string_about}.
+The menu button in the top left corner or F10. The menu pushes the left panel aside; it can be pinned. When not pinned, it closes when you pick an item, click the map or press Esc. All items are visible at once, in sections; hover over one for a hint about what is inside. {ui:shared_string_search}; {ui:app_my_data} (points, tracks, organize data, shared with friends, OSM notes, import from OsmAnd, sync); {ui:app_menu_map} ({ui:app_layers}, {ui:app_cfg_map}, {ui:app_highlight}, {ui:app_route}, {ui:app_measure}, {ui:app_regions}, {ui:app_offline}); {ui:shared_string_settings} ({ui:app_cfg_points}, {ui:app_cfg_location}, {ui:app_cfg_screen}, {ui:app_cfg_app}), and at the bottom {ui:app_report_title} and {ui:shared_string_about}.
 
 {{< shot file="main-menu" title="The main menu" >}}{{< /shot >}}
 
@@ -53,7 +53,7 @@ The menu button in the top left corner or F10. The menu pushes the left panel as
 | Enter | Apply a point move |
 | Ctrl+= / Ctrl+− / Ctrl+0 | Larger, smaller, normal interface size |
 | Ctrl+Q | Quit |
-| Esc | Close the menu, ruler, point move, panel; in a card — back to the list |
+| Esc | Close the menu, ruler, point move, panel, clear highlighted places; in a card — back to the list |
 
 The main menu and all its panels share one width. Drag the right edge of the menu or of any panel (up to 960 points): the width changes for all of them and is kept after a restart; a double click on the edge restores the normal one. With the menu pinned and a panel open next to it, both shrink equally in a narrow window to leave room for the map.
 

@@ -24,6 +24,8 @@ class SearchService {
     private var mapsKey: List<Pair<String, Long>>? = null
     /** Слой мест выбранных типов на любом масштабе. */
     val poi = PoiService()
+    /** Подсветка мест выбранных типов. */
+    val highlight = HighlightService()
     /** Щелчок по линии карты (река, тропа). */
     val lines = LineService()
     /** Слой «Википедия». */

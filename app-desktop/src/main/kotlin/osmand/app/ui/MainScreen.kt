@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Highlight
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -131,6 +132,7 @@ enum class Panel(val titleKey: String, val perProfile: Boolean = false) {
     OSM_NOTES("app_osm_notes"),
     MAPS("app_regions"),
     LAYERS("app_layers", perProfile = true),
+    HIGHLIGHT("app_highlight"),
     OFFLINE("app_offline"),
     CONFIGURE_MAP("app_cfg_map_title", perProfile = true),
     CONFIGURE_SCREEN("app_cfg_screen_title", perProfile = true),
@@ -164,6 +166,8 @@ class ScreenState {
     val route = RoutePlanState()
     /** Скачивание карты для телефона. */
     val offline = OfflineState()
+    /** Подсветка мест выбранных типов. */
+    val highlight = HighlightState()
     /** Панель быстрых кнопок открыта. */
     var quickOpen by mutableStateOf(false)
     /** Окно записи трека открыто. */
@@ -355,6 +359,7 @@ fun MainScreen(
                 val profile = tr(s.profile.titleKey)
                 MenuItem(tr("app_layers"), Icons.Filled.Layers, tr("app_menu_layers_hint"), s.layers.count { it.on }.takeIf { it > 0 }?.toString(), screen.panel == Panel.LAYERS) { open(Panel.LAYERS) }
                 MenuItem(tr("app_cfg_map"), Icons.Filled.Palette, tr("app_menu_cfg_map_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_MAP) { open(Panel.CONFIGURE_MAP) }
+                MenuItem(tr("app_highlight"), Icons.Filled.Highlight, tr("app_menu_highlight_hint"), screen.highlight.types.size.takeIf { it > 0 }?.toString(), screen.panel == Panel.HIGHLIGHT) { open(Panel.HIGHLIGHT) }
                 MenuItem(tr("app_route"), Icons.Filled.Directions, tr("app_menu_route_hint"), selected = screen.panel == Panel.ROUTE) { open(Panel.ROUTE) }
                 MenuItem(tr("app_measure"), Icons.Filled.Straighten, "Ctrl+M", selected = screen.measure.active) { closeMenu(); screen.panel = null; screen.measure.toggle() }
                 MenuItem(tr("app_regions"), Icons.Filled.Map, tr("app_menu_maps_hint"), "${installed.size}", screen.panel == Panel.MAPS) { open(Panel.MAPS) }
@@ -476,7 +481,7 @@ fun MainScreen(
                         ?: ll?.let { places.pick(it.first, it.second, upp, radius) }
                     // трек — если щёлкнули прямо по линии (ближе, чем значок карты)
                     val track = if (own == null && s.showTracks) ll?.let { places.pickTrack(it.first, it.second, upp, 9.0 * density.density) } else null
-                    val layerPoi = if (own == null && track == null) ll?.let { search.poi.at(it.first, it.second, upp, radius) } else null
+                    val layerPoi = if (own == null && track == null) ll?.let { search.highlight.at(it.first, it.second, upp, radius) ?: search.poi.at(it.first, it.second, upp, radius) } else null
                     val wikiHit = if (own == null && track == null && layerPoi == null && s.wikiLayer) ll?.let { search.wiki.at(it.first, it.second, upp, radius) } else null
                     val poi = if (own == null && track == null && layerPoi == null && wikiHit == null) syms.firstOrNull { it.mapObject && (it.name != null || it.tags.isNotEmpty()) } else null
                     val wm = if (wantWm && poi == null) ll?.let { search.wikimapia.at(it.first, it.second, uiLangNow) } else null
@@ -829,8 +834,13 @@ fun MainScreen(
             }
 
             // закреплённые быстрые переключатели — у левого края, один щелчок
-            if (screen.panel == null && s.shows(osmand.app.ScreenElement.QUICK_BAR))
-                QuickBar(s, onChange = { f -> settings.value = f(settings.value) }, modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp))
+            val hereCountry by maps.currentCountry.collectAsState()
+            if (screen.panel == null) Column(Modifier.align(Alignment.CenterStart).padding(start = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (s.shows(osmand.app.ScreenElement.QUICK_BAR)) QuickBar(s, onChange = { f -> settings.value = f(settings.value) })
+                if (s.shows(osmand.app.ScreenElement.HIGHLIGHT) || screen.highlight.active)
+                    HighlightButton(screen.highlight, search.highlight, s, hereCountry, onChange = { f -> settings.value = f(settings.value) }, onList = { open(Panel.HIGHLIGHT) })
+            }
 
             // Правый край: компас и зум
             Column(
@@ -1071,6 +1081,10 @@ fun MainScreen(
                             screen.places.newPoint(f.lat, f.lon, f.name)
                             screen.panel = Panel.MY_PLACES
                         })
+                        Panel.HIGHLIGHT -> {
+                            val here by maps.currentCountry.collectAsState()
+                            HighlightPanel(screen.highlight, search.highlight, map, places, s, here, onChange = { f -> settings.value = f(settings.value) })
+                        }
                         Panel.OFFLINE -> OfflinePanel(screen.offline, screen.route, s, map, places)
                         Panel.VISITS -> CleanupPanel(places, map, s, screen.visits, screen.cleanup, onSettings = { f -> settings.value = f(settings.value) })
                         Panel.MAPS -> MapsPanel(maps, onSelectArea = { screen.areaSelect = true; screen.panel = null }, onSelectMine = {

@@ -25,7 +25,9 @@ class MarkerIcon(val key: String, val width: Int, val height: Int, val rgbaPremu
 /** Точка на карте (избранное). [id] — номер для выбора щелчком. */
 data class MapPointMarker(val id: Int, val lat: Double, val lon: Double, val icon: MarkerIcon,
                           /** Подпись под значком и её размер в пикселях; null — без подписи. */
-                          val caption: String? = null, val captionPx: Float = 0f)
+                          val caption: String? = null, val captionPx: Float = 0f,
+                          /** Жирная подпись с плотной обводкой — читается поверх подписей карты. */
+                          val captionBold: Boolean = false)
 
 /**
  * Своё местоположение: точка (стоит) или стрелка по курсу [bearing] (едет), круг точности
@@ -57,6 +59,8 @@ object LayerOrder {
     const val SELECTED_TRACK = -95000
     const val TARGETS = -700000
     const val CIRCLES = -280000
+    /** Подсвеченные места — поверх своих точек (значки на −490000), под точками маршрута. */
+    const val HIGHLIGHT = -440000
     const val POI = -300000 // значки — на −350000: под своими точками (−400000)
 }
 
@@ -102,12 +106,13 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
         redraw()
     }
 
-    private val captionStyles = HashMap<Float, TextRasterizer.Style>()
+    private val captionStyles = HashMap<Pair<Float, Boolean>, TextRasterizer.Style>()
     /** Как подписи точек в OsmAnd: тёмный текст со светлой обводкой, до двух строк. */
-    private fun captionStyle(px: Float) = captionStyles.getOrPut(px) {
+    private fun captionStyle(px: Float, bold: Boolean = false) = captionStyles.getOrPut(px to bold) {
         TextRasterizer.Style().apply {
             setSize(px); setWrapWidth(20); setMaxLines(2)
-            setColor(ColorARGB(0xFF202020)); setHaloColor(ColorARGB(0xE0FFFFFF)); setHaloRadius(Math.round(px / 4).toLong())
+            if (bold) setBold(true)
+            setColor(ColorARGB(0xFF202020)); setHaloColor(ColorARGB(if (bold) 0xFFFFFFFF else 0xE0FFFFFF)); setHaloRadius(Math.round(px / if (bold) 3 else 4).toLong())
         }
     }
 
@@ -375,6 +380,7 @@ internal class MapOverlays(private val renderer: IMapRenderer) {
                 .setPinIconVerticalAlignment(MapMarker.PinIconVerticalAlignment.CenterVertical)
                 .setPinIconHorisontalAlignment(MapMarker.PinIconHorisontalAlignment.CenterHorizontal)
                 .setPosition(PointI(MercatorMath.x31(m.lon), MercatorMath.y31(m.lat)))
+                .also { b -> m.caption?.let { b.setCaption(it).setCaptionStyle(captionStyle(m.captionPx, m.captionBold)).setCaptionTopSpace(0.0) } }
                 .buildAndAddToCollection(c)
             layerDots[key] = c
             renderer.addSymbolsProvider(c)

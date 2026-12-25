@@ -216,7 +216,11 @@ private fun runApp(
     LaunchedEffect(regionsLoaded) { withContext(Dispatchers.Default) { map.camera.value.let { maps.updateCenter(it.lat, it.lon) } } }
     val chain by maps.currentChain.collectAsState()
     val labelsNow = s.labelsFor(chain)
-    LaunchedEffect(s, night, labelsNow) { map.setLook(s.copy(labels = labelsNow).mapLook(styles, night)) }
+    // пока места подсвечены, остальные значки карты спрятаны (сами настройки не меняются)
+    val dim = screen.highlight.active && screen.highlight.dimOthers
+    LaunchedEffect(s, night, labelsNow, dim) {
+        map.setLook(s.copy(labels = labelsNow, styleValues = if (dim) s.styleValues + ("hideIcons" to "true") else s.styleValues).mapLook(styles, night))
+    }
     val terrain = s.terrain()
     LaunchedEffect(terrain) { map.setTerrain(terrain) }
     val layers = s.mapLayers()
@@ -301,6 +305,7 @@ private fun runApp(
                 e.key == Key.Escape && screen.panel == Panel.MY_PLACES && screen.places.closeCard() -> true
                 e.key == Key.Escape && screen.panel == Panel.SEARCH && screen.search.selected != null -> { screen.search.selected = null; true }
                 e.key == Key.Escape && screen.panel != null -> { screen.panel = null; true }
+                e.key == Key.Escape && screen.highlight.active -> { screen.highlight.clear(); true }
                 e.isCommandKey && e.key == Key.F -> { screen.panel = Panel.SEARCH; true }
                 // Ctrl+P — следующий профиль (как переключатель профилей OsmAnd)
                 e.isCommandKey && e.key == Key.P -> {
@@ -331,7 +336,10 @@ private fun runApp(
                 MainScreen(map, maps, settings, screen, startError, styles, night, places, search, location, elevation, routes, record)
                 osmand.app.diag.UiStateLog(screen, s)
                 PlacesOnMap(places, map, s, screen)
-                PoiLayerOnMap(search.poi, places, maps, map, s)
+                PoiLayerOnMap(search.poi, places, maps, map, if (dim) s.copy(poiLayerOn = false, anyZoom = false) else s)
+                val installed by maps.installed.collectAsState()
+                osmand.app.ui.HighlightOnMap(screen.highlight, search.highlight, map,
+                    remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }, s)
                 RecordingOnMap(record, map, s)
                 LocationOnMap(location, map, s, screen)
             }

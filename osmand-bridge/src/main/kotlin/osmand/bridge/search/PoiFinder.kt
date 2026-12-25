@@ -38,7 +38,9 @@ class PoiFinder : Closeable {
      */
     @Synchronized
     fun find(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double, subtypes: Set<String>?, limit: Int,
-             cancelled: () -> Boolean = { false }, lang: String = "", translit: Boolean = false, zoom: Int = 16): Result {
+             cancelled: () -> Boolean = { false }, lang: String = "", translit: Boolean = false, zoom: Int = 16,
+             /** Название, которое можно прочесть: на языке [lang], местное знакомыми буквами, иначе латиницей. */
+             readable: Boolean = false): Result {
         if (subtypes?.isEmpty() == true) return Result(emptyList(), true)
         val out = ArrayList<PoiHit>()
         val seen = HashSet<Long>()
@@ -61,7 +63,7 @@ class PoiFinder : Closeable {
                 runCatching { a.getAdditionalInfoKeys().forEach { k -> a.getAdditionalInfo(k)?.let { v -> tags[k] = v } } }
                 // category — тег OSM («amenity»), чтобы и значок (mx_amenity_drinking_water), и описание были по нему
                 out += PoiHit(id, a.location.latitude, a.location.longitude,
-                    (if (lang.isEmpty()) a.name else a.getName(lang, translit)).orEmpty().ifEmpty { a.name.orEmpty() }, pt?.osmValue ?: st,
+                    (if (lang.isEmpty()) a.name else a.getName(lang, translit || readable && !readable(a.name.orEmpty(), lang))).orEmpty().let { if (readable) it.replace("`", "") else it }.ifEmpty { a.name.orEmpty() }, pt?.osmValue ?: st,
                     pt?.osmTag ?: a.type?.keyName, pt?.iconKeyName, pt?.translation, tags, st)
                 return true
             }
@@ -76,6 +78,29 @@ class PoiFinder : Closeable {
         }
         if (out.size >= limit) complete = false
         return Result(out, complete)
+    }
+
+    companion object {
+        // своим списком: в собранной программе Java без языковых данных, самоназваний языков не знает
+        private val SCRIPTS: Map<String, Set<Character.UnicodeScript>> = HashMap<String, Set<Character.UnicodeScript>>().apply {
+            fun put(langs: String, vararg s: Character.UnicodeScript) = langs.split(' ').forEach { put(it, s.toSet()) }
+            put("ru uk be bg sr mk kk ky mn tg tt", Character.UnicodeScript.CYRILLIC)
+            put("ka", Character.UnicodeScript.GEORGIAN); put("hy", Character.UnicodeScript.ARMENIAN); put("el", Character.UnicodeScript.GREEK)
+            put("he iw", Character.UnicodeScript.HEBREW); put("ar fa ur ckb", Character.UnicodeScript.ARABIC)
+            put("zh", Character.UnicodeScript.HAN, Character.UnicodeScript.BOPOMOFO); put("ko", Character.UnicodeScript.HANGUL, Character.UnicodeScript.HAN)
+            put("ja", Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
+            put("hi mr ne", Character.UnicodeScript.DEVANAGARI); put("th", Character.UnicodeScript.THAI); put("bn", Character.UnicodeScript.BENGALI)
+        }
+
+        /** Все буквы [name] — латиница или письмо языка [lang]. */
+        fun readable(name: String, lang: String): Boolean {
+            val own = SCRIPTS[lang.substringBefore('-')].orEmpty()
+            return name.codePoints().allMatch { c -> !Character.isLetter(c) || Character.UnicodeScript.of(c).let { it == Character.UnicodeScript.LATIN || it == Character.UnicodeScript.COMMON || it in own } }
+        }
+
+        /** Ключи всех типов мест OsmAnd. */
+        fun allTypes(): List<String> = MapPoiTypes.getDefault().getCategories(false).flatMap { c -> c.poiTypes }
+            .filter { !it.isAdditional && !it.isReference }.map { it.keyName }.distinct()
     }
 
     data class Result(val hits: List<PoiHit>, val complete: Boolean)
