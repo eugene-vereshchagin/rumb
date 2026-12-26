@@ -33,7 +33,11 @@ The author's request (22.12.2026): “clicking a point gives no menu for edits, 
 
 ## Main menu {#menu}
 
-The menu button in the top left corner or F10. The menu pushes the left panel aside; it can be pinned. When not pinned, it closes when you pick an item, click the map or press Esc. All items are visible at once, in sections; hover over one for a hint about what is inside. {ui:shared_string_search}; {ui:app_my_data} (points, tracks, organize data, shared with friends, OSM notes, import from OsmAnd, sync); {ui:app_menu_map} ({ui:app_layers}, {ui:app_cfg_map}, {ui:app_highlight}, {ui:app_route}, {ui:app_measure}, {ui:app_regions}, {ui:app_offline}); {ui:shared_string_settings} ({ui:app_cfg_points}, {ui:app_cfg_location}, {ui:app_cfg_screen}, {ui:app_cfg_app}), and at the bottom {ui:app_report_title} and {ui:shared_string_about}.
+The menu button in the top left corner or F10. The menu and each of its pages open in one column on the left and push the map aside: the buttons on the map stay visible. On every page and card, “←” goes one step back and “✕” closes it. The menu can be pinned; a page then opens next to it. When not pinned, it closes when you click the map or press Esc.
+
+**{ui:app_find_setting}** is the field at the top of the menu. Type it in your own words (“peak flags”, “crosshair”, “isolines”): a toggle can be switched right in the results, and a click on the name opens its page at that row.
+
+Sections: {ui:app_menu_map} ({ui:app_layers}, {ui:app_cfg_map}, {ui:app_highlight}, {ui:app_regions}, {ui:app_offline}); {ui:app_menu_routes} ({ui:app_route}, {ui:app_measure}, {ui:record_plugin_name}); {ui:app_my_data} (points, tracks, organize data, shared with friends, OSM notes, import from OsmAnd, sync); {ui:shared_string_settings} ({ui:app_cfg_points}, {ui:app_cfg_location}, {ui:app_cfg_screen}, {ui:app_cfg_app}), and at the bottom {ui:app_report_title} and {ui:shared_string_about}.
 
 {{< shot file="main-menu" title="The main menu" >}}{{< /shot >}}
 
@@ -44,7 +48,7 @@ The menu button in the top left corner or F10. The menu pushes the left panel as
 | F10 | Open or close the menu |
 | Ctrl+F | Search |
 | Ctrl+P | Next profile |
-| Ctrl+L | Quick buttons: what the map shows, map look |
+| Ctrl+L | {ui:app_layers}: open or close |
 | Ctrl+M | Ruler |
 | Ctrl+, | App settings |
 | + / − | Zoom the map (when the panel is closed) |

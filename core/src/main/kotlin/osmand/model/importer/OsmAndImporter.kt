@@ -46,16 +46,14 @@ fun interface ImportProgress {
  * узнаются по координатам, имени и времени, треки — по содержимому (SHA-256).
  * Весь импорт — один коммит хранилища.
  */
-class OsmAndImporter(
-    private val store: DataStore,
-    /** Папки треков, содержимое которых — планы (первый уровень внутри `tracks/`). */
-    private val planFolders: Set<String> = setOf("Планирование", "Planning", "Plans"),
-) {
+class OsmAndImporter(private val store: DataStore) {
     /**
      * [into] — подпапка импорта: группы и папки треков ложатся в «Импорт/<into>/…», чтобы было видно,
      * что и откуда прилетело; `null` — как в источнике (первичный перенос своих данных).
+     * [kind] — вид треков; `null` — по самому треку: без времени — план. План со временем (чужая запись) от своей
+     * записи по файлу не отличить, имя папки ничего не значит: решает человек.
      */
-    fun import(root: File, progress: ImportProgress = ImportProgress { _, _, _ -> }, into: String? = null): ImportReport {
+    fun import(root: File, progress: ImportProgress = ImportProgress { _, _, _ -> }, into: String? = null, kind: TrackKind? = null): ImportReport {
         val roots = Roots.of(store)
         val base = into?.let { ImportSort.folder(roots.importGroups.main, it) }
         val trackBase = into?.let { ImportSort.folder(roots.importTracks.main, it) }
@@ -125,12 +123,11 @@ class OsmAndImporter(
                     if (take(knownTracks, sha)) { tSkipped++; return@runCatching }
                     val folder = f.parentFile.relativeTo(trackRoot).path.replace(File.separatorChar, '/')
                     val stats = f.inputStream().buffered().use { GpxReader.readTrackStats(it) }
-                    val top = folder.substringBefore('/')
                     val t = Track(
                         id = newId(),
                         name = f.name.removeSuffix(".gpx"),
                         folder = under(folder, trackBase),
-                        kind = if (top in planFolders) TrackKind.PLAN else TrackKind.RECORDED,
+                        kind = kind ?: if (stats.start == null) TrackKind.PLAN else TrackKind.RECORDED,
                         sha256 = sha,
                         sizeBytes = f.length(),
                         stats = stats,

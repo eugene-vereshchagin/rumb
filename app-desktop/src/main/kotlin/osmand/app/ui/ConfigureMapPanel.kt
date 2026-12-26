@@ -30,17 +30,10 @@ import java.util.Locale
 private val MAGNIFIER = listOf(25, 33, 50, 75, 100, 125, 150, 200, 300, 400)
 private val TEXT_SCALE = listOf(0.33f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f)
 
-/** Языки карты — список OsmAnd (ConfigureMapUtils.MAP_LANGUAGES_IDS). */
-private val MAP_LANGUAGES = listOf(
-    "", "en", "af", "als", "ar", "az", "be", "ber", "bg", "bn", "bpy", "br", "bs", "ca", "ceb", "ckb", "crh", "cs", "cy",
-    "da", "de", "el", "eo", "es", "et", "eu", "fa", "fi", "fr", "fy", "ga", "gl", "he", "hi", "hsb", "hr", "ht", "hu", "hy",
-    "id", "is", "it", "ja", "ka", "kab", "kk", "kn", "ko", "ku", "la", "lb", "lo", "lt", "lv", "mi", "mk", "ml", "mr", "ms",
-    "nds", "new", "nl", "nn", "no", "nv", "oc", "os", "pl", "pms", "pt", "ro", "ru", "sat", "sc", "sh", "sk", "sl", "sq",
-    "sr", "sr-latn", "sv", "sw", "ta", "te", "th", "tl", "tr", "uk", "vi", "vo", "zh", "zh-hans", "zh-hant",
-)
-
-/** Категории свойств стиля в порядке OsmAnd. */
-private val CATEGORIES = listOf("details", "hide", "routes", "transport", "other")
+/** Языки карты — список OsmAnd (i18n/osmand/map-languages.txt, пишет scripts/import-osmand-strings.py). */
+private val MAP_LANGUAGES: List<String> by lazy {
+    listOf("") + Strings::class.java.getResourceAsStream("/i18n/osmand/map-languages.txt")!!.bufferedReader().readLines().filter { it.isNotBlank() && !it.startsWith("#") }
+}
 
 /** Переводы названий стилей и их описаний — ключи OsmAnd (RendererRegistry). */
 private val STYLE_NAME_KEYS = mapOf(
@@ -83,8 +76,8 @@ private fun LabelRules(settings: AppSettings, country: osmand.bridge.maps.Region
                        regionName: (String) -> String,
                        onChange: ((AppSettings) -> AppSettings) -> Unit) {
     val t = LocalStrings.current
-    SwitchRow(t("app_labels_by_country"), t("app_labels_by_country_descr"), checked = settings.labelsByCountry) { v ->
-        onChange { it.copy(labelsByCountry = v, labelRules = if (v && it.labelRules.isEmpty()) osmand.app.DEFAULT_LABEL_RULES else it.labelRules) }
+    SwitchRow(t(PageRow.LABELS_BY_COUNTRY.key), t("app_labels_by_country_descr"), checked = settings.labelsByCountry) { v ->
+        onChange { it.copy(labelsByCountry = v, labelRules = if (v && it.labelRules.isEmpty() && country != null) mapOf(country.id to it.labels) else it.labelRules) }
     }
     if (!settings.labelsByCountry) return
     fun set(id: String, l: osmand.bridge.MapLabels?) = onChange {
@@ -99,7 +92,7 @@ private fun LabelRules(settings: AppSettings, country: osmand.bridge.maps.Region
                     androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Clear, t("shared_string_delete"))
                 }
             }
-            val langs = (listOf("", "en", "ru", settings.labels.locale, l.locale)).distinct()
+            val langs = (listOf("", "en", t.locale.language, settings.labels.locale) + settings.labelRules.values.map { it.locale }).distinct()
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
                 for (code in langs) androidx.compose.material3.FilterChip(selected = l.locale == code, onClick = { set(id, l.copy(locale = code)) },
                     label = { Text(t.mapLanguageName(code)) })
@@ -108,7 +101,7 @@ private fun LabelRules(settings: AppSettings, country: osmand.bridge.maps.Region
                 androidx.compose.material3.FilterChip(selected = l.transliterate, onClick = { set(id, l.copy(transliterate = !l.transliterate)) },
                     label = { Text(t("app_labels_translit")) })
                 androidx.compose.material3.FilterChip(selected = l.showLocal, onClick = { set(id, l.copy(showLocal = !l.showLocal)) },
-                    label = { Text(t("show_local_names")) })
+                    label = { Text(t(PageRow.LOCAL_NAMES.key)) })
             }
         }
     }
@@ -135,7 +128,7 @@ fun languageKeywords(code: String): String {
     return "${l.getDisplayName(l)} ${l.getDisplayName(Locale.ENGLISH)} $code"
 }
 
-private fun Strings.attrName(p: StyleProperty) = or("rendering_attr_${p.attr}_name", p.name)
+internal fun Strings.attrName(p: StyleProperty) = or("rendering_attr_${p.attr}_name", p.name)
 private fun Strings.attrDescription(p: StyleProperty) = raw("rendering_attr_${p.attr}_description")
 private fun Strings.valueName(v: String) = or("rendering_value_${v}_name", v.replace('_', ' '))
 private fun Strings.className(c: StyleClass) = or("app_class_" + c.name.substringAfterLast('.'), c.title)
@@ -143,17 +136,17 @@ private fun Strings.className(c: StyleClass) = or("app_class_" + c.name.substrin
 @Composable
 fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((AppSettings) -> AppSettings) -> Unit,
                       country: osmand.bridge.maps.Region? = null, countries: () -> List<osmand.bridge.maps.Region> = { emptyList() },
-                      regionName: (String) -> String = { it }, onLayers: () -> Unit = {}) {
+                      regionName: (String) -> String = { it }) {
     val t = LocalStrings.current
     val def = styles?.definition(settings.mapStyle.takeIf { id -> styles.styles.any { it.id == id } } ?: MapStyles.DEFAULT)
     fun setValue(key: String, v: String) = onChange { it.copy(styleValues = it.styleValues + (key to v)) }
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         // язык — первым: ниже его не находили (автор, 22.12.2026)
-        SectionTitle(t("map_locale"))
+        SectionTitle(t(PageRow.MAP_LANGUAGE.key))
         val labels = settings.labels
         ChoiceRow(
-            t("map_locale"),
+            t(PageRow.MAP_LANGUAGE.key),
             MAP_LANGUAGES.map { Choice(it, t.mapLanguageName(it), keywords = languageKeywords(it)) }.let { l -> l.take(2) + l.drop(2).sortedBy { it.label.lowercase() } },
             labels.locale,
         ) { v -> onChange { it.copy(labels = it.labels.copy(locale = v)) } }
@@ -161,69 +154,38 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
             SwitchRow(t("use_latin_name_if_missing", t.mapLanguageName(labels.locale)), checked = labels.transliterate) { v ->
                 onChange { it.copy(labels = it.labels.copy(transliterate = v)) }
             }
-            SwitchRow(t("show_local_names"), checked = labels.showLocal) { v ->
+            SwitchRow(t(PageRow.LOCAL_NAMES.key), checked = labels.showLocal) { v ->
                 onChange { it.copy(labels = it.labels.copy(showLocal = v)) }
             }
         }
         LabelRules(settings, country, countries, regionName, onChange)
         SectionDivider()
         SectionTitle(t("map_rendering"))
+        ChoiceRow<LookPreset?>(t(PageRow.LOOK.key), LookPreset.entries.map { Choice(it, t(it.key)) }, LookPreset.entries.firstOrNull { it.matches(settings) }) { v -> onChange { v!!.apply(it) } }
         if (styles != null) {
             ChoiceRow(
-                t("map_widget_renderer"),
+                t(PageRow.MAP_STYLE.key),
                 styles.styles.map { Choice(it.id, t.styleName(it.id, it.osmandName), STYLE_DESCR_KEYS[it.id]?.let(t::raw)) },
                 selected = def?.id ?: MapStyles.DEFAULT,
             ) { id -> onChange { it.copy(mapStyle = id) } }
         }
         ChoiceRow(
-            t("daynight"),
-            listOf(
-                Choice(DayNight.DAY, t("daynight_mode_day")),
-                Choice(DayNight.NIGHT, t("daynight_mode_night")),
-                Choice(DayNight.AUTO, t("daynight_mode_auto"), t("daynight_mode_sunrise_sunset_summary")),
-            ),
+            t(PageRow.DAY_NIGHT.key),
+            DayNight.entries.map { Choice(it, t(it.titleKey), it.descrKey?.let { k -> t(k) }) },
             settings.dayNight,
         ) { v -> onChange { it.copy(dayNight = v) } }
         ChoiceRow(
-            t("map_magnifier"),
+            t(PageRow.MAGNIFIER.key),
             MAGNIFIER.map { Choice(it, "$it %") },
             selected = MAGNIFIER.minBy { kotlin.math.abs(it - settings.magnifier * 100) },
         ) { v -> onChange { it.copy(magnifier = v / 100f) } }
         ChoiceRow(
-            t("text_size"),
+            t(PageRow.TEXT_SIZE.key),
             TEXT_SCALE.map { Choice(it, "${(it * 100).toInt()} %") },
             selected = TEXT_SCALE.minBy { kotlin.math.abs(it - settings.textScale) },
         ) { v -> onChange { it.copy(textScale = v) } }
         def?.property("roadStyle")?.let { p -> StringProperty(t, p, settings.styleValues, ::setValue) }
-        SwitchRow(t("show_borders_of_downloaded_maps"), t("app_downloaded_regions_descr"), checked = settings.downloadedRegions) { v ->
-            onChange { it.copy(downloadedRegions = v) }
-        }
-
-        SectionDivider()
-        SectionTitle(t("app_layers"))
-        Text(t("app_menu_layers_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp))
-        androidx.compose.material3.TextButton(onClick = onLayers, modifier = Modifier.padding(start = 8.dp)) { Text(t("app_layers_open")) }
-        SectionDivider()
-        TerrainSection(settings, def, ::setValue, onChange)
-
-
-        if (def != null) {
-            for (cat in CATEGORIES) {
-                val props = def.properties.filter { it.category == cat && it.attr !in MapStyles.HIDDEN && it.attr != "roadStyle" && it.attr != "contourLines" }
-                if (props.isEmpty()) continue
-                SectionDivider()
-                val on = props.count { p -> settings.styleValues[p.attr].let { if (p.boolean) it == "true" else !it.isNullOrEmpty() } }
-                ExpandableGroup(
-                    t.or("rendering_category_" + if (cat == "other") "others" else cat, cat),
-                    summary = t("app_enabled_of", on, props.size),
-                    initiallyOpen = false,
-                ) {
-                    props.forEach { p -> PropertyRow(t, def, p, settings.styleValues, ::setValue) }
-                    Spacer(Modifier.height(8.dp))
-                }
-            }
-        } else {
+        if (def == null) {
             Text(
                 t("app_styles_missing"),
                 style = MaterialTheme.typography.bodySmall,
@@ -236,7 +198,7 @@ fun ConfigureMapPanel(settings: AppSettings, styles: MapStyles?, onChange: ((App
 }
 
 @Composable
-private fun PropertyRow(
+internal fun PropertyRow(
     t: Strings, def: StyleDefinition, p: StyleProperty, values: Map<String, String>, set: (String, String) -> Unit,
 ) {
     val enabled = if (p.boolean) {
@@ -265,7 +227,7 @@ private fun ClassTree(
 }
 
 @Composable
-private fun StringProperty(t: Strings, p: StyleProperty, values: Map<String, String>, set: (String, String) -> Unit) {
+internal fun StringProperty(t: Strings, p: StyleProperty, values: Map<String, String>, set: (String, String) -> Unit) {
     // Пустое значение — «по умолчанию» (для маршрутов — «выкл.»)
     val emptyLabel = if (p.category == "routes") t("shared_string_off") else t("shared_string_default")
     val choices = listOf(Choice("", emptyLabel)) + p.possibleValues.map { Choice(it, t.valueName(it)) }
@@ -273,40 +235,7 @@ private fun StringProperty(t: Strings, p: StyleProperty, values: Map<String, Str
 }
 
 
-/** «Рельеф»: объёмный (при наклоне карты) и горизонтали; цветные слои — в «Слоях карты». */
-@Composable
-private fun TerrainSection(
-    settings: AppSettings, def: StyleDefinition?, setValue: (String, String) -> Unit,
-    onChange: ((AppSettings) -> AppSettings) -> Unit,
-) {
-    val t = LocalStrings.current
-    SectionTitle(t("shared_string_terrain"))
-    Text(t("app_terrain_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 20.dp))
-    SwitchRow(t("relief_3d"), t("app_relief_descr"), checked = settings.terrainRelief) { v -> onChange { it.copy(terrainRelief = v) } }
-    if (settings.terrainRelief) {
-        ChoiceRow(t("vertical_exaggeration"), EXAGGERATION.map { Choice(it, "×" + (if (it % 1f == 0f) "%.0f" else "%.1f").format(t.locale, it)) },
-            selected = EXAGGERATION.minBy { kotlin.math.abs(it - settings.terrainExaggeration) }) { v -> onChange { it.copy(terrainExaggeration = v) } }
-        SwitchRow(t("cast_shadows"), t("app_relief_shadows_descr"), checked = settings.terrainShadows) { v -> onChange { it.copy(terrainShadows = v) } }
-    }
-    // Горизонтали с отметками высот — из файлов изолиний («Загрузка регионов» → «Скачать» → «Изолинии»)
-    val contours = def?.property("contourLines")
-    if (contours != null) {
-        val zoom = settings.styleValues["contourLines"].takeUnless { it.isNullOrEmpty() } ?: CONTOURS_DEFAULT
-        ChoiceRow(t("rendering_attr_contourLines_name"),
-            contours.possibleValues.map { v -> Choice(v, if (v == "disabled") t("shared_string_off") else t("app_from_zoom", v)) },
-            zoom, ) { v -> setValue("contourLines", v) }
-        if (zoom != "disabled") {
-            for (attr in listOf("contourColorScheme", "contourWidth", "contourDensity")) {
-                def.property(attr)?.let { p -> StringProperty(t, p, settings.styleValues, setValue) }
-            }
-        }
-        Text(t("app_contours_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-    }
-}
-
 /** Горизонтали по умолчанию — с масштаба 13, как в OsmAnd. */
 const val CONTOURS_DEFAULT = "13"
 
-private val EXAGGERATION = listOf(0.5f, 1f, 1.5f, 2f, 3f, 4f, 5f)
+internal val EXAGGERATION = listOf(0.5f, 1f, 1.5f, 2f, 3f, 4f, 5f)

@@ -1,7 +1,14 @@
 package osmand.app.ui
 
+import osmand.bridge.style.StyleProperty
+import osmand.bridge.style.StyleDefinition
+import osmand.bridge.style.MapStyles
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,14 +22,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,6 +58,8 @@ import osmand.app.i18n.LocalStrings
 import osmand.app.i18n.Strings
 import osmand.app.i18n.tr
 import osmand.app.baseMap
+import androidx.compose.material.icons.filled.Folder
+import osmand.app.inMapFolder
 import osmand.app.layerCatalog
 import osmand.app.layerOn
 import osmand.app.secondMap
@@ -76,49 +82,105 @@ import kotlin.math.roundToInt
 internal fun LayerInfo.title(t: Strings) = name ?: t(nameKey!!)
 
 /**
- * «Слои карты»: сверху карта — одна на выбор, ниже — что положить поверх неё. Строки не переезжают:
- * у выбранного и включённого под именем появляется прозрачность.
+ * «Что на карте» — единственное место, где включается всё видимое: карта, свои точки, места, рельеф,
+ * тропы, слои из сети, сетка. Как это выглядит (стиль, язык, размер) — «Стиль и подписи».
+ * Под заголовком свёрнутого раздела видно, что в нём включено.
  */
 @Composable
-fun LayersPanel(s: AppSettings, map: MapController, wikimapia: osmand.app.search.Wikimapia, own: List<osmand.app.InstalledMap>,
-                onChange: ((AppSettings) -> AppSettings) -> Unit, onMaps: () -> Unit) {
+fun LayersPanel(s: AppSettings, styles: MapStyles?, map: MapController, wikimapia: osmand.app.search.Wikimapia, own: List<osmand.app.InstalledMap>,
+                onChange: ((AppSettings) -> AppSettings) -> Unit, onOpen: (Panel) -> Unit) {
     val t = LocalStrings.current
-    val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
     var opening by remember { mutableStateOf<File?>(null) }
     val catalog = s.layerCatalog()
-    val base = s.baseMap()
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        for (kind in LayerKind.entries) {
-            if (kind != LayerKind.BASE) SectionDivider()
-            SectionTitle(t(kind.titleKey))
-            if (kind == LayerKind.BASE) LayerRow(t("app_layer_osmand"), t("app_layer_osmand_descr"), on = base == null, choice = true) { onChange { it.withOsmandMap() } }
-            if (kind == LayerKind.LINES) SecondMap(s, catalog, onChange)
-            for (l in catalog.filter { it.kind == kind }) {
-                val choice = kind == LayerKind.BASE
-                val on = if (choice) base?.id == l.id else s.layerOn(l.id)
-                LayerRow(l.title(t), l.descrKey?.let { t(it) } ?: if (l.custom) l.tiles!!.let { s -> s.file?.let { fileLine(t, it) } ?: s.url } else null, on, choice,
-                    onDelete = if (l.custom) ({ onChange { it.withoutCustomLayer(l.id) } }) else null) { onChange { it.withLayer(l.id, choice || !on) } }
-                // выбранная карта непрозрачна, прозрачность — у того, что лежит поверх
-                if (on && !choice) Transparency(s.layers.first { it.id == l.id }.opacity) { v -> onChange { it.withLayerOpacity(l.id, v) } }
-                if (on && l.id == "wikimapia") WikimapiaKey(s, wikimapia, onChange)
-            }
-            if (kind == LayerKind.BASE) TextButton(onClick = { adding = true }, modifier = Modifier.padding(start = 8.dp)) {
-                Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_add"))
-            }
-            if (kind == LayerKind.BASE) TextButton(onClick = { scope.launch { SystemDialogs.openFile(t("app_layer_file"), "*.sqlitedb *.mbtiles *.SQLITEDB *.MBTILES")?.let { opening = File(it) } } },
-                modifier = Modifier.padding(start = 8.dp)) { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_file")) }
-            if (kind == LayerKind.TERRAIN) LayerRow(t("app_quick_peaks"), t("app_peaks_descr"), s.peakFlags, choice = false) { onChange { it.copy(peakFlags = !it.peakFlags) } }
-            if (kind == LayerKind.TERRAIN) TextButton(onClick = onMaps, modifier = Modifier.padding(start = 8.dp)) { Text(t("app_layers_terrain_get")) }
-        }
-        if (own.isNotEmpty()) {
-            SectionDivider()
-            SectionTitle(t("app_layers_own"))
-            for (m in own.distinctBy { it.folder }) LayerRow(m.title, t(if (osmand.bridge.maps.MapFolders.styleOf(m.file.parentFile) != null) "app_layers_own_styled" else "app_layers_own_plain"),
-                on = m.folder !in s.mapsOff, choice = false) { onChange { it.toggleMap(m.folder) } }
-        }
+    val def = styles?.definition(s.mapStyle.takeIf { id -> styles.styles.any { it.id == id } } ?: MapStyles.DEFAULT)
+    fun setStyle(key: String, v: String) = onChange { it.copy(styleValues = it.styleValues + (key to v)) }
+    @Composable fun Toggle(q: QuickToggle, descr: String? = null) = SwitchRow(t(q.key), descr, checked = q.isOn(s)) { v -> onChange { q.set(it, v) } }
+    @Composable fun Group(title: String, items: List<Pair<String, Boolean>>, open: Boolean = false, content: @Composable () -> Unit) {
         SectionDivider()
-        SwitchRow(t("app_online_offline"), t("app_online_offline_descr"), checked = s.onlineOffline) { v -> onChange { it.copy(onlineOffline = v) } }
+        val on = items.filter { it.second }.map { it.first }
+        ExpandableGroup(title, if (on.isEmpty()) t("app_on_nothing", items.joinToString(", ") { it.first }) else on.joinToString(", "), open, items.map { it.first }) {
+            content(); Spacer(Modifier.height(8.dp))
+        }
+    }
+    fun toggles(g: MapGroup) = QuickToggle.entries.filter { it.group == g }.map { t(it.key) to it.isOn(s) }
+    fun props(l: List<StyleProperty>) = l.map { t.attrName(it) to it.isSet(s.styleValues) }
+
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        SectionTitle(t("app_layers_base"))
+        BaseMaps(s, catalog, onChange, onAdd = { adding = true }, onOpenFile = { opening = it })
+        LinkRow(t("app_on_style"), t("map_locale") + ": " + if (s.labelsByCountry) t("app_labels_by_country_short") else t.mapLanguageName(s.labels.locale)) { onOpen(Panel.CONFIGURE_MAP) }
+
+        Group(t(MapGroup.OWN.titleKey), toggles(MapGroup.OWN), open = true) {
+            Toggle(QuickToggle.MY_POINTS)
+            if (s.showPoints) {
+                FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (st in osmand.model.PointStatus.entries) FilterChip(st in s.pointStatuses, onClick = {
+                        onChange { it.copy(pointStatuses = if (st in it.pointStatuses) it.pointStatuses - st else it.pointStatuses + st) }
+                    }, label = { Text(t.statusName(st)) })
+                }
+                Toggle(QuickToggle.MY_NAMES, t("app_point_names_descr"))
+            }
+            Toggle(QuickToggle.MY_TRACKS, t("app_show_tracks_descr"))
+            LinkRow(t("app_cfg_points"), t("app_menu_cfg_points_hint")) { onOpen(Panel.POINTS_SETTINGS) }
+        }
+        Group(t(MapGroup.PLACES.titleKey), toggles(MapGroup.PLACES), open = true) {
+            Toggle(QuickToggle.PEAKS, t("app_peaks_descr"))
+            Toggle(QuickToggle.MAP_POI, t("app_on_poi_descr"))
+            Toggle(QuickToggle.POI_LABELS)
+            Toggle(QuickToggle.BUILDINGS)
+            Toggle(QuickToggle.WIKI, t("app_on_wiki_descr"))
+            Toggle(QuickToggle.ANY_ZOOM_POI, t("app_on_any_zoom_descr"))
+            Text(t(PageRow.PLACES_ANY_ZOOM.key), Modifier.anchored(t(PageRow.PLACES_ANY_ZOOM.key)).padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge)
+            FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (p in osmand.app.search.PoiPreset.entries) QuickAction.Poi(p).let { a ->
+                    FilterChip(a.isOn(s), onClick = { onChange { a.click(it) } }, label = { Text(t(p.titleKey)) },
+                        leadingIcon = { Box(Modifier.size(10.dp).background(Color(p.color), CircleShape)) })
+                }
+            }
+            LinkRow(t("app_highlight"), t("app_menu_highlight_hint")) { onOpen(Panel.HIGHLIGHT) }
+        }
+        val terrain = catalog.filter { it.kind == LayerKind.TERRAIN }
+        Group(t(MapGroup.TERRAIN.titleKey), listOf(QuickToggle.CONTOURS, QuickToggle.RELIEF).map { t(it.key) to it.isOn(s) } + terrain.map { it.title(t) to s.layerOn(it.id) }) {
+            Contours(s, def, { Toggle(QuickToggle.CONTOURS, t("app_contours_hint")) }, ::setStyle)
+            Toggle(QuickToggle.RELIEF, t("app_relief_descr"))
+            if (s.terrainRelief) {
+                ChoiceRow(t(PageRow.EXAGGERATION.key), EXAGGERATION.map { Choice(it, "×" + (if (it % 1f == 0f) "%.0f" else "%.1f").format(t.locale, it)) },
+                    selected = EXAGGERATION.minBy { kotlin.math.abs(it - s.terrainExaggeration) }, indent = 16.dp) { v -> onChange { it.copy(terrainExaggeration = v) } }
+                SwitchRow(t(PageRow.RELIEF_SHADOWS.key), t("app_relief_shadows_descr"), checked = s.terrainShadows, indent = 16.dp) { v -> onChange { it.copy(terrainShadows = v) } }
+            }
+            for (l in terrain) LayerSwitch(s, l, onChange)
+            LinkRow(t("app_layers_terrain_get"), t("app_terrain_hint")) { onOpen(Panel.MAPS) }
+        }
+        if (def != null) styleProps(def, MapGroup.TRAILS).let { l ->
+            if (l.isNotEmpty()) Group(t(MapGroup.TRAILS.titleKey), props(l)) { l.forEach { p -> PropertyRow(t, def, p, s.styleValues, ::setStyle) } }
+        }
+        val lines = catalog.filter { it.kind == LayerKind.LINES }
+        Group(t(MapGroup.OVER.titleKey), listOf(t(PageRow.SECOND_MAP.key) to (s.secondMap() != null)) + lines.map { it.title(t) to s.layerOn(it.id) }) {
+            SecondMap(s, catalog, onChange)
+            for (l in lines) {
+                LayerSwitch(s, l, onChange)
+                if (l.id == "wikimapia" && s.layerOn(l.id)) WikimapiaKey(s, wikimapia, onChange)
+            }
+        }
+        if (own.isNotEmpty()) own.distinctBy { it.folder }.let { l ->
+            Group(t("app_layers_own"), l.map { it.title to (it.folder !in s.mapsOff) }, open = true) {
+                for (m in l) SwitchRow(m.title, t(if (osmand.bridge.maps.MapFolders.styleOf(m.file.parentFile) != null) "app_layers_own_styled" else "app_layers_own_plain"),
+                    checked = m.folder !in s.mapsOff) { onChange { it.toggleMap(m.folder) } }
+            }
+        }
+        Group(t(MapGroup.MARKS.titleKey), toggles(MapGroup.MARKS)) {
+            Toggle(QuickToggle.CENTER, t("app_center_mark_descr"))
+            Toggle(QuickToggle.RINGS, t("app_on_rings_descr"))
+            Toggle(QuickToggle.UTM_GRID)
+            Toggle(QuickToggle.REGIONS, t("app_downloaded_regions_descr"))
+        }
+        if (def != null) for (cat in styleCategories(def)) {
+            val l = styleProps(def, cat)
+            if (l.isNotEmpty()) Group(t.styleCategory(cat), props(l)) { l.forEach { p -> PropertyRow(t, def, p, s.styleValues, ::setStyle) } }
+        } else Text(t("app_styles_missing"), Modifier.padding(20.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        SectionDivider()
+        SwitchRow(t(PageRow.ONLINE_OFFLINE.key), t("app_online_offline_descr"), checked = s.onlineOffline) { v -> onChange { it.copy(onlineOffline = v) } }
         CacheRow()
         Spacer(Modifier.height(24.dp))
     }
@@ -146,23 +208,77 @@ private fun RowIcon(icon: ImageVector, label: String, enabled: Boolean = true, t
     }
 }
 
-/** Строка слоя: карта выбирается кружком ([choice]), остальное включается глазком; щелчок — по всей строке. */
+/** Разделы настроек стиля — из самого стиля, в его порядке; у маршрутов раздел свой ([MapGroup.TRAILS]). */
+internal fun styleCategories(def: StyleDefinition): List<String> =
+    def.properties.mapNotNull { it.category }.distinct().filter { it != ROUTES && it !in MapStyles.HIDDEN_CATEGORIES }
+private const val ROUTES = "routes"
+
+internal fun Strings.styleCategory(cat: String) = or("rendering_category_" + if (cat == "other") "others" else cat, cat)
+
+/** Настройки стиля, у которых уже есть переключатель выше или место на другой странице. */
+private val STYLE_ELSEWHERE = setOf("roadStyle", "contourLines", "hideIcons", "hidePOILabels", "hideBuildings")
+private val STYLE_SURFACES = setOf("showSurfaces", "showSurfaceGrade")
+
+internal fun styleProps(def: StyleDefinition, category: String): List<StyleProperty> =
+    def.properties.filter { it.category == category && it.attr !in MapStyles.HIDDEN && it.attr !in STYLE_ELSEWHERE && it.attr !in STYLE_SURFACES }
+
+/** Тропы и дороги: маршруты стиля и покрытие. */
+internal fun styleProps(def: StyleDefinition, group: MapGroup): List<StyleProperty> =
+    if (group != MapGroup.TRAILS) emptyList() else styleProps(def, ROUTES) + def.properties.filter { it.attr in STYLE_SURFACES }
+
+internal fun StyleProperty.isSet(values: Map<String, String>) = values[attr].let { if (boolean) it == "true" else !it.isNullOrEmpty() && it != "disabled" }
+
+/** Выбор карты: кнопками в один щелчок; пояснение выбранной — под ними. */
 @Composable
-private fun LayerRow(title: String, descr: String?, on: Boolean, choice: Boolean, onDelete: (() -> Unit)? = null, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        val color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-        when {
-            choice -> RadioButton(on, onClick, Modifier.size(36.dp))
-            on -> RowIcon(Icons.Filled.Visibility, tr("app_eye_hide"), tint = color, onClick = onClick)
-            else -> RowIcon(Icons.Filled.VisibilityOff, tr("shared_string_show_on_map"), onClick = onClick)
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (on) color else Color.Unspecified)
-            descr?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        }
-        if (onDelete != null) RowIcon(Icons.Filled.Delete, tr("shared_string_delete"), onClick = onDelete)
+private fun BaseMaps(s: AppSettings, catalog: List<LayerInfo>, onChange: ((AppSettings) -> AppSettings) -> Unit, onAdd: () -> Unit, onOpenFile: (File) -> Unit) {
+    val t = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    val base = s.baseMap()
+    FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(base == null, onClick = { onChange { it.withOsmandMap() } }, label = { Text(t("app_layer_osmand")) })
+        for (l in catalog.filter { it.kind == LayerKind.BASE }) FilterChip(base?.id == l.id, onClick = { onChange { it.withLayer(l.id, true) } }, label = { Text(l.title(t), maxLines = 1) })
     }
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (base == null) t("app_layer_osmand_descr") else base.descrKey?.let { t(it) } ?: (if (base.custom || base.tiles?.file != null) base.tiles?.let { l -> l.file?.let { fileLine(t, it) } ?: l.url } else base.credit).orEmpty(),
+            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (base?.custom == true && !s.inMapFolder(base)) RowIcon(Icons.Filled.Delete, t("app_layer_remove", base.title(t))) { onChange { it.withoutCustomLayer(base.id) } }
+    }
+    FlowRow(Modifier.padding(horizontal = 8.dp)) {
+        TextButton(onClick = onAdd) { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_add")) }
+        TextButton(onClick = { scope.launch { SystemDialogs.openFile(t("app_layer_file"), osmand.app.TileMaps.EXTENSIONS.joinToString(" ") { "*.$it *.${it.uppercase()}" })?.let { onOpenFile(File(it)) } } }) {
+            Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_file"))
+        }
+        Hint(t("app_layer_folder_hint")) {
+            TextButton(onClick = { osmand.app.TileMaps.own.dir.let { it.mkdirs(); openFolderInSystem(it) } }) {
+                Icon(Icons.Filled.Folder, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_layer_folder"))
+            }
+        }
+    }
+    val found by osmand.app.TileMaps.own.found.collectAsState()
+    for ((name, why) in found.broken) Text(name + ": " + t("app_layer_file_" + why.name.lowercase()), Modifier.padding(horizontal = 20.dp),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+}
+
+/** Слой поверх карты: переключатель, у включённого — прозрачность. */
+@Composable
+private fun LayerSwitch(s: AppSettings, l: LayerInfo, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+    val t = LocalStrings.current
+    val on = s.layerOn(l.id)
+    SwitchRow(l.title(t), l.descrKey?.let { t(it) }, checked = on) { v -> onChange { it.withLayer(l.id, v) } }
+    if (on) Transparency(s.layers.first { it.id == l.id }.opacity) { v -> onChange { it.withLayerOpacity(l.id, v) } }
+}
+
+/** Горизонтали: переключатель, а у включённых — с какого масштаба, цвет, толщина, густота. */
+@Composable
+private fun Contours(s: AppSettings, def: StyleDefinition?, switch: @Composable () -> Unit, set: (String, String) -> Unit) {
+    val t = LocalStrings.current
+    val contours = def?.property("contourLines") ?: return
+    switch()
+    if (!QuickToggle.CONTOURS.isOn(s)) return
+    ChoiceRow(t(PageRow.CONTOURS_FROM.key), contours.possibleValues.filter { it != "disabled" }.map { v -> Choice(v, t("app_from_zoom", v)) },
+        s.styleValues["contourLines"].takeUnless { it.isNullOrEmpty() } ?: CONTOURS_DEFAULT, indent = 16.dp) { v -> set("contourLines", v) }
+    for (attr in listOf("contourColorScheme", "contourWidth", "contourDensity")) def.property(attr)?.let { p -> StringProperty(t, p, s.styleValues, set) }
+}
 
 /** Ключ Викимапии: с ним — названия при наведении и описания по щелчку. */
 @Composable
@@ -211,7 +327,7 @@ private fun SecondMap(s: AppSettings, catalog: List<LayerInfo>, onChange: ((AppS
     val t = LocalStrings.current
     val second = s.secondMap()
     val maps = catalog.filter { it.kind == LayerKind.BASE && it.id != s.baseMap()?.id }
-    ChoiceRow<String?>(t("app_layers_second"), listOf(Choice<String?>(null, t("app_layers_second_none"))) + maps.map { Choice<String?>(it.id, it.title(t), it.descrKey?.let { k -> t(k) }) },
+    ChoiceRow<String?>(t(PageRow.SECOND_MAP.key), listOf(Choice<String?>(null, t("app_layers_second_none"))) + maps.map { Choice<String?>(it.id, it.title(t), it.descrKey?.let { k -> t(k) }) },
         second?.id) { id -> onChange { it.withSecondMap(id) } }
     if (second != null) Transparency(s.layers.firstOrNull { it.id == second.id }?.opacity ?: 1f) { v -> onChange { it.withLayerOpacity(second.id, v) } }
 }

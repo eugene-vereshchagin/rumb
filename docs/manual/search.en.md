@@ -26,7 +26,7 @@ All the caves, waterfalls or springs of a country at once, large and with names 
 - **The list** in the left panel: how many were found, names, distance from the map centre. Click a row to see the place, {ui:app_hl_show_all} for all of them. There is {ui:app_hl_named} and a search by name.
 - Search the whole country at the map centre or only {ui:app_hl_screen}.
 - Tick the ones you want and press {ui:app_hl_save} — they become your points in the chosen folder. Where you already have a point, no second one is made.
-- To clear, use {ui:app_hl_clear} in the button's menu or Esc.
+- To clear, use {ui:app_hl_clear} on this page or Esc.
 
 You see what is in OSM and in the downloaded map: if part of the country is not downloaded, its places are missing too.
 

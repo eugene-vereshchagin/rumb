@@ -26,7 +26,7 @@ data class InstalledMap(val file: File, val title: String, val continent: String
                         val kind: MapKind = MapKind.MAP,
                         /** Папка карты: её и выключают (см. [MapFolders]). */
                         val folder: String = "",
-                        /** Не из каталога OsmAnd: своя карта, включается в «Слоях карты». */
+                        /** Не из каталога OsmAnd: своя карта, включается на странице «Что на карте». */
                         val own: Boolean = false) {
     /** Для сверки с [CatalogMap.targetPath]: папку могли переименовать, поэтому — по имени файла. */
     val path: String get() = "${MapFolders.nameFor(file.name)}/${file.name}"

@@ -110,11 +110,7 @@ object Diagnostics {
         return "$ISSUES_URL?title=${enc(title)}&body=${enc(body)}"
     }
 
-    fun defaultOut(): File {
-        val dir = listOf(File(System.getProperty("user.home"), "Downloads"), File(System.getProperty("user.home"), "Загрузки"))
-            .firstOrNull { it.isDirectory } ?: File(System.getProperty("user.home"))
-        return File(dir, "rumb-report-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))}.zip")
-    }
+    fun defaultOut() = File(osmand.app.AppPaths.downloadsDir, "rumb-report-${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))}.zip")
 }
 
 /** Вычистка личного из текста журналов. */

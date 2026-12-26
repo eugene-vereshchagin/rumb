@@ -17,6 +17,17 @@ import java.util.Properties
 object AppPaths {
     /** Сохранённые картинки слоёв карты. */
     val tilesDir: java.io.File get() = java.io.File(cacheDir, "tiles")
+    /** Карты-картинки файлами: что лежит здесь, то и есть в «Что на карте». */
+    val tileMapsDir: java.io.File get() = java.io.File(dataDir, "tiles")
+
+    /** «Загрузки» человека: на Linux — как она названа в системе (user-dirs.dirs); нет такой — домашняя папка. */
+    val downloadsDir: File get() {
+        val named = runCatching { File(System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() } ?: "$home/.config", "user-dirs.dirs").readLines() }.getOrNull()?.let { userDir(it, "DOWNLOAD", home) }
+        return listOfNotNull(named, File(home, "Downloads")).firstOrNull { it.isDirectory } ?: home
+    }
+
+    internal fun userDir(lines: List<String>, name: String, home: File): File? =
+        lines.firstNotNullOfOrNull { Regex("""^\s*XDG_${name}_DIR="(.*)"\s*$""").find(it) }?.groupValues?.get(1)?.replace("\$HOME", home.path)?.let(::File)?.takeIf { it.isAbsolute }
 
     /** Имя приложения в путях (проект называется Rumb / Румб). */
     const val NAME = "rumb"
@@ -65,40 +76,44 @@ object AppPaths {
 }
 
 /** Дневной/ночной режим карты (как в OsmAnd; «авто» — по восходу и закату в центре карты). */
-enum class DayNight { DAY, NIGHT, AUTO }
+enum class DayNight(val titleKey: String, val descrKey: String? = null) {
+    DAY("daynight_mode_day"), NIGHT("daynight_mode_night"), AUTO("daynight_mode_auto", "daynight_mode_sunrise_sunset_summary")
+}
 
 /** Единицы длины (как «Единицы измерения расстояния» в OsmAnd). */
-enum class LengthUnits { KM_M, MI_FT, MI_YD, MI_M, NM_M }
+enum class LengthUnits(val titleKey: String) { KM_M("si_km_m"), MI_FT("si_mi_feet"), MI_YD("si_mi_yard"), MI_M("si_mi_meters"), NM_M("si_nm_mt") }
 
 /** Компас на карте — как в OsmAnd («Настроить экран» → кнопки). */
-enum class CompassMode { ALWAYS, ROTATED, HIDDEN }
+enum class CompassMode(val titleKey: String, val descrKey: String? = null) {
+    ALWAYS("compass_always_visible"), ROTATED("compass_visible_if_map_rotated", "compass_visible_if_map_rotated_desc"), HIDDEN("compass_always_hidden")
+}
 
 /** Панели виджетов, как в OsmAnd. */
-enum class WidgetPanel(val titleKey: String) { LEFT("map_widget_left"), RIGHT("map_widget_right"), TOP("top_widgets_panel"), BOTTOM("bottom_widgets_panel") }
+enum class WidgetPanel(val titleKey: String) { TOP("top_widgets_panel"), LEFT("map_widget_left"), RIGHT("map_widget_right"), BOTTOM("bottom_widgets_panel") }
 
 /** Отключаемые элементы экрана карты (у каждого профиля свои). */
-enum class ScreenElement(val titleKey: String, val descrKey: String? = null) {
-    PANEL_TOP("top_widgets_panel"), PANEL_LEFT("map_widget_left"), PANEL_RIGHT("map_widget_right"), PANEL_BOTTOM("bottom_widgets_panel"),
+enum class ScreenElement(val titleKey: String, val descrKey: String? = null, val panel: WidgetPanel? = null) {
+    PANEL_TOP(WidgetPanel.TOP), PANEL_LEFT(WidgetPanel.LEFT), PANEL_RIGHT(WidgetPanel.RIGHT), PANEL_BOTTOM(WidgetPanel.BOTTOM),
     MENU("app_menu", "app_el_menu_descr"),
     PROFILE("switch_profile", "app_el_profile_descr"),
-    SEARCH("shared_string_search", "app_el_search_descr"),
-    MY_LOCATION("shared_string_my_location", "app_el_my_location_descr"),
-    MODE_3D("map_3d_mode_action", "app_el_3d_descr"),
-    MEASURE("app_measure", "app_el_measure_descr"),
-    QUICK("app_quick", "app_el_quick_descr"),
-    /** Панель кнопок у левого края (отдельно от кнопки «Слои»). */
+    SEARCH("app_menu_search", "app_el_search_descr"),
+    QUICK("app_layers", "app_el_quick_descr"),
+    /** Панель кнопок у левого края (отдельно от кнопки «Что на карте»). */
     QUICK_BAR("app_qb_title", "app_el_quickbar_descr"),
-    ROUTE("app_route", "app_el_route_descr"),
     HIGHLIGHT("app_highlight", "app_el_highlight_descr"),
-    RECORD("record_plugin_name", "app_el_record_descr");
+    ROUTE("app_route", "app_el_route_descr"),
+    MEASURE("app_measure", "app_el_measure_descr"),
+    RECORD("record_plugin_name", "app_el_record_descr"),
+    MODE_3D("map_3d_mode_action", "app_el_3d_descr"),
+    MY_LOCATION("shared_string_my_location", "app_el_my_location_descr");
+
+    constructor(panel: WidgetPanel) : this(panel.titleKey, null, panel)
 
     companion object {
-        fun panel(p: WidgetPanel) = when (p) {
-            WidgetPanel.TOP -> PANEL_TOP
-            WidgetPanel.LEFT -> PANEL_LEFT
-            WidgetPanel.RIGHT -> PANEL_RIGHT
-            WidgetPanel.BOTTOM -> PANEL_BOTTOM
-        }
+        /** Кнопки на карте — в порядке страницы «Кнопки и виджеты». */
+        val BUTTONS by lazy { entries.filter { it.panel == null } }
+
+        fun panel(p: WidgetPanel) = entries.first { it.panel == p }
     }
 }
 
@@ -150,12 +165,13 @@ enum class AppProfile(val titleKey: String) {
 enum class MapOrientation(val titleKey: String) { NORTH("rotate_map_north_opt"), BEARING("rotate_map_bearing_opt") }
 
 /** Тема интерфейса: светлая, тёмная или как карта (ночью — тёмная). */
-enum class ThemeMode { LIGHT, DARK, MAP }
+enum class ThemeMode(val titleKey: String, val descrKey: String? = null) { LIGHT("light_theme"), DARK("dark_theme"), MAP("app_theme_like_map", "app_theme_like_map_descr") }
 
 /** Настройки приложения; хранятся в ~/.config/rumb/settings.properties. */
 data class AppSettings(
     val mapsDir: File,
-    val camera: Camera = Camera(lat = 41.6941, lon = 44.8015, zoom = 12f),
+    /** Сначала — весь мир: где человек, программа не знает. */
+    val camera: Camera = Camera(lat = 30.0, lon = 15.0, zoom = 2f),
     val showDebug: Boolean = false,
     /** Язык интерфейса: тег языка или пусто — как в системе. */
     val uiLanguage: String = "",
@@ -234,6 +250,8 @@ data class AppSettings(
     /** Выключенные карты (имена папок в папке карт). */
     val mapsOff: Set<String> = emptySet(),
     val customLayers: List<CustomLayer> = emptyList(),
+    /** Карты, найденные в папке ([TileMaps]); в файл настроек не пишутся. */
+    val folderMaps: List<CustomLayer> = emptyList(),
     /** Свой ключ API Викимапии (названия и описания мест); пусто — только картинка. */
     val wikimapiaKey: String = "",
     /** Слои — только из сохранённого, ничего не качать. */
@@ -609,6 +627,7 @@ data class AppSettings(
                 layers = p.getProperty("map.layers")?.let(LayerCodec::decode) ?: LayerCodec.migrate(p::getProperty),
                 overMap = p.getProperty("map.over")?.takeIf { it.isNotEmpty() },
                 mapsOff = p.getProperty("map.off").orEmpty().split('\n').filter { it.isNotEmpty() }.toSet(),
+                folderMaps = def.folderMaps,
                 customLayers = LayerCodec.decodeCustom(p.getProperty("online.custom").orEmpty()),
                 wikimapiaKey = p.getProperty("online.wikimapia.token").orEmpty(),
                 onlineOffline = p.getProperty("online.offline")?.toBoolean() ?: false,
@@ -662,13 +681,6 @@ fun decodeLabelRules(s: String?): Map<String, MapLabels> = s.orEmpty().split(';'
     val v = e.substringAfter('=').split(',')
     k to MapLabels(v.getOrElse(0) { "" }, v.getOrNull(1) == "1", v.getOrNull(2) == "1")
 }.toMap(LinkedHashMap())
-
-/** Правила по умолчанию (пожелание автора): Грузия — английский и транслит, Россия — русский, Армения — русский и транслит. */
-val DEFAULT_LABEL_RULES = linkedMapOf(
-    "georgia_asia" to MapLabels("en", transliterate = true),
-    "russia" to MapLabels("ru"),
-    "armenia_asia" to MapLabels("ru", transliterate = true),
-)
 
 /** Подписи для места: правило страны (или её части) из [regionChain] — от мелкого к крупному. */
 fun AppSettings.labelsFor(regionChain: List<String>): MapLabels =

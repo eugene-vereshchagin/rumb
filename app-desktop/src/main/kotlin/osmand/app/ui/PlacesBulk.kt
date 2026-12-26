@@ -256,6 +256,11 @@ internal fun PointsDialogs(data: PlacesData, sel: PlacesSelection, places: Place
     }
 }
 
+internal fun osmand.app.i18n.Strings.kindName(k: TrackKind) = this(when (k) { TrackKind.RECORDED -> "app_kind_recorded"; TrackKind.PLAN -> "app_kind_plan" })
+
+/** Другой вид; «план пройден» бывает только у плана. */
+internal fun Track.withKind(k: TrackKind) = copy(kind = k, status = status.takeIf { k == TrackKind.PLAN || it != TrackStatus.PLAN_DONE })
+
 /** Действия над отмеченными треками. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -269,6 +274,11 @@ internal fun TracksBulkBar(data: PlacesData, settings: AppSettings, sel: PlacesS
     val done = t("app_changed_n", list.size)
     val own = list.any { SharedIds.repo(it.id) == null }
     BulkFrame(list.size, found.size, onAll = { sel.checkedTracks = found.map { it.id }.toSet() }, onNone = { sel.checkedTracks = emptySet() }) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (k in TrackKind.entries) FilterChip(selected = list.all { it.kind == k }, label = { Text(t.kindName(k), maxLines = 1) }, onClick = {
+                sel.changeTracks(places, list, "вид «${t.kindName(k)}»", done, { now, o -> now.copy(kind = o.kind, status = o.status) }) { it.withKind(k) }
+            })
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             // «план пройден» — только если отмечены одни планы
             listOfNotNull<Pair<TrackStatus?, String>>(null to t("app_status_none"),

@@ -16,17 +16,7 @@ data class HighlightType(val id: String, val keys: Set<String>, val titleKey: St
 
 object HighlightTypes {
     /** Частое — сразу в меню. */
-    val FREQUENT = listOf(
-        HighlightType("caves", setOf("cave_entrance"), "app_poi_caves"),
-        HighlightType("waterfalls", setOf("waterfall"), "app_hl_waterfalls"),
-        HighlightType("hot_springs", setOf("hot_spring", "geyser"), "app_hl_hot_springs"),
-        HighlightType("castles", setOf("castle"), "app_hl_castles"),
-        HighlightType("passes", setOf("mountain_pass", "saddle"), "app_hl_passes"),
-        HighlightType("springs", setOf("spring", "drinking_water"), "app_hl_springs"),
-        HighlightType("huts", setOf("alpine_hut", "wilderness_hut", "shelter"), "app_hl_huts"),
-        HighlightType("viewpoints", setOf("viewpoint"), "app_hl_viewpoints"),
-        HighlightType("peaks", setOf("peak", "volcano"), "app_hl_peaks"),
-    )
+    val FREQUENT: List<HighlightType> get() = PlaceTypes.highlight
     /** Больше стольких сразу — уже каша. */
     const val MAX = 5
     /** Яркие, различимые и на карте, и на снимке. */

@@ -55,8 +55,8 @@ class Router(private val regions: Regions?) {
         net.osmand.router.RouteResultPreparation.PRINT_TO_CONSOLE_ROUTE_INFORMATION = false
     }
 
-    /** Профили, которые умеем: car, bicycle, pedestrian, horsebackriding, … */
-    fun profiles(): List<String> = PROFILES.filter { builder.getRouter(it) != null }
+    /** Профили routing.xml, по которым строится путь между точками: car, bicycle, pedestrian, … */
+    fun profiles(): List<String> = builder.allRouters.keys.filter { it !in SERVICE_PROFILES }
 
     /** Параметры да/нет профиля (без служебных и грузовых). */
     fun params(profile: String): List<RouteParam> {
@@ -148,7 +148,8 @@ class Router(private val regions: Regions?) {
     }
 
     companion object {
-        val PROFILES = listOf("car", "bicycle", "pedestrian", "horsebackriding", "moped", "wheelchair", "boat", "ski")
+        /** Поиск адреса и общественный транспорт: движок считает их иначе. */
+        private val SERVICE_PROFILES = setOf("geocoding", "public_transport")
         private val HIDDEN = listOf("hazmat", "goods_", "allow_private_for_truck", "carriage_", "height", "weight", "width", "length",
             "maxaxleload", "driving_style", "allow_classic", "allow_skating", "allow_advanced", "allow_expert", "allow_intermediate")
         private val PAVED = setOf("paved", "asphalt", "concrete", "concrete:plates", "concrete:lanes", "paving_stones", "sett", "cobblestone",

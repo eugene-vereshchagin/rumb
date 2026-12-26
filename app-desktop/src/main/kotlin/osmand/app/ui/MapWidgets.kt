@@ -182,6 +182,8 @@ private fun SmallWidget(title: String, icon: ImageVector, value: String, unit: S
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = widgetColor(s),
+        // цвет с прозрачностью тема не узнаёт — цвет текста указать самим, иначе в тёмной теме чёрное на чёрном
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shadowElevation = if (s.transparentWidgets) 0.dp else 2.dp,
         modifier = Modifier.widthIn(min = 112.dp).fillMaxWidth(),
     ) {

@@ -240,7 +240,7 @@ class LinePicker : Closeable {
         private val SKIP_VALUES = setOf("riverbank", "dock", "boatyard", "dam", "weir", "lock_gate", "waterfall", "rapids",
             "platform", "station", "stop", "crossing", "traffic_signals", "turning_circle", "bus_stop", "milestone", "level_crossing")
         /** При равном расстоянии — сначала вода и тропы. */
-        private val PRIORITY = listOf("waterway", "highway", "railway", "aerialway", "piste:type")
+        private val PRIORITY = LINE_TAGS.toList()
         /** Название маршрута на куске: route_hiking_1_name, route_bicycle_2_name… */
         private val ROUTE_NAME = Regex("route_([a-z]+)_\\d+_name")
         val INFO_TAGS = listOf("surface", "tracktype", "smoothness", "sac_scale", "trail_visibility", "mtb:scale", "width", "intermittent", "maxspeed", "lanes")

@@ -38,50 +38,40 @@ fun SettingsPanel(
         SectionTitle(t("general_settings_2"))
         val system = Strings.systemTag()
         ChoiceRow(
-            t("preferred_locale"),
+            t(PageRow.LANGUAGE.key),
             listOf(Choice("", t("system_locale"), UiLanguage(system).nativeName)) +
                 Strings.available.map { Choice(it.tag, it.nativeName, t.mapLanguageName(it.tag).takeIf { n -> n != it.nativeName }, languageKeywords(it.tag)) },
             settings.uiLanguage,
         ) { v -> onChange { it.copy(uiLanguage = v) } }
         ChoiceRow(
-            t("app_ui_scale"),
+            t(PageRow.UI_SCALE.key),
             listOf(Choice(0f, t("app_ui_scale_system", (UiScale.system * 100).toInt()))) +
                 UiScale.choices.map { Choice(it, "${(it * 100).toInt()} %") },
             settings.uiScale,
         ) { v -> onChange { it.copy(uiScale = v) } }
         ChoiceRow(
-            t("daynight_mode_app_theme"),
-            listOf(
-                Choice(ThemeMode.LIGHT, t("light_theme")),
-                Choice(ThemeMode.DARK, t("dark_theme")),
-                Choice(ThemeMode.MAP, t("app_theme_like_map"), t("app_theme_like_map_descr")),
-            ),
+            t(PageRow.THEME.key),
+            ThemeMode.entries.map { Choice(it, t(it.titleKey), it.descrKey?.let { k -> t(k) }) },
             settings.theme,
         ) { v -> onChange { it.copy(theme = v) } }
         SectionDivider()
         SectionTitle(t("units_and_formats"))
         ChoiceRow(
-            t("coordinates_format"),
+            t(PageRow.COORDINATES.key),
             osmand.app.CoordFormat.entries.map { f ->
-                // пример — центр Тбилиси, чтобы было видно, как выглядит формат
-                Choice(f, t(f.titleKey), f.format(41.69411, 44.80149))
+                // пример — место, где карта была при запуске: видно, как выглядит формат
+                Choice(f, t(f.titleKey), f.format(settings.camera.lat, settings.camera.lon))
             },
             settings.coordFormat,
         ) { v -> onChange { it.copy(coordFormat = v) } }
         ChoiceRow(
-            t("unit_of_length"),
-            listOf(
-                Choice(LengthUnits.KM_M, t("si_km_m")),
-                Choice(LengthUnits.MI_FT, t("si_mi_feet")),
-                Choice(LengthUnits.MI_YD, t("si_mi_yard")),
-                Choice(LengthUnits.MI_M, t("si_mi_meters")),
-                Choice(LengthUnits.NM_M, t("si_nm_mt")),
-            ),
+            t(PageRow.UNITS.key),
+            LengthUnits.entries.map { Choice(it, t(it.titleKey)) },
             settings.units,
         ) { v -> onChange { it.copy(units = v) } }
 
         SectionDivider()
-        SectionTitle(t("proxy_pref_title"))
+        SectionTitle(t(PageRow.PROXY.key))
         var proxy by remember(settings.proxy) { mutableStateOf(settings.proxy) }
         val proxyOk = proxy.isBlank() || osmand.app.AppProxy.parse(proxy) != null
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -98,7 +88,7 @@ fun SettingsPanel(
 
         SectionDivider()
         SectionTitle(t("app_for_developers"))
-        SwitchRow(t("app_fps_counter"), t("app_fps_counter_descr"), settings.showDebug) { v -> onChange { it.copy(showDebug = v) } }
+        SwitchRow(t(PageRow.FPS.key), t("app_fps_counter_descr"), settings.showDebug) { v -> onChange { it.copy(showDebug = v) } }
         Spacer(Modifier.height(24.dp))
     }
 }

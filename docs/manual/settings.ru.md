@@ -8,12 +8,12 @@ weight: 140
 
 {ui:shared_string_settings} в меню:
 
-- {ui:app_cfg_points} — показ точек и треков, размер значков, статус новой точки, подсказка при наведении, как выделять свои точки.
+- {ui:app_cfg_points} — размер значков, статус новой точки, подсказка при наведении, как выделять свои точки. Показывать ли их — в {ui:app_layers}.
 - {ui:app_cfg_location} — [источник](/docs/driving/#location), поворот карты, своё место на экране, автомасштаб, экран не гаснет.
 - {ui:app_cfg_screen} — [виджеты и кнопки на карте](/docs/screen-and-buttons/).
 - {ui:app_cfg_app} — язык, тема, единицы, прокси.
 
-Остальное — рядом с тем, чем управляет: стиль карты — {ui:app_menu_map} → {ui:app_cfg_map}, правила {ui:app_visits} — в {ui:app_cleanup}, папка карт — в {ui:app_regions}, хранилище — в {ui:app_sync}.
+Остальное — рядом с тем, чем управляет: что видно — {ui:app_menu_map} → {ui:app_layers}, стиль и язык подписей — {ui:app_cfg_map}, правила {ui:app_visits} — в {ui:app_cleanup}, папка карт — в {ui:app_regions}, хранилище — в {ui:app_sync}.
 
 Свои у [профиля](/docs/driving/#profiles): {ui:app_cfg_map}, {ui:app_cfg_screen}, движение, тема, единицы и формат координат.
 

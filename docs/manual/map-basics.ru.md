@@ -33,7 +33,11 @@ weight: 20
 
 ## Главное меню {#menu}
 
-Кнопка меню в левом верхнем углу или F10. Меню сдвигает левую панель; его можно закрепить. Незакреплённое закрывается выбором пункта, щелчком по карте или Esc. Все пункты видны сразу, разделами; что внутри — подсказка при наведении. {ui:shared_string_search}; {ui:app_my_data} (точки, треки, разбор данных, общие с друзьями, заметки OSM, импорт из OsmAnd, синхронизация); {ui:app_menu_map} ({ui:app_layers}, {ui:app_cfg_map}, {ui:app_highlight}, {ui:app_route}, {ui:app_measure}, {ui:app_regions}, {ui:app_offline}); {ui:shared_string_settings} ({ui:app_cfg_points}, {ui:app_cfg_location}, {ui:app_cfg_screen}, {ui:app_cfg_app}), внизу {ui:app_report_title} и {ui:shared_string_about}.
+Кнопка меню в левом верхнем углу или F10. Меню и любая его страница открываются в одной колонке слева и сдвигают карту: кнопки на карте остаются на виду. На каждой странице и в каждой карточке «←» — на шаг назад, «✕» — закрыть. Меню можно закрепить — тогда страница открывается рядом с ним. Незакреплённое закрывается щелчком по карте или Esc.
+
+**{ui:app_find_setting}** — поле вверху меню. Напиши своими словами («флажки на вершинах», «крестик», «изолинии»): переключатель включается прямо из найденного, а щелчок по названию открывает страницу на этой строке.
+
+Разделы: {ui:app_menu_map} ({ui:app_layers}, {ui:app_cfg_map}, {ui:app_highlight}, {ui:app_regions}, {ui:app_offline}); {ui:app_menu_routes} ({ui:app_route}, {ui:app_measure}, {ui:record_plugin_name}); {ui:app_my_data} (точки, треки, разбор данных, общие с друзьями, заметки OSM, импорт из OsmAnd, синхронизация); {ui:shared_string_settings} ({ui:app_cfg_points}, {ui:app_cfg_location}, {ui:app_cfg_screen}, {ui:app_cfg_app}), внизу {ui:app_report_title} и {ui:shared_string_about}.
 
 {{< shot file="main-menu" title="Главное меню" >}}{{< /shot >}}
 
@@ -44,7 +48,7 @@ weight: 20
 | F10 | Открыть или закрыть меню |
 | Ctrl+F | Поиск |
 | Ctrl+P | Следующий профиль |
-| Ctrl+L | Быстрые кнопки: что видно на карте, вид карты |
+| Ctrl+L | {ui:app_layers}: открыть или закрыть |
 | Ctrl+M | Линейка |
 | Ctrl+, | Настройки приложения |
 | + / − | Масштаб карты (когда панель закрыта) |

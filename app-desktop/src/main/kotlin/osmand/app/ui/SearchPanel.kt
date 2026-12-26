@@ -86,12 +86,6 @@ class SearchSelection {
     }
 }
 
-/** Частые категории для пустого запроса (ключи типов мест OsmAnd). */
-private val POPULAR = listOf(
-    "cafe", "restaurant", "fast_food", "supermarket", "fuel", "pharmacy", "atm", "hotel",
-    "parking", "toilets", "drinking_water", "viewpoint", "camp_site", "hospital",
-)
-
 /** Поиск по картам, как в OsmAnd: адрес, место, категория, координаты. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -158,7 +152,7 @@ fun SearchPanel(
                 item {
                     SectionTitle(t("search_categories"))
                     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        POPULAR.forEach { k ->
+                        osmand.app.search.PlaceTypes.popular.forEach { k ->
                             val name = SearchService.poiName(t.tag, k)
                             AssistChip(onClick = { sel.setQuery("$name ") }, label = { Text(name) })
                         }

@@ -12,6 +12,6 @@ Both functions exist in OsmAnd; in Rumb they were moved to the desktop.
 
 ## Wikipedia {#wikipedia}
 
-Turned on in “Quick buttons” (Ctrl+L) or with a button on the map, if you add it there. Articles from downloaded Wikipedia files in the visible area, the most important first. A click opens a card: a short description, the text, {ui:app_wiki_open}, {ui:app_target_set}, {ui:favourites_context_menu_add}.
+Turned on in {ui:app_layers} (Ctrl+L) or with a button on the map, if you add it there. Articles from downloaded Wikipedia files in the visible area, the most important first. A click opens a card: a short description, the text, {ui:app_wiki_open}, {ui:app_target_set}, {ui:favourites_context_menu_add}.
 
 {{< see-also "docs/maps-download" "features#from-osmand" >}}

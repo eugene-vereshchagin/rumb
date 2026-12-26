@@ -42,8 +42,8 @@ fun ConfigureScreenPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         fun toggle(e: ScreenElement, on: Boolean) = onChange { it.copy(hidden = if (on) it.hidden - e else it.hidden + e) }
-        SectionTitle(t("shared_string_widgets"))
-        for (panel in listOf(WidgetPanel.TOP, WidgetPanel.LEFT, WidgetPanel.RIGHT, WidgetPanel.BOTTOM)) {
+        SectionTitle(t(PageRow.WIDGETS.key))
+        for (panel in WidgetPanel.entries) {
             val inPanel = s.widgets.filter { it.panel == panel }
             val el = ScreenElement.panel(panel)
             // панель отключается целиком, её виджеты остаются на месте до включения
@@ -73,27 +73,22 @@ fun ConfigureScreenPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings
                 off.filter { it.developer }.forEach { k -> AddWidgetRow(k) { setWidgets { it + WidgetSlot(k, k.panels.first()) } } }
             }
         }
-        SwitchRow(t("map_widget_transparent"), checked = s.transparentWidgets) { v -> onChange { it.copy(transparentWidgets = v) } }
+        SwitchRow(t(PageRow.TRANSPARENT_WIDGETS.key), checked = s.transparentWidgets) { v -> onChange { it.copy(transparentWidgets = v) } }
 
         SectionDivider()
-        SectionTitle(t("app_qb_title"))
+        SectionTitle(t(PageRow.QUICK_BAR.key))
         QuickBarEditor(s, onChange)
 
         SectionDivider()
         SectionTitle(t("help_article_widgets_map_buttons_name"))
         ChoiceRow(
-            t("map_widget_compass"),
-            listOf(
-                Choice(CompassMode.ALWAYS, t("compass_always_visible")),
-                Choice(CompassMode.ROTATED, t("compass_visible_if_map_rotated"), t("compass_visible_if_map_rotated_desc")),
-                Choice(CompassMode.HIDDEN, t("compass_always_hidden")),
-            ),
+            t(PageRow.COMPASS.key),
+            CompassMode.entries.map { Choice(it, t(it.titleKey), it.descrKey?.let { k -> t(k) }) },
             s.compass,
         ) { v -> onChange { it.copy(compass = v) } }
-        SwitchRow(t("show_zoom_buttons_navigation"), checked = s.zoomButtons) { v -> onChange { it.copy(zoomButtons = v) } }
-        SwitchRow(t("app_scale_bar"), checked = s.scaleBar) { v -> onChange { it.copy(scaleBar = v) } }
-        SwitchRow(t("app_center_mark"), t("app_center_mark_descr"), checked = s.centerMark) { v -> onChange { it.copy(centerMark = v) } }
-        for (e in listOf(ScreenElement.MENU, ScreenElement.PROFILE, ScreenElement.SEARCH, ScreenElement.QUICK, ScreenElement.QUICK_BAR, ScreenElement.ROUTE, ScreenElement.MEASURE, ScreenElement.RECORD, ScreenElement.MODE_3D, ScreenElement.MY_LOCATION)) {
+        SwitchRow(t(PageRow.ZOOM_BUTTONS.key), checked = s.zoomButtons) { v -> onChange { it.copy(zoomButtons = v) } }
+        SwitchRow(t(PageRow.SCALE_BAR.key), checked = s.scaleBar) { v -> onChange { it.copy(scaleBar = v) } }
+        for (e in ScreenElement.BUTTONS) {
             SwitchRow(t(e.titleKey), e.descrKey?.let { t(it) }, checked = s.shows(e)) { v -> toggle(e, v) }
         }
         Spacer(Modifier.height(24.dp))

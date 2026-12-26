@@ -1,0 +1,41 @@
+{
+  "about": "Наборы мест. types — типы мест OsmAnd. presets — «места на любом масштабе»; highlight — частое в «Подсветить места»; popular — кнопки пустого поиска; outer — понятия Викиданных и категории Викимапии для типа (нет — спрашиваем у них).",
+  "presets": [
+    {"name": "CAVES", "titleKey": "app_poi_caves", "color": "#5D4037", "types": ["cave_entrance"], "default": true},
+    {"name": "WATER", "titleKey": "app_poi_water", "color": "#1E88E5", "types": ["drinking_water", "spring", "water_point", "water_well", "fountain"], "default": true},
+    {"name": "LODGING", "titleKey": "app_poi_lodging", "color": "#8E24AA", "types": ["hotel", "guest_house", "hostel", "motel", "chalet", "apartment", "camp_site", "caravan_site", "alpine_hut", "wilderness_hut", "shelter"]},
+    {"name": "FUEL", "titleKey": "app_poi_fuel", "color": "#E53935", "types": ["fuel", "charging_station"]},
+    {"name": "SHOPS", "titleKey": "app_poi_shops", "color": "#F57C00", "types": ["supermarket", "convenience", "marketplace", "general", "bakery"]},
+    {"name": "FOOD", "titleKey": "app_poi_food", "color": "#D81B60", "types": ["restaurant", "cafe", "fast_food"]},
+    {"name": "VIEWS", "titleKey": "app_poi_views", "color": "#2E7D32", "types": ["viewpoint", "waterfall", "peak", "volcano", "rock", "glacier"], "default": true},
+    {"name": "SIGHTS", "titleKey": "app_poi_sights", "color": "#6D4C41", "types": ["attraction", "castle", "ruins", "archaeological_site", "monastery", "fort", "tower", "monument", "memorial"]},
+    {"name": "MEDICAL", "titleKey": "app_poi_medical", "color": "#C62828", "types": ["pharmacy", "hospital", "clinic", "doctors"]}
+  ],
+  "highlight": [
+    {"id": "caves", "titleKey": "app_poi_caves", "types": ["cave_entrance"]},
+    {"id": "waterfalls", "titleKey": "app_hl_waterfalls", "types": ["waterfall"]},
+    {"id": "hot_springs", "titleKey": "app_hl_hot_springs", "types": ["hot_spring", "geyser"]},
+    {"id": "castles", "titleKey": "app_hl_castles", "types": ["castle"]},
+    {"id": "passes", "titleKey": "app_hl_passes", "types": ["mountain_pass", "saddle"]},
+    {"id": "springs", "titleKey": "app_hl_springs", "types": ["spring", "drinking_water"]},
+    {"id": "huts", "titleKey": "app_hl_huts", "types": ["alpine_hut", "wilderness_hut", "shelter"]},
+    {"id": "viewpoints", "titleKey": "app_hl_viewpoints", "types": ["viewpoint"]},
+    {"id": "peaks", "titleKey": "app_hl_peaks", "types": ["peak", "volcano"]}
+  ],
+  "popular": ["cafe", "restaurant", "fast_food", "supermarket", "fuel", "pharmacy", "atm", "hotel", "parking", "toilets", "drinking_water", "viewpoint", "camp_site", "hospital"],
+  "outer": [
+    {"type": "cave_entrance", "wikidata": ["Q35509"], "wikimapia": [1751]},
+    {"type": "waterfall", "wikimapia": [487]},
+    {"type": "hot_spring", "wikidata": ["Q177380"], "wikimapia": [9671]},
+    {"type": "geyser", "wikidata": ["Q83471"], "wikimapia": [503]},
+    {"type": "castle", "wikidata": ["Q23413", "Q57821"], "wikimapia": [2570, 101, 940]},
+    {"type": "mountain_pass", "wikidata": ["Q133056"], "wikimapia": [45536]},
+    {"type": "saddle", "wikidata": ["Q133056"], "wikimapia": [45536]},
+    {"type": "spring", "wikimapia": [514]},
+    {"type": "alpine_hut", "wikimapia": [45704]},
+    {"type": "viewpoint", "wikimapia": [745]},
+    {"type": "peak", "wikidata": ["Q8502"], "wikimapia": [2018]},
+    {"type": "volcano", "wikimapia": [567]},
+    {"type": "glacier", "wikidata": ["Q35666"]}
+  ]
+}

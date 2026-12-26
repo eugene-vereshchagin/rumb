@@ -8,7 +8,7 @@ weight: 100
 
 {ui:app_my_data} → {ui:app_import_osmand} (or the import icon in “Points and tracks”); the window has {ui:app_import_mode_osmand} or {ui:app_import_friend}:
 
-- **From OsmAnd** — the OsmAnd data folder (a phone backup or the osmand folder with favorites and tracks): favourites become points, GPX files become tracks.
+- **From OsmAnd** — the OsmAnd data folder (a phone backup or the osmand folder with favorites and tracks): favourites become points, GPX files become tracks. {ui:app_import_kind}: {ui:app_import_kind_auto} (no time means a plan, with time a recorded track) or one kind for all. Folder names do not matter; you can change the kind later in the track card or for all ticked tracks at once.
 - **File from a friend** — GPX, KML and KMZ (Google Earth, My Maps), OziExplorer (.plt, .wpt), Garmin (.gdb, .fit, .tcx — if GPSBabel is installed); a file or a folder with subfolders. The same point from two formats becomes one.
 
 From KML come points, lines, recorded tracks and polygon outlines (as lines); folders are kept. Colours, icons and pictures are not carried over, and a file that only links to data on the internet cannot be read.

@@ -14,7 +14,7 @@ class QuickBarCodecTest {
     fun roundTrip() {
         val bar = listOf(
             QuickButton(QuickAction.Toggle(QuickToggle.MY_POINTS)),
-            QuickGroup("Вода; и | ночлег", "poi", listOf(QuickAction.Poi(PoiPreset.WATER), QuickAction.Poi(PoiPreset.LODGING))),
+            QuickGroup("Вода; и | ночлег", "poi", listOf(QuickAction.Poi(PoiPreset.of("WATER")!!), QuickAction.Poi(PoiPreset.of("LODGING")!!))),
             QuickButton(QuickAction.Day(DayNight.NIGHT)),
             QuickGroup("@app_quick_trails", "hiking", emptyList()),
         )
@@ -27,9 +27,9 @@ class QuickBarCodecTest {
     @Test
     fun clickActions() {
         val s = AppSettings(mapsDir = java.io.File("."))
-        val water = QuickAction.Poi(PoiPreset.WATER)
+        val water = QuickAction.Poi(PoiPreset.of("WATER")!!)
         val on = water.click(s.copy(poiLayerOn = false))
-        assertEquals(true, water.isOn(on)); assertEquals(setOf(PoiPreset.WATER), on.poiLayer)
+        assertEquals(true, water.isOn(on)); assertEquals(setOf(PoiPreset.of("WATER")!!), on.poiLayer)
         assertEquals(false, water.isOn(water.click(on)))
         // «Места на любом масштабе» и выбранные наборы — независимо друг от друга
         val any = QuickToggle.ANY_ZOOM_POI.set(s, true)

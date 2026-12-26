@@ -33,7 +33,7 @@ class ImporterTest {
             <trkpt lat="41" lon="44"><time>2024-01-01T10:00:00Z</time></trkpt><trkpt lat="41.001" lon="44"><time>2024-01-01T10:01:00Z</time></trkpt>
             </trkseg></trk></gpx>"""
         File(root, "tracks/Покатушки/2024-01-01 Круг по городу.gpx").writeText(trk.replace("<trk>", "<wpt lat=\"41.0005\" lon=\"44\"><name>Родник</name></wpt><trk>"))
-        File(root, "tracks/Планирование/Сванети план.gpx").writeText(trk.replace("44\"", "45\""))
+        File(root, "tracks/Планирование/Сванети план.gpx").writeText(trk.replace("44\"", "45\"").replace(Regex("<time>.*?</time>"), ""))
         File(root, "tracks/.stversions/old.gpx").writeText(trk)
         return root
     }
@@ -95,5 +95,20 @@ class ImporterTest {
             assertEquals(2, again.tracksSkipped)
             assertEquals(commits, s.history().size)
         }
+    }
+
+    /** Имя папки вида не задаёт: решает сам трек или человек. */
+    @Test
+    fun kindComesFromTrackOrPersonNotFolder() {
+        fun kinds(kind: TrackKind?): Map<String, TrackKind> {
+            val root = backup(); val dir = Files.createTempDirectory("store").toFile()
+            val timed = File(root, "tracks/Покатушки/2024-01-01 Круг по городу.gpx")
+            timed.copyTo(File(root, "tracks/Планирование/Чужая запись.gpx")).appendText("<!-- другой файл -->")
+            try {
+                return DataStore.open(dir).use { s -> OsmAndImporter(s).import(root, kind = kind); s.allTracks.associate { it.name to it.kind } }
+            } finally { root.deleteRecursively(); dir.deleteRecursively() }
+        }
+        assertEquals(mapOf("2024-01-01 Круг по городу" to TrackKind.RECORDED, "Чужая запись" to TrackKind.RECORDED, "Сванети план" to TrackKind.PLAN), kinds(null))
+        for (k in TrackKind.entries) assertEquals(setOf(k), kinds(k).values.toSet())
     }
 }

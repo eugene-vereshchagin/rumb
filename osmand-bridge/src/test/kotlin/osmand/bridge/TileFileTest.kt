@@ -121,4 +121,44 @@ class TileFileTest {
         assertEquals(TileFileError.Reason.NOT_A_MAP, why(File(root, "t.sqlitedb").apply { writeText("просто текст, не база данных, достаточно длинный".repeat(40)) }))
         assertEquals(TileFileError.Reason.NOT_A_MAP, why(File(root, "нет.mbtiles")))
     }
+
+    private val mb = "CREATE TABLE t (zoom_level, tile_column, tile_row, tile_data BLOB)"
+    private fun Connection.one(z: Any, image: ByteArray) = prepareStatement("INSERT INTO t VALUES (?, 3, 4, ?)").use { it.setObject(1, z); it.setBytes(2, image); it.execute() }
+    private val ok get() = png(256) { _, _ -> 1 }
+    private fun reason(f: File) = assertFailsWith<TileFileError> { spec(f) }.reason
+
+    /** Чужой файл с любыми числами: масштабы — всегда такие, с какими ядро не упадёт. */
+    @Test fun hostileZooms() {
+        val big = listOf(Long.MIN_VALUE, -1L, 100L, 4294967296L + 100, Long.MAX_VALUE)
+        for ((i, z) in big.withIndex()) {
+            val f = file("z$i.mbtiles") { sql(mb, "CREATE VIEW tiles AS SELECT * FROM t"); one(5, ok); one(z, ok) }
+            val s = spec(f); assertTrue(s.valid, "$z: $s"); assertTrue(5 in s.minZoom..s.maxZoom)
+        }
+        assertEquals(TileFileError.Reason.EMPTY, reason(file("only.mbtiles") { sql(mb, "CREATE VIEW tiles AS SELECT * FROM t"); one(100, ok) }))
+        for (s in listOf(TileFileSpec("", 100, 22), TileFileSpec("", -1, 5), TileFileSpec("", 9, 5), TileFileSpec("", 1, 5, 9999))) assertTrue(!s.valid)
+    }
+
+    /** Бесконечные таблицы и огромные данные: ответ приходит за секунды и без гигабайтов памяти. */
+    @Test fun endlessAndHuge() {
+        val loop = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n)"
+        val start = System.nanoTime()
+        val f = file("e.mbtiles") { sql(mb, "CREATE VIEW tiles AS SELECT * FROM t UNION ALL SELECT * FROM ($loop SELECT 5, 3, 9, x'' FROM n)"); one(5, ok) }
+        val s = spec(f); assertEquals(0..22, s.minZoom..s.maxZoom) // края не найти — открываем без них
+        TileFile.open(f, root).use { t -> repeat(9) { runCatching { t.image(5, 9, 9, s) } } }
+        val m = file("m.mbtiles") { sql(mb, "CREATE VIEW tiles AS SELECT * FROM t", "CREATE VIEW metadata AS $loop SELECT 'name' AS name, 'имя' || i AS value FROM n"); one(5, ok) }
+        assertTrue(TileFile.probe(m, root) { t, _ -> t.title }!!.startsWith("имя"))
+        assertEquals(TileFileError.Reason.NOT_A_MAP, reason(file("q.mbtiles") { sql("CREATE VIEW tiles AS $loop SELECT 5 AS zoom_level, 3 AS tile_column, 4 AS tile_row, x'00' AS tile_data FROM n WHERE i < 0") }))
+        assertEquals(TileFileError.Reason.NOT_A_MAP, reason(file("b.mbtiles") { sql("CREATE VIEW tiles AS SELECT 5 AS zoom_level, 3 AS tile_column, 4 AS tile_row, zeroblob(900000000) AS tile_data") }))
+        assertEquals(TileFileError.Reason.IMAGE_FORMAT, reason(file("p.mbtiles") { sql(mb, "CREATE VIEW tiles AS SELECT * FROM t"); one(5, png(2100) { _, _ -> 0 }) }))
+        assertTrue(System.nanoTime() - start < 60_000_000_000)
+    }
+
+    /** Знаки в имени — просто имя; рядом с картой ничего не появляется. */
+    @Test fun oddNamesAndNoTraces() {
+        val dir = File(root, "d").apply { mkdirs() }
+        val src = file("w.mbtiles") { sql("PRAGMA journal_mode=WAL", mb, "CREATE VIEW tiles AS SELECT * FROM t"); one(5, ok) }
+        val names = if (File.separatorChar == '/') listOf("a?enable_load_extension=true&x=.mbtiles", "б #1 100%25.mbtiles", "e\u0301 й.mbtiles") else listOf("б #1 100%25.mbtiles")
+        for (n in names) { val f = File(dir, n); src.copyTo(f); assertEquals(5, spec(f).minZoom, n) }
+        assertEquals(names.toSet(), dir.list()!!.toSet())
+    }
 }

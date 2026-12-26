@@ -100,8 +100,9 @@ class OnlineTileProvider(private val source: TileSource, private val cacheDir: F
     override fun close() { closed = true; opened?.close(); opened = null }
 
     override fun getDesiredStubsStyle(): MapStubStyle = MapStubStyle.Unspecified
-    override fun getMinZoom(): ZoomLevel = ZoomLevel.swigToEnum(source.minZoom)
-    override fun getMaxZoom(): ZoomLevel = ZoomLevel.swigToEnum(source.maxZoom)
+    // исключение здесь роняет всю программу: зовёт ядро карты
+    override fun getMinZoom(): ZoomLevel = ZoomLevel.swigToEnum(source.minZoom.coerceIn(0, TileFileSpec.MAX_ZOOM))
+    override fun getMaxZoom(): ZoomLevel = ZoomLevel.swigToEnum(source.maxZoom.coerceIn(source.minZoom.coerceIn(0, TileFileSpec.MAX_ZOOM), TileFileSpec.MAX_ZOOM))
     override fun getMinVisibleZoom(): ZoomLevel = minZoom
     override fun getMaxVisibleZoom(): ZoomLevel = ZoomLevel.swigToEnum(21)
     override fun supportsNaturalObtainData() = true
@@ -118,7 +119,7 @@ class OnlineTileProvider(private val source: TileSource, private val cacheDir: F
         val img = if (spec != null) runCatching { tileFile(spec)?.image(z, x, y, spec) }.getOrNull() ?: return 0
         else {
             val b = cache.bytes(z, x, y, offline || request.cacheOnly) ?: return 0
-            runCatching { javax.imageio.ImageIO.read(b.inputStream()) }.getOrNull() ?: return 0
+            TileFile.decode(b) ?: return 0
         }
         val w = img.width; val h = img.height
         // сырые пиксели RGBA (как Bitmap.copyPixelsToBuffer в Android)

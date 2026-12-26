@@ -51,7 +51,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.EmojiSymbols
 import androidx.compose.material.icons.filled.FilterList
@@ -226,6 +225,9 @@ class PlacesSelection {
         draft = null; pointId = null; trackId = null
         return true
     }
+
+    /** Из папки «Игнор» — в обычный список. */
+    fun leaveIgnored() { ignored = false; checked = emptySet(); checkedTracks = emptySet(); undo = null }
 
     /** Что-то сужает список (кроме сортировки). */
     fun filtering(): Boolean = query.isNotBlank() || tags.isNotEmpty() || period != PERIOD_ALL || inArea ||
@@ -822,11 +824,10 @@ private fun IgnoredRow(name: String, count: Int, drop: Boolean, onClick: () -> U
     }
 }
 
-/** Заголовок открытой папки «Игнор»: назад и что это такое. */
+/** Заголовок открытой папки «Игнор»: что это такое; назад — «←» страницы. */
 @Composable
 private fun IgnoredBar(sel: PlacesSelection, data: PlacesData) {
-    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { sel.ignored = false; sel.checked = emptySet(); sel.checkedTracks = emptySet(); sel.undo = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("shared_string_back")) }
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text((if (sel.tab == 1) data.roots.ignoredTracks else data.roots.ignoredGroups).main, style = MaterialTheme.typography.titleSmall)
             Text(tr("app_ignored_descr"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -882,13 +883,7 @@ private fun trackSummary(t: Strings, tr: Track, units: LengthUnits): String = li
 /** Заголовок карточки с кнопкой «назад». */
 @Composable
 private fun CardHeader(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
-    // заменяет заголовок панели — тот же размер и отступы
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("shared_string_back")) }
-        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(start = 4.dp))
-        actions()
-    }
+    PageHeader(title, onBack, actions)
     HorizontalDivider()
 }
 
@@ -1169,7 +1164,7 @@ private fun TrackCard(
             if (newFolder) NewTrackFolderDialog(folder.trim().trim('/'), data.roots.importTracks, onDismiss = { newFolder = false }) { folder = it; places.newTrackFolder(it); newFolder = false }
             OutlinedTextField(folder, { folder = it }, label = { Text(t("app_folder_path")) }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
-            ChoiceRow(t("app_track_kind"), listOf(Choice(TrackKind.RECORDED, t("app_kind_recorded")), Choice(TrackKind.PLAN, t("app_kind_plan"))), kind) {
+            ChoiceRow(t("app_track_kind"), TrackKind.entries.map { Choice(it, t.kindName(it)) }, kind) {
                 kind = it
                 // «план пройден» бывает только у плана
                 if (it != TrackKind.PLAN && status == TrackStatus.PLAN_DONE) status = null

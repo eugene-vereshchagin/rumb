@@ -39,6 +39,9 @@ class RouteService(private var mapsDir: File, private val regions: () -> Regions
         return r
     }
 
+    /** Профили, которые умеет движок (routing.xml). */
+    suspend fun profiles(): List<String> = withContext(thread) { router().profiles() }
+
     suspend fun params(profile: String): List<RouteParam> = withContext(thread) { router().params(profile) }
 
     /** Дорога у точки (для «Объехать эту дорогу»). */

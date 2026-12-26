@@ -2,18 +2,14 @@ package osmand.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,7 +42,6 @@ import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import osmand.app.AppSettings
-import osmand.app.DayNight
 import osmand.app.i18n.LocalStrings
 import osmand.app.layerOn
 import osmand.app.withLayer
@@ -63,31 +58,38 @@ enum class LookPreset(val key: String, val style: String, val values: Map<String
     fun apply(s: AppSettings) = s.copy(mapStyle = style, styleValues = s.styleValues + values)
 }
 
-/** Один быстрый переключатель: подпись, значок, включён ли, как переключить. */
-enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val trail: Boolean = false) {
-    MY_POINTS("app_quick_my_points", androidx.compose.material.icons.Icons.Filled.Place),
-    MY_NAMES("app_quick_my_names", androidx.compose.material.icons.Icons.AutoMirrored.Filled.Label),
-    MY_TRACKS("app_quick_my_tracks", androidx.compose.material.icons.Icons.Filled.Timeline),
-    MAP_POI("app_quick_map_poi", androidx.compose.material.icons.Icons.Filled.Storefront),
-    ANY_ZOOM_POI("app_quick_any_zoom_poi", androidx.compose.material.icons.Icons.Filled.TravelExplore),
-    POI_LABELS("app_quick_poi_labels", androidx.compose.material.icons.Icons.AutoMirrored.Filled.Label),
-    CONTOURS("app_quick_contours", androidx.compose.material.icons.Icons.Filled.Terrain),
-    RELIEF("app_quick_relief", androidx.compose.material.icons.Icons.Filled.Landscape),
-    HILLSHADE("shared_string_hillshade", androidx.compose.material.icons.Icons.Filled.FilterHdr),
-    PEAKS("app_quick_peaks", androidx.compose.material.icons.Icons.Filled.Flag),
-    REGIONS("app_quick_regions", androidx.compose.material.icons.Icons.Filled.Map),
-    CENTER("app_center_mark", androidx.compose.material.icons.Icons.Filled.CenterFocusStrong),
-    RINGS("app_quick_rings", androidx.compose.material.icons.Icons.Filled.TrackChanges),
-    UTM_GRID("app_quick_utm_grid", androidx.compose.material.icons.Icons.Filled.GridOn),
-    SATELLITE("app_quick_satellite", androidx.compose.material.icons.Icons.Filled.SatelliteAlt),
-    WIKI("app_quick_wiki", androidx.compose.material.icons.Icons.AutoMirrored.Filled.MenuBook),
-    BUILDINGS("app_quick_buildings", androidx.compose.material.icons.Icons.Filled.Apartment),
-    HORSE("app_quick_horse", androidx.compose.material.icons.Icons.Filled.Pets, trail = true),
-    HIKING("app_quick_hiking", androidx.compose.material.icons.Icons.Filled.Hiking, trail = true),
-    CYCLE("app_quick_cycle", androidx.compose.material.icons.Icons.AutoMirrored.Filled.DirectionsBike, trail = true),
-    MTB("app_quick_mtb", androidx.compose.material.icons.Icons.Filled.PedalBike, trail = true),
-    SURFACES("app_quick_surfaces", androidx.compose.material.icons.Icons.Filled.AddRoad, trail = true),
-    SURFACE_GRADE("app_quick_surface_grade", androidx.compose.material.icons.Icons.Filled.Grain, trail = true);
+/** Разделы страницы «Что на карте». */
+enum class MapGroup(val titleKey: String) {
+    OWN("app_on_own"), PLACES("app_on_places"), TERRAIN("shared_string_terrain"), TRAILS("app_quick_trails"), OVER("app_layers_lines"), MARKS("app_on_marks"),
+}
+
+/** Переключатель того, что видно на карте: подпись, значок, раздел (null — выбор карты), включён ли, как переключить. */
+enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val group: MapGroup?) {
+    MY_POINTS("app_quick_my_points", androidx.compose.material.icons.Icons.Filled.Place, MapGroup.OWN),
+    MY_NAMES("app_quick_my_names", androidx.compose.material.icons.Icons.AutoMirrored.Filled.Label, MapGroup.OWN),
+    MY_TRACKS("app_quick_my_tracks", androidx.compose.material.icons.Icons.Filled.Timeline, MapGroup.OWN),
+    MAP_POI("app_quick_map_poi", androidx.compose.material.icons.Icons.Filled.Storefront, MapGroup.PLACES),
+    ANY_ZOOM_POI("app_quick_any_zoom_poi", androidx.compose.material.icons.Icons.Filled.TravelExplore, MapGroup.PLACES),
+    POI_LABELS("app_quick_poi_labels", androidx.compose.material.icons.Icons.AutoMirrored.Filled.Label, MapGroup.PLACES),
+    CONTOURS("app_quick_contours", androidx.compose.material.icons.Icons.Filled.Terrain, MapGroup.TERRAIN),
+    RELIEF("app_quick_relief", androidx.compose.material.icons.Icons.Filled.Landscape, MapGroup.TERRAIN),
+    HILLSHADE("shared_string_hillshade", androidx.compose.material.icons.Icons.Filled.FilterHdr, MapGroup.TERRAIN),
+    PEAKS("app_quick_peaks", androidx.compose.material.icons.Icons.Filled.Flag, MapGroup.PLACES),
+    REGIONS("app_quick_regions", androidx.compose.material.icons.Icons.Filled.Map, MapGroup.MARKS),
+    CENTER("app_center_mark", androidx.compose.material.icons.Icons.Filled.CenterFocusStrong, MapGroup.MARKS),
+    RINGS("app_quick_rings", androidx.compose.material.icons.Icons.Filled.TrackChanges, MapGroup.MARKS),
+    UTM_GRID("app_quick_utm_grid", androidx.compose.material.icons.Icons.Filled.GridOn, MapGroup.MARKS),
+    SATELLITE("app_quick_satellite", androidx.compose.material.icons.Icons.Filled.SatelliteAlt, null),
+    WIKI("app_quick_wiki", androidx.compose.material.icons.Icons.AutoMirrored.Filled.MenuBook, MapGroup.PLACES),
+    BUILDINGS("app_quick_buildings", androidx.compose.material.icons.Icons.Filled.Apartment, MapGroup.PLACES),
+    HORSE("app_quick_horse", androidx.compose.material.icons.Icons.Filled.Pets, MapGroup.TRAILS),
+    HIKING("app_quick_hiking", androidx.compose.material.icons.Icons.Filled.Hiking, MapGroup.TRAILS),
+    CYCLE("app_quick_cycle", androidx.compose.material.icons.Icons.AutoMirrored.Filled.DirectionsBike, MapGroup.TRAILS),
+    MTB("app_quick_mtb", androidx.compose.material.icons.Icons.Filled.PedalBike, MapGroup.TRAILS),
+    SURFACES("app_quick_surfaces", androidx.compose.material.icons.Icons.Filled.AddRoad, MapGroup.TRAILS),
+    SURFACE_GRADE("app_quick_surface_grade", androidx.compose.material.icons.Icons.Filled.Grain, MapGroup.TRAILS);
+
+    val trail get() = group == MapGroup.TRAILS
 
     fun isOn(s: AppSettings): Boolean {
         fun style(k: String) = s.styleValues[k] == "true"
@@ -147,62 +149,6 @@ enum class QuickToggle(val key: String, val icon: androidx.compose.ui.graphics.v
         }
     }
 
-}
-
-/**
- * Быстрые кнопки (без захода в настройки): что видно на карте, вид, день/ночь; внизу —
- * какие из них закрепить прямо на карте (там — один щелчок). Всё меняет настройки текущего профиля.
- */
-@Composable
-fun QuickPanel(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, modifier: Modifier = Modifier,
-               onLanguage: () -> Unit = {}, onLayers: () -> Unit = {}, onConfigure: () -> Unit = {}) {
-    val t = LocalStrings.current
-    Surface(modifier.width(360.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(t("app_quick_show"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (q in QuickToggle.entries.filter { !it.trail }) Chip(t(q.key), q.isOn(s)) { v -> onChange { q.set(it, v) } }
-            }
-            androidx.compose.material3.OutlinedButton(onClick = onLayers) {
-                val n = s.layers.count { it.on }
-                Text(t("app_layers") + if (n > 0) " · $n" else "")
-            }
-            androidx.compose.material3.OutlinedButton(onClick = onLanguage) {
-                Text(t("map_locale") + ": " + if (s.labelsByCountry) t("app_labels_by_country_short") else t.mapLanguageName(s.labels.locale))
-            }
-            // места выбранных типов на любом масштабе (свой слой, не стиль карты)
-            Text(t("app_poi_layer_title"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (p in osmand.app.search.PoiPreset.entries) {
-                    val on = s.poiLayerOn && p in s.poiLayer
-                    FilterChip(selected = on, onClick = {
-                        onChange { st ->
-                            val set = if (on) st.poiLayer - p else (if (st.poiLayerOn) st.poiLayer else emptySet()) + p
-                            st.copy(poiLayer = set, poiLayerOn = set.isNotEmpty())
-                        }
-                    }, label = { Text(t(p.titleKey)) }, leadingIcon = {
-                        androidx.compose.foundation.layout.Box(Modifier.size(10.dp).background(androidx.compose.ui.graphics.Color(p.color), androidx.compose.foundation.shape.CircleShape))
-                    })
-                }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text(t("app_quick_trails"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (q in QuickToggle.entries.filter { it.trail }) Chip(t(q.key), q.isOn(s)) { v -> onChange { q.set(it, v) } }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            Text(t("app_quick_look"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (p in LookPreset.entries) FilterChip(selected = p.matches(s), onClick = { onChange { p.apply(it) } }, label = { Text(t(p.key)) })
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((d, key) in listOf(DayNight.DAY to "daynight_mode_day", DayNight.NIGHT to "daynight_mode_night", DayNight.AUTO to "daynight_mode_auto"))
-                    FilterChip(selected = s.dayNight == d, onClick = { onChange { it.copy(dayNight = d) } }, label = { Text(t(key)) })
-            }
-            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-            androidx.compose.material3.TextButton(onClick = onConfigure) { Text(t("app_qb_configure")) }
-        }
-    }
 }
 
 /**
@@ -277,8 +223,3 @@ private fun QuickGroupMenu(g: QuickGroup, s: AppSettings, onChange: ((AppSetting
         }
     }
 }
-
-@Composable
-private fun Chip(label: String, on: Boolean, set: (Boolean) -> Unit) =
-    FilterChip(selected = on, onClick = { set(!on) }, label = { Text(label) },
-        leadingIcon = if (on) ({ androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Check, null, Modifier.size(16.dp)) }) else null)

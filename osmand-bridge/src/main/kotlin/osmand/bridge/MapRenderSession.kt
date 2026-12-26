@@ -651,7 +651,7 @@ class MapRenderSession(
      * Место — в середину видимой части (слева [leftInsetPx] закрыто панелью), поверхность — в масштабе
      * [ground]. Высоту берём из файлов: рельеф нового места ядро ещё не загрузило и считало бы её нулём.
      */
-    fun showGround(lat: Double, lon: Double, ground: Float, leftInsetPx: Float) {
+    fun showGround(lat: Double, lon: Double, ground: Float, leftInsetPx: Float = 0f) {
         val loc = PointI(MercatorMath.x31(lon), MercatorMath.y31(lat))
         // отпустить место, закреплённое ведением ([follow]): иначе смена масштаба вернёт карту к нему
         renderer.setMapTarget(PointI(-1, -1), loc)

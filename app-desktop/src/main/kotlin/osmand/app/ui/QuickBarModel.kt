@@ -42,7 +42,7 @@ sealed class QuickAction(val id: String) {
         is Toggle -> t(q.key)
         is Poi -> t(p.titleKey)
         is Look -> t(p.key)
-        is Day -> t(DAY_KEYS.getValue(d))
+        is Day -> t(d.titleKey)
     }
 
     fun isOn(s: AppSettings): Boolean = when (this) {
@@ -65,7 +65,6 @@ sealed class QuickAction(val id: String) {
     }
 
     companion object {
-        val DAY_KEYS = mapOf(DayNight.DAY to "daynight_mode_day", DayNight.NIGHT to "daynight_mode_night", DayNight.AUTO to "daynight_mode_auto")
         val ALL: List<QuickAction> = QuickToggle.entries.map { Toggle(it) } + PoiPreset.entries.map { Poi(it) } +
             LookPreset.entries.map { Look(it) } + DayNight.entries.map { Day(it) }
         private val byId = ALL.associateBy { it.id }

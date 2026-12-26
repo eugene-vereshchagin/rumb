@@ -28,9 +28,9 @@ fun LocationPanel(settings: AppSettings, tracks: List<osmand.model.Track>, locat
                   onChange: ((AppSettings) -> AppSettings) -> Unit) {
     val t = LocalStrings.current
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        SectionTitle(t("location_source"))
+        SectionTitle(t(PageRow.LOCATION_SOURCE.key))
         val lc = settings.location
-        ChoiceRow(t("location_source"), osmand.app.location.LocationKind.entries.map { Choice(it, t(it.titleKey)) }, lc.kind) { k ->
+        ChoiceRow(t(PageRow.LOCATION_SOURCE.key), osmand.app.location.LocationKind.entries.map { Choice(it, t(it.titleKey)) }, lc.kind) { k ->
             onChange { it.copy(location = it.location.copy(kind = k,
                 address = if (k == it.location.kind) it.location.address else osmand.app.location.LocationConfig.defaultAddress(k))) }
         }
@@ -58,11 +58,11 @@ fun LocationPanel(settings: AppSettings, tracks: List<osmand.model.Track>, locat
             osmand.app.location.LocationKind.SIMULATION -> {
                 val recorded = tracks.filter { it.kind == osmand.model.TrackKind.RECORDED && it.stats.points > 1 }
                     .sortedByDescending { it.stats.start ?: "" }
-                ChoiceRow(t("app_location_sim_track"), listOf(Choice<String?>(null, t("app_location_sim_none"))) +
+                ChoiceRow(t(PageRow.SIM_TRACK.key), listOf(Choice<String?>(null, t("app_location_sim_none"))) +
                     recorded.map { Choice<String?>(it.id, it.name) }, lc.simTrackId) { id ->
                     onChange { it.copy(location = it.location.copy(simTrackId = id)) }
                 }
-                ChoiceRow(t("app_location_sim_speed"), listOf(1, 2, 5, 10, 30).map { Choice(it, "×$it") }, lc.simSpeedup) { v ->
+                ChoiceRow(t(PageRow.SIM_SPEED.key), listOf(1, 2, 5, 10, 30).map { Choice(it, "×$it") }, lc.simSpeedup) { v ->
                     onChange { it.copy(location = it.location.copy(simSpeedup = v)) }
                 }
             }
@@ -88,13 +88,13 @@ fun LocationPanel(settings: AppSettings, tracks: List<osmand.model.Track>, locat
         SectionTitle(t("app_profile_section", t(settings.profile.titleKey)))
         Text(t("app_profile_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp))
-        ChoiceRow(t("rotate_map_to"), osmand.app.MapOrientation.entries.map { Choice(it, t(it.titleKey)) }, settings.mapOrientation) { v ->
+        ChoiceRow(t(PageRow.ROTATE_MAP.key), osmand.app.MapOrientation.entries.map { Choice(it, t(it.titleKey)) }, settings.mapOrientation) { v ->
             onChange { it.copy(mapOrientation = v) }
         }
-        ChoiceRow(t("app_marker_position"), listOf(Choice(false, t("position_on_map_center")), Choice(true, t("position_on_map_bottom"))),
+        ChoiceRow(t(PageRow.MARKER_POSITION.key), listOf(Choice(false, t("position_on_map_center")), Choice(true, t("position_on_map_bottom"))),
             settings.markerLow) { v -> onChange { it.copy(markerLow = v) } }
-        SwitchRow(t("auto_zoom_map"), t("app_auto_zoom_descr"), checked = settings.autoZoom) { v -> onChange { it.copy(autoZoom = v) } }
-        SwitchRow(t("keep_screen_on"), t("app_keep_screen_descr"), checked = settings.keepScreenOn) { v -> onChange { it.copy(keepScreenOn = v) } }
+        SwitchRow(t(PageRow.AUTO_ZOOM.key), t("app_auto_zoom_descr"), checked = settings.autoZoom) { v -> onChange { it.copy(autoZoom = v) } }
+        SwitchRow(t(PageRow.KEEP_SCREEN_ON.key), t("app_keep_screen_descr"), checked = settings.keepScreenOn) { v -> onChange { it.copy(keepScreenOn = v) } }
         Spacer(Modifier.height(24.dp))
     }
 }

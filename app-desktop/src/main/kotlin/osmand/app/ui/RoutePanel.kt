@@ -79,10 +79,9 @@ class RoutePlanState {
     }
 }
 
-/** Профили маршрута: id в routing.xml и ключ названия в строках OsmAnd. */
-val ROUTE_PROFILES = listOf("car" to "app_mode_car", "bicycle" to "app_mode_bicycle", "pedestrian" to "app_mode_pedestrian",
-    "horsebackriding" to "app_mode_horse", "moped" to "app_mode_moped", "ski" to "app_mode_skiing", "boat" to "app_mode_boat",
-    STRAIGHT to "routing_profile_straightline")
+/** Название профиля routing.xml: у OsmAnd одно имя у движка и другое у значка; нет перевода — имя из файла. */
+fun Strings.routeProfileName(id: String) = if (id == STRAIGHT) this("routing_profile_straightline")
+    else raw("app_mode_$id") ?: raw("app_mode_" + when (id) { "horsebackriding" -> "horse"; "ski" -> "skiing"; else -> id }) ?: id.replace('_', ' ')
 const val STRAIGHT = "straight"
 
 /** Параметры, которые показываем первыми (грунтовки, тропы, короткий путь). */
@@ -122,12 +121,13 @@ fun RoutePanel(plan: RoutePlanState, service: RouteService, s: AppSettings, elev
                onChange: ((AppSettings) -> AppSettings) -> Unit, onSave: (String) -> Unit, onShowPoint: (Pair<Double, Double>) -> Unit,
                extra: @Composable () -> Unit = {}) {
     val t = LocalStrings.current
+    val profiles by produceState(listOf(s.routeProfile) - STRAIGHT) { value = service.profiles() }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Text(t("app_route_hint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((id, key) in ROUTE_PROFILES) FilterChip(selected = s.routeProfile == id, onClick = { onChange { it.copy(routeProfile = id) } },
-                label = { Text(t(key)) })
+            for (id in profiles + STRAIGHT) FilterChip(selected = s.routeProfile == id, onClick = { onChange { it.copy(routeProfile = id) } },
+                label = { Text(t.routeProfileName(id)) })
         }
         // параметры профиля
         if (s.routeProfile != STRAIGHT) {

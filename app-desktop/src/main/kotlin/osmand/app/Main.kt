@@ -199,6 +199,17 @@ private fun runApp(
 
     // Ночной режим: «авто» — пересчёт раз в минуту по центру карты
     val s by settings.collectAsState()
+    // карты-картинки из папки: при запуске, при переходе между страницами, а пока открыта «Что на карте» — следим
+    LaunchedEffect(screen.panel) {
+        while (true) {
+            withContext(Dispatchers.IO) { TileMaps.own.scan(settings.value.customLayers) }
+            if (screen.panel != osmand.app.ui.Panel.LAYERS) break
+            delay(3000)
+        }
+    }
+    LaunchedEffect(Unit) {
+        TileMaps.own.found.collect { f -> if (f.maps != settings.value.folderMaps) settings.value = settings.value.copy(folderMaps = f.maps) }
+    }
     LaunchedEffect(s.autoSync) { places.autoSync = s.autoSync }
     var night by remember { mutableStateOf(isNight(s, map.camera.value)) }
     LaunchedEffect(s.dayNight) {
@@ -294,7 +305,7 @@ private fun runApp(
                     settings.value = settings.value.copy(uiScale = 0f); true
                 }
                 // F10 — меню (и когда его кнопка скрыта)
-                e.key == Key.F10 -> { screen.menuOpen = !screen.menuOpen; if (!screen.menuOpen && settings.value.menuPinned) settings.value = settings.value.copy(menuPinned = false); true }
+                e.key == Key.F10 -> { if (!screen.menuOpen) screen.openMenu() else { screen.menuOpen = false; if (settings.value.menuPinned) settings.value = settings.value.copy(menuPinned = false) }; true }
                 e.key == Key.F3 -> { settings.value = settings.value.copy(showDebug = !settings.value.showDebug); true }
                 // Открыто меню или диалог — Escape закрывает только его
                 e.key == Key.Escape && OpenPopups.count > 0 -> false
@@ -307,14 +318,14 @@ private fun runApp(
                 screen.measure.active && (e.key == Key.Backspace || e.isCommandKey && e.key == Key.Z) -> { screen.measure.undo(); true }
                 screen.panel == Panel.ROUTE && e.isCommandKey && e.key == Key.Z -> { screen.route.undo(); true }
                 e.isCommandKey && e.key == Key.M -> { screen.measure.toggle(); true }
-                e.isCommandKey && e.key == Key.L -> { screen.quickOpen = !screen.quickOpen; true }
+                e.isCommandKey && e.key == Key.L -> { screen.toggle(Panel.LAYERS); true }
                 // в карточке своей точки или трека — обратно к списку
                 e.key == Key.Escape && screen.panel == Panel.MY_PLACES && screen.places.closeCard() -> true
                 e.key == Key.Escape && screen.panel == Panel.SEARCH && screen.search.selected != null -> { screen.search.selected = null; true }
                 e.key == Key.Escape && screen.highlight.card != null -> { screen.highlight.card = null; true }
                 e.key == Key.Escape && screen.panel != null -> { screen.panel = null; true }
                 e.key == Key.Escape && screen.highlight.active -> { screen.highlight.clear(); true }
-                e.isCommandKey && e.key == Key.F -> { screen.panel = Panel.SEARCH; true }
+                e.isCommandKey && e.key == Key.F -> { if (screen.panel != Panel.SEARCH) screen.openFromMenu(Panel.SEARCH); true }
                 // Ctrl+P — следующий профиль (как переключатель профилей OsmAnd)
                 e.isCommandKey && e.key == Key.P -> {
                     val list = osmand.app.AppProfile.entries
@@ -324,12 +335,11 @@ private fun runApp(
                     true
                 }
                 e.isCommandKey && e.key == Key.Comma -> {
-                    screen.panel = Panel.SETTINGS
-                    if (!settings.value.menuPinned) screen.menuOpen = false
+                    screen.openFromMenu(Panel.SETTINGS)
                     true
                 }
                 // Клавиши карты — только когда не открыта панель (там могут вводить текст)
-                screen.panel != null -> false
+                screen.panel != null || screen.menuTyping -> false
                 e.key == Key.Plus || e.key == Key.Equals || e.key == Key.NumPadAdd -> { map.zoomBy(1f); true }
                 e.key == Key.Minus || e.key == Key.NumPadSubtract -> { map.zoomBy(-1f); true }
                 e.key == Key.N -> { map.resetNorth(); true }

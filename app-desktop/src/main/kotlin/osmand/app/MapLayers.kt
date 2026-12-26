@@ -4,6 +4,7 @@ import osmand.bridge.MapLayer
 import osmand.bridge.TerrainOverlay
 import osmand.bridge.TileFileSpec
 import osmand.bridge.TileSource
+import kotlinx.serialization.json.JsonObject
 
 /** Слой в настройках: включён ли и непрозрачность 0…1 (помнится и у выключенного). */
 data class LayerState(val id: String, val opacity: Float, val on: Boolean = true)
@@ -30,63 +31,39 @@ class LayerInfo(
 
     companion object {
         const val CUSTOM = "my-"
-        private const val OSM = "© OpenStreetMap"
-        private val PHOTOS = setOf("esri-sat", "sentinel")
-        // Проверено 25.12.2026. Sentinel-2 cloudless 2024 — CC BY-NC-SA, сервер ограничивает частоту; OpenTopoMap — можно, если
-        // не нагружать массовыми загрузками. Нельзя: Esri (exportTilesAllowed=false), OpenStreetMap (офлайн запрещён правилами);
-        // у остальных разрешения не нашли.
-        private val OFFLINE = mapOf("sentinel" to 20_000, "opentopo" to 3_000)
-        private val ABC = listOf("a", "b", "c")
+        private const val TILES_AT_ONCE = 20_000
 
-        private fun base(id: String, name: String?, nameKey: String?, credit: String, url: String, maxZoom: Int, sub: List<String> = emptyList()) =
-            LayerInfo(id, LayerKind.BASE, name, nameKey, "app_layer_" + id.replace('-', '_') + "_descr", credit, TileSource(id, url, maxZoom = maxZoom, subdomains = sub),
-                labels = id !in PHOTOS, offlineTiles = OFFLINE[id] ?: 0, offlinePauseMs = if (id == "opentopo") 500 else 200)
-        /** Генштаб: советские листы и, где их нет, — следующие из [maps]: Госгисцентр (большая часть России), Atlogis (1 км, весь СССР). Чего нет нигде — видна карта OsmAnd. */
-        private fun genshtab(scale: String, maxZoom: Int, vararg maps: String): LayerInfo {
-            val id = "genshtab-$scale"
-            val src = maps.foldRight(null as TileSource?) { m, next ->
-                // {-y}: строки снизу; не у всех карт этого сервера
-                val row = if (m == "topomapper") "{y}" else "{-y}"
-                TileSource(if (m == maps[0]) id else "genshtab-$m", "https://tiles.nakarte.me/$m/{z}/{x}/$row", maxZoom = maxZoom, transparent = true, fallback = next)
-            }
-            return LayerInfo(id, LayerKind.BASE, null, "app_layer_genshtab_$scale", "app_layer_genshtab_${scale}_descr", "nakarte.me", src, labels = true)
+        /** Слои из сети и рельеф — data/layers.json; порядок файла — порядок показа. */
+        val CATALOG: List<LayerInfo> by lazy { parse(DataFile.read("layers.json")) }
+
+        internal fun parse(o: JsonObject): List<LayerInfo> = o.list("layers").map { l ->
+            val id = l.text("id")!!
+            val maxZoom = l.int("maxZoom") ?: 19
+            fun source(id: String, url: String, next: TileSource?) = TileSource(id, url, maxZoom = maxZoom, subdomains = l.texts("subdomains"),
+                transparent = l.flag("transparent"), tilePx = l.int("tilePx") ?: 256, fallback = next)
+            // чего нет нигде — видна карта OsmAnd
+            val fallback = l.list("fallback").foldRight(null as TileSource?) { f, next -> source(f.text("id")!!, f.text("url")!!, next) }
+            LayerInfo(id, LayerKind.valueOf(l.text("kind")!!), l.text("name"), l.text("nameKey"), l.text("descrKey"), l.text("credit").orEmpty(),
+                l.text("url")?.let { source(id, it, fallback) }, l.text("terrain")?.let(TerrainOverlay::valueOf), l.text("opacity")?.toFloat() ?: 1f,
+                l.flag("labels"), l.int("offlineTiles") ?: 0, l.int("offlinePauseMs")?.toLong() ?: 200)
         }
-        private fun lines(id: String, credit: String, url: String, maxZoom: Int, px: Int = 256) =
-            LayerInfo(id, LayerKind.LINES, null, "app_layer_" + id.replace('-', '_'), null, credit, TileSource(id, url, maxZoom = maxZoom, transparent = true, tilePx = px))
-        private fun trails(id: String, kind: String) = lines(id, "$OSM, Waymarked Trails", "https://tile.waymarkedtrails.org/$kind/{z}/{x}/{y}.png", 18)
-        private fun terrain(id: String, nameKey: String, kind: TerrainOverlay) =
-            LayerInfo(id, LayerKind.TERRAIN, null, nameKey, null, "", terrain = kind, opacity = 0.5f)
-
-        val CATALOG: List<LayerInfo> = listOf(
-            base("esri-sat", null, "app_layer_esri_sat", "Esri, Maxar, Earthstar Geographics", "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", 19),
-            base("sentinel", null, "app_layer_sentinel", "Sentinel-2 cloudless 2024 — EOX (CC BY-NC-SA 4.0), Copernicus", "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg", 15),
-            genshtab("1km", 13, "topo1000", "ggc1000", "topomapper"),
-            genshtab("500m", 14, "topo500", "ggc500"),
-            genshtab("250m", 15, "topo250", "ggc250"),
-            base("opentopo", "OpenTopoMap", null, "$OSM, SRTM, OpenTopoMap (CC BY-SA)", "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", 17, ABC),
-            base("esri-topo", "Esri Topo", null, "Esri", "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", 19),
-            base("osm", "OpenStreetMap", null, OSM, "https://tile.openstreetmap.org/{z}/{x}/{y}.png", 19),
-            base("osm-hot", "OSM Humanitarian", null, "$OSM, HOT, OSM France", "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", 19, ABC),
-            base("cyclosm", "CyclOSM", null, "$OSM, CyclOSM, OSM France", "https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png", 18, ABC),
-            base("opnv", "ÖPNVKarte", null, "$OSM, memomaps.de (CC BY-SA)", "https://tileserver.memomaps.de/tilegen/{z}/{x}/{y}.png", 17),
-            lines("wikimapia", "Wikimapia (CC BY-SA)", "https://i{w}.wikimapia.org/?x={x}&y={y}&zoom={z}&type=hybrid&lng=1", 19),
-            lines("osm-gps", OSM, "https://gps.tile.openstreetmap.org/lines/{z}/{x}/{y}.png", 19),
-            trails("wmt-hiking", "hiking"), trails("wmt-cycling", "cycling"), trails("wmt-mtb", "mtb"), trails("wmt-riding", "riding"),
-            lines("snow", "$OSM, OpenSnowMap (CC BY-SA)", "https://tiles.opensnowmap.org/pistes/{z}/{x}/{y}.png", 18),
-            lines("railway", "$OSM, OpenRailwayMap (CC BY-SA)", "https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png", 19, px = 512),
-            lines("seamark", "$OSM, OpenSeaMap (CC BY-SA)", "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png", 18),
-            terrain("hillshade", "shared_string_hillshade", TerrainOverlay.HILLSHADE),
-            terrain("slope", "shared_string_slope", TerrainOverlay.SLOPE),
-            terrain("height", "altitude", TerrainOverlay.HEIGHT),
-        )
 
         fun of(c: CustomLayer) = if (c.file != null) LayerInfo(c.id, LayerKind.BASE, c.name, null, null, "",
             TileSource(c.id, "", minZoom = c.file.minZoom, maxZoom = c.file.maxZoom, transparent = true, tilePx = c.file.tilePx, file = c.file))
-        else LayerInfo(c.id, LayerKind.BASE, c.name, null, null, "", TileSource(c.id, c.url, maxZoom = 19, transparent = true), offlineTiles = 20_000)
+        else LayerInfo(c.id, LayerKind.BASE, c.name, null, null, "", TileSource(c.id, c.url, maxZoom = 19, transparent = true), offlineTiles = TILES_AT_ONCE)
     }
 }
 
-fun AppSettings.layerCatalog(): List<LayerInfo> = LayerInfo.CATALOG + customLayers.map(LayerInfo::of)
+fun AppSettings.layerCatalog(): List<LayerInfo> = LayerInfo.CATALOG + ownMaps().map(LayerInfo::of)
+
+/** Свои карты: добавленные вручную и найденные в папке ([TileMaps]); один файл — одна карта. */
+fun AppSettings.ownMaps(): List<CustomLayer> {
+    val added = customLayers.mapNotNullTo(HashSet()) { it.file?.path }
+    return customLayers + folderMaps.filter { it.file?.path !in added }
+}
+
+/** Карта лежит в папке карт: появляется и исчезает вместе с файлом, из списка её не убрать. */
+fun AppSettings.inMapFolder(l: LayerInfo) = l.tiles?.file?.path.let { p -> p != null && folderMaps.any { it.file?.path == p } }
 
 /** Что на карте, верхний слой — первым: линии, рельеф, вторая карта, в самом низу — выбранная (кроме карты OsmAnd). */
 fun AppSettings.shownLayers(): List<Pair<LayerInfo, LayerState>> {
@@ -117,10 +94,10 @@ fun AppSettings.withSecondMap(id: String?): AppSettings {
     return copy(overMap = id, layers = layers.filter { it.id != id } + LayerState(id, if (old < 1f) old else OVER_OPACITY, on = false))
 }
 
-/** Вернуться к карте OsmAnd. */
+/** Вернуться к карте OsmAnd. Карту, файла которой сейчас нет, тоже выключаем: вернётся файл — сама она не вылезет. */
 fun AppSettings.withOsmandMap(): AppSettings {
     val base = layerCatalog().filter { it.kind == LayerKind.BASE }.mapTo(HashSet()) { it.id }
-    return copy(layers = layers.map { if (it.id in base) it.copy(on = false) else it })
+    return copy(layers = layers.map { if (it.id in base || it.id.startsWith(TileMaps.FILE)) it.copy(on = false) else it })
 }
 
 /** Подписи и значки карты OsmAnd: не нужны, если названия есть на картах, которые её закрывают. */
@@ -169,7 +146,7 @@ internal object LayerCodec {
         val v = e.split('\t')
         when (v.size) {
             3 -> CustomLayer(v[0], v[1], v[2])
-            4 -> v[3].split(',').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 }?.let { (min, max, px, el) -> CustomLayer(v[0], v[1], "", TileFileSpec(v[2], min, max, px, el == 1)) }
+            4 -> v[3].split(',').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 }?.let { (min, max, px, el) -> CustomLayer(v[0], v[1], "", TileFileSpec(v[2], min, max, px, el == 1)) }?.takeIf { it.file!!.valid }
             else -> null
         }
     }

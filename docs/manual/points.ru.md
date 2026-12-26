@@ -8,7 +8,7 @@ weight: 70
 
 - **Папка** — у точки не больше одной (можно {ui:app_cleanup_no_folder}), задаёт значок и цвет. Вложенные — через «/», как в OsmAnd. Везде в интерфейсе — «папка» (раньше местами было «группа»).
 - **Метки** — простые слова, сколько угодно.
-- **Статус**: {ui:app_status_none}, {ui:app_status_planned}, {ui:app_status_verified}, {ui:app_status_scouting}, {ui:app_status_archived}. На карте он виден формой значка: круг — {ui:app_status_planned} (и по умолчанию), квадрат — {ui:app_status_verified}; восьмиугольник — особая форма, ставится руками. **Архив** по умолчанию не виден ни на карте, ни [в списках папок](#archived); показать его на карте можно в {ui:shared_string_settings} → {ui:app_cfg_points} → {ui:app_show_statuses}, тогда архивные точки серые и полупрозрачные.
+- **Статус**: {ui:app_status_none}, {ui:app_status_planned}, {ui:app_status_verified}, {ui:app_status_scouting}, {ui:app_status_archived}. На карте он виден формой значка: круг — {ui:app_status_planned} (и по умолчанию), квадрат — {ui:app_status_verified}; восьмиугольник — особая форма, ставится руками. **Архив** по умолчанию не виден ни на карте, ни [в списках папок](#archived); показать его на карте можно в {ui:app_menu_map} → {ui:app_layers} → {ui:app_quick_my_points}, тогда архивные точки серые и полупрозрачные.
 
 ## Список {#list}
 
@@ -23,7 +23,7 @@ weight: 70
 - Поиск по-русски и латиницей.
 - Кнопка {ui:app_filters}: статус, метки ({ui:app_tags_all} или {ui:app_tags_any}), {ui:app_period_month}, {ui:app_period_year}, {ui:app_tip_year}, {ui:app_in_view}. «Найдено: N» и {ui:app_reset_filters}.
 - {ui:app_folder_new} — над списком и в меню папки; карандаш — имя, родитель, значок, цвет. Переименование переносит вложенные.
-- Названия точек под значками на карте: {ui:shared_string_settings} → {ui:app_cfg_points} → {ui:app_quick_my_names} или быстрая кнопка.
+- Названия точек под значками на карте: {ui:app_menu_map} → {ui:app_layers} → {ui:app_quick_my_names} или кнопка на карте.
 
 ### Архивные точки {#archived}
 

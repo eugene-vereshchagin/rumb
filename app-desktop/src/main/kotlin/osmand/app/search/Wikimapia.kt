@@ -205,7 +205,7 @@ class Wikimapia(private val cacheDir: File, private val fetch: (String) -> ByteA
 
     /** Категории Викимапии для типа OSM: частые известны, прочие — по английскому названию. null — не ответили. */
     private fun categories(t: HighlightType, key: String, offline: Boolean, cancelled: () -> Boolean): List<Int>? {
-        CATEGORIES[t.id]?.let { return it }
+        PlaceTypes.wikimapia(t).ifEmpty { null }?.let { return it }
         val f = File(cacheDir, "categories/${t.id.filter { it.isLetterOrDigit() || it == '_' }}.txt")
         if (f.isFile && (offline || fresh(f))) return f.readLines().mapNotNull { it.toIntOrNull() }
         if (offline) return null
@@ -230,16 +230,6 @@ class Wikimapia(private val cacheDir: File, private val fetch: (String) -> ByteA
         private const val MAX_PAGES = 10
         /** Столько запросов подсветка делает за один раз. */
         const val BUDGET = 60
-
-        /** Категории Викимапии для частых типов: названия там свои. */
-        private val CATEGORIES = mapOf(
-            "caves" to listOf(1751), "cave_entrance" to listOf(1751), "waterfalls" to listOf(487), "waterfall" to listOf(487),
-            "hot_springs" to listOf(9671, 503), "hot_spring" to listOf(9671), "geyser" to listOf(503),
-            "castles" to listOf(2570, 101, 940), "castle" to listOf(2570, 101, 940),
-            "passes" to listOf(45536), "mountain_pass" to listOf(45536), "saddle" to listOf(45536),
-            "springs" to listOf(514), "spring" to listOf(514), "huts" to listOf(45704), "alpine_hut" to listOf(45704),
-            "viewpoints" to listOf(745), "viewpoint" to listOf(745), "peaks" to listOf(2018, 567), "peak" to listOf(2018), "volcano" to listOf(567),
-        )
 
         /** Участки в градус (запад, юг), задевающие область, — от ближних к [near]. */
         internal fun degrees(a: HighlightArea, near: Pair<Double, Double>): List<Pair<Int, Int>> {

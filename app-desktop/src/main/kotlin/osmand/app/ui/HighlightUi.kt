@@ -1,5 +1,6 @@
 package osmand.app.ui
 
+import osmand.app.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,13 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -222,40 +221,10 @@ private fun HighlightPicker(st: HighlightState, svc: HighlightService, s: AppSet
     if (st.types.size >= HighlightTypes.MAX) Text(t("app_hl_max", HighlightTypes.MAX), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp))
 }
 
-/** Кнопка у левого края карты и её меню. */
+/** Кнопка у левого края карты: открывает страницу «Подсветить места»; пока подсветка идёт — цвета первого типа. */
 @Composable
-fun HighlightButton(st: HighlightState, svc: HighlightService, s: AppSettings, here: Region?, onChange: ((AppSettings) -> AppSettings) -> Unit, onList: () -> Unit) {
-    val t = LocalStrings.current
-    var open by remember { mutableStateOf(false) }
-    val res by svc.state.collectAsState()
-    Box {
-        Surface(shape = CircleShape, shadowElevation = 3.dp, color = if (st.active || open) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest) {
-            Hint(t("app_highlight")) {
-                IconButton(onClick = { open = !open }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.Highlight, t("app_highlight"), tint = if (st.active) Color(st.types[0].second) else MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        if (open) androidx.compose.ui.window.Popup(alignment = Alignment.CenterStart,
-            offset = androidx.compose.ui.unit.IntOffset((56 * LocalDensity.current.density).toInt(), 0),
-            onDismissRequest = { open = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
-            TrackPopup()
-            Surface(Modifier.width(360.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                Column(Modifier.heightIn(max = 560.dp).padding(vertical = 14.dp)) {
-                    Text(t("app_highlight"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { HighlightPicker(st, svc, s, here, onChange) }
-                    // строка есть всегда: меню не прыгает под мышью
-                    HorizontalDivider(Modifier.padding(top = 8.dp))
-                    Row(Modifier.padding(horizontal = 8.dp)) {
-                        TextButton(enabled = st.active, onClick = { open = false; onList() }) { Text(t("app_hl_list", if (res.busy) "…" else "${res.hits.size}")) }
-                        Spacer(Modifier.weight(1f))
-                        TextButton(enabled = st.active, onClick = { st.clear(); open = false }) { Text(t("app_hl_clear")) }
-                    }
-                }
-            }
-        }
-    }
-}
+fun HighlightButton(st: HighlightState, on: Boolean, onClick: () -> Unit) =
+    RoundButton(tr("app_highlight"), Icons.Filled.Highlight, on = on || st.active, tint = if (st.active) Color(st.types[0].second) else null, onClick = onClick)
 
 /** Панель: выбранные типы, где искать, список найденного; отмеченные — в свои точки. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -285,8 +254,11 @@ fun HighlightPanel(st: HighlightState, svc: HighlightService, api: osmand.app.se
                         for ((h, c) in st.types) InputChip(true, onClick = { st.toggle(h, here) {} }, label = { Text(h.title(t, t.tag) + " · " + res.hits.count { it.type == h.id }) },
                             leadingIcon = { Box(Modifier.size(12.dp).background(Color(c), CircleShape)) }, trailingIcon = { Icon(Icons.Filled.Close, t("shared_string_remove"), Modifier.size(16.dp)) })
                         TextButton(onClick = { more = !more }) { Text(t(if (more) "app_hl_less" else "app_hl_more")) }
+                        TextButton(onClick = { st.clear(); more = true }) { Text(t("app_hl_clear")) }
                     }
                     if (more || !st.active) HighlightPicker(st, svc, s, here, onChange)
+                    // вершины ищут и здесь (автор, 26.12.2026): тот же переключатель, что в «Что на карте»
+                    SwitchRow(t("app_quick_peaks"), t("app_peaks_descr"), checked = s.peakFlags) { v -> onChange { it.copy(peakFlags = v) } }
                 }
             }
             if (!st.active) return@LazyColumn

@@ -37,7 +37,7 @@ class SettingsPersistTest {
         try {
             for (param in ctor.parameters) {
                 val name = param.name!!
-                if (name in setOf("mapsDir")) continue
+                if (name in setOf("mapsDir", "folderMaps")) continue
                 val cur = props[name]!!.get(base)
                 val alts = alternatives(cur, param.type.classifier as? KClass<*>)
                 if (alts.isEmpty()) { complex += name; continue }

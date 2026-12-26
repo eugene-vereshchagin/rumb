@@ -20,18 +20,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.gestures.detectDragGestures
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,18 +35,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Timeline
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.EventAvailable
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.Highlight
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.ui.graphics.Color
@@ -64,33 +48,18 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.hoverable
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.LocationDisabled
 import androidx.compose.material.icons.filled.LocationSearching
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Navigation
-import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DrawerState
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -124,7 +93,7 @@ import kotlin.math.abs
  * [perProfile] — настройки свои у профиля (в заголовке — имя профиля).
  */
 enum class Panel(val titleKey: String, val perProfile: Boolean = false) {
-    SEARCH("shared_string_search"),
+    SEARCH("app_menu_search"),
     ROUTE("app_route"),
     MY_PLACES("app_points_tracks"),
     /** «Разбор данных»: «Был тут», дубли и прочие разборы (бывшее «Был тут?»). */
@@ -148,9 +117,55 @@ enum class Panel(val titleKey: String, val perProfile: Boolean = false) {
 private const val GRAB_POINT = -2
 
 class ScreenState {
-    var panel by mutableStateOf<Panel?>(null)
+    private var current by mutableStateOf<Panel?>(null)
+    /** Страницы, с которых пришли на нынешнюю: по ним возвращает «←». */
+    private val trail = androidx.compose.runtime.mutableStateListOf<Panel>()
+    /**
+     * Открытая страница левой колонки. Со страницы на страницу — с памятью для «←»;
+     * незакреплённое меню уступает странице место.
+     */
+    var panel: Panel?
+        get() = current
+        set(v) {
+            if (v != null && !menuPinned) menuOpen = false
+            if (v == current) return
+            val back = if (v == null) 0 else trail.indexOf(v)
+            when {
+                v == null -> trail.clear()
+                back >= 0 -> trail.removeRange(back, trail.size)
+                else -> current?.let { trail.add(it) }
+            }
+            anchor = null
+            current = v
+        }
     /** Главное меню открыто (колонка у левого края; закреплённое — всегда). */
     var menuOpen by mutableStateOf(false)
+    /** Меню закреплено — стоит рядом со страницей, а не уступает ей место. */
+    var menuPinned by mutableStateOf(false)
+    /** В поле поиска меню вводят текст: клавиши карты молчат. */
+    var menuTyping by mutableStateOf(false)
+    /** Настройка, к которой прокрутить открытую страницу (её название). */
+    var anchor by mutableStateOf<String?>(null)
+    /** Есть куда вернуться: прежняя страница или меню (закреплённое и так на виду). */
+    val canGoBack get() = !menuPinned || trail.isNotEmpty() || (current == Panel.MY_PLACES && places.ignored)
+
+    /** Из меню: страница открывается заново, «←» вернёт в меню. */
+    fun openFromMenu(p: Panel, at: String? = null) { trail.clear(); if (current != p) current = null; panel = p; anchor = at }
+
+    /** «←»: на шаг назад — из «Игнора» в список, на прежнюю страницу, с первой — в меню. */
+    fun back() {
+        if (current == Panel.MY_PLACES && places.ignored) { places.leaveIgnored(); return }
+        anchor = null
+        current = trail.removeLastOrNull()
+        if (current == null) menuOpen = true
+    }
+
+    /** Показать меню; незакреплённое — вместо страницы. */
+    fun openMenu() { if (!menuPinned) panel = null; menuOpen = true }
+
+    /** Кнопка на карте: открыть свою страницу, ещё раз — закрыть. */
+    fun toggle(p: Panel) { if (panel == p) panel = null else openFromMenu(p) }
+
     val places = PlacesSelection()
     val search = SearchSelection()
     val visits = VisitsSelection()
@@ -169,8 +184,6 @@ class ScreenState {
     val offline = OfflineState()
     /** Подсветка мест выбранных типов. */
     val highlight = HighlightState()
-    /** Панель быстрых кнопок открыта. */
-    var quickOpen by mutableStateOf(false)
     /** Окно записи трека открыто. */
     var recordOpen by mutableStateOf(false)
     /** Выделение области на карте для скачивания. */
@@ -241,9 +254,8 @@ fun MainScreen(
         if (w != null) settings.value = settings.value.copy(panelWidth = w)
         dragWidth = null
     }
-    map.leftInsetPx = if (screen.panel != null) with(density) { panelWidth.toPx() } else 0f
     // закреплённое меню открыто всегда
-    LaunchedEffect(s.menuPinned) { if (s.menuPinned) screen.menuOpen = true }
+    LaunchedEffect(s.menuPinned) { screen.menuPinned = s.menuPinned; if (s.menuPinned) screen.menuOpen = true else if (screen.panel != null) screen.menuOpen = false }
     fun closeMenu() { if (!s.menuPinned) screen.menuOpen = false }
     val wantWm = s.wikimapiaKey.isNotEmpty() && s.layerOn("wikimapia")
     val wantTip = s.pointTip && s.showPoints && s.pointTipFields.isNotEmpty()
@@ -306,10 +318,7 @@ fun MainScreen(
     var tipShown by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(tipId) { tipShown = null; if (tipId != null) { kotlinx.coroutines.delay(300); tipShown = tipId } }
 
-    fun open(p: Panel) {
-        screen.panel = p
-        closeMenu()
-    }
+    fun open(p: Panel) = screen.openFromMenu(p)
 
     // Профиль: свои настройки карты и экрана; «Автомобиль» сразу ведёт карту за местом
     fun switchProfile(p: osmand.app.AppProfile) {
@@ -317,67 +326,119 @@ fun MainScreen(
         screen.following = p == osmand.app.AppProfile.MOVING && settings.value.location.kind != osmand.app.location.LocationKind.OFF
     }
 
-    // Главное меню — колонка у левого края: панели и карта сдвигаются, а не прячутся под него.
-    // Закрыть: ✕, ≡, Esc; незакреплённое закрывается и после выбора пункта и щелчка по карте.
+    // Левая колонка: меню или страница (меню закреплено — рядом). Карта со всеми кнопками сдвигается,
+    // ничего не прячется. На каждой странице «←» — на шаг назад, «✕» — закрыть; Esc и щелчок по карте — как раньше.
     Row(Modifier.fillMaxSize()) {
-        AnimatedVisibility(screen.menuOpen, enter = androidx.compose.animation.expandHorizontally(), exit = androidx.compose.animation.shrinkHorizontally()) {
-            Box(Modifier.width(panelWidth).fillMaxHeight()) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 2.dp) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Row(Modifier.padding(start = 28.dp, top = 12.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("app_name"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    Hint(tr(if (s.menuPinned) "app_menu_unpin" else "app_menu_pin")) {
-                        IconButton(onClick = { settings.value = settings.value.copy(menuPinned = !s.menuPinned) }) {
-                            Icon(if (s.menuPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin, null,
-                                tint = if (s.menuPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Hint(tr("app_menu_close") + " (Esc, F10)") {
-                        IconButton(onClick = { screen.menuOpen = false; if (s.menuPinned) settings.value = settings.value.copy(menuPinned = false) }) {
-                            Icon(Icons.Filled.Close, null)
+        val sideOpen = screen.menuOpen || screen.panel != null
+        // колонка уезжает с тем, что в ней было
+        val lastSide = remember { arrayOf(false to null as Panel?) }
+        if (sideOpen) lastSide[0] = screen.menuOpen to screen.panel
+        AnimatedVisibility(sideOpen, enter = androidx.compose.animation.expandHorizontally(), exit = androidx.compose.animation.shrinkHorizontally()) {
+            val (menuShown, page) = lastSide[0]
+            Row {
+                if (menuShown) SideColumn(panelWidth, ::resizeSide, ::resizeSideEnd) {
+                    MainMenu(screen, s, styles, MenuCounts(
+                            points = placesData.points.size, tracks = placesData.tracks.size,
+                            cleanup = visitsState.suggestions.size.takeIf { visitsState.checked } ?: 0,
+                            notes = osmNotesList.count { it.sentId == null }, maps = installed.size,
+                            unsent = syncState.status?.takeIf { it.remote != null }?.ahead ?: 0),
+                        onChange = { f -> settings.value = f(settings.value) },
+                        onImport = { closeMenu(); screen.importOpen = true },
+                        onReport = { closeMenu(); report = true }, onAbout = { closeMenu(); about = true })
+                }
+                if (page != null) SideColumn(panelWidth, ::resizeSide, ::resizeSideEnd) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalClosePage provides { screen.places.closeCard(); screen.panel = null }, LocalAnchor provides screen.anchor) {
+                        val p: Panel = page
+                        // в карточке своей точки или трека — один заголовок, карточки
+                        val card = p == Panel.MY_PLACES && screen.places.let { it.draft != null || it.pointId != null || it.trackId != null }
+                        if (!card) PageHeader(tr(p.titleKey) + if (p.perProfile) " · " + tr(s.profile.titleKey) else "", onBack = if (screen.canGoBack) screen::back else null)
+                        when (p) {
+                            Panel.SEARCH -> SearchPanel(search, screen.search, map, s, active.map { it.file }, onAddPoint = { f ->
+                                screen.places.newPoint(f.lat, f.lon, f.name)
+                                screen.panel = Panel.MY_PLACES
+                            })
+                            Panel.HIGHLIGHT -> {
+                                val here by maps.currentCountry.collectAsState()
+                                HighlightPanel(screen.highlight, search.highlight, search.wikimapia, map, places, s, here, onChange = { f -> settings.value = f(settings.value) })
+                            }
+                            Panel.OFFLINE -> OfflinePanel(screen.offline, screen.route, s, map, places)
+                            Panel.VISITS -> CleanupPanel(places, map, s, screen.visits, screen.cleanup, onSettings = { f -> settings.value = f(settings.value) })
+                            Panel.MAPS -> MapsPanel(maps, s.mapsOff, onOff = { n -> settings.value = settings.value.toggleMap(n) }, onSelectArea = { screen.areaSelect = true; screen.panel = null }, onSelectMine = {
+                                uiScope.launch {
+                                    val cat = (maps.catalogState.value as? osmand.app.CatalogState.Loaded)?.maps ?: return@launch
+                                    val locs = places.coverage()
+                                    withContext(Dispatchers.Default) { maps.selectPlaces(locs, cat) }
+                                }
+                            }, footer = {
+                                HorizontalDivider()
+                                MapsFolder(s, installed.size, onMapsDir = { dir ->
+                                    settings.value = settings.value.copy(mapsDir = dir)
+                                    maps.setMapsDir(dir)
+                                    map.setMapsDir(dir)
+                                    routes.mapsChanged(dir)
+                                    uiScope.launch { elevation.setDir(dir) }
+                                })
+                            })
+                            Panel.ROUTE -> RoutePanel(screen.route, routes, s, elevation,
+                                onChange = { f -> settings.value = f(settings.value) },
+                                onSave = { name ->
+                                    val plan = screen.route
+                                    uiScope.launch {
+                                        val id = savePlan(plan, name, s.routeProfile, places, elevation)
+                                        plan.editingTrackId = id
+                                        settings.value = settings.value.copy(visibleTracks = settings.value.visibleTracks + id)
+                                    }
+                                },
+                                onShowPoint = { map.showPoint(it.first, it.second) },
+                                extra = {
+                                    val obf = remember(active) { active.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }
+                                    RouteAlongSection(screen.route, search.poi, obf, map, s)
+                                })
+                            Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
+                                pointActions = PointCardActions(
+                                    onRoute = { routeTo(it.lat to it.lon) },
+                                    onTarget = { addTarget(it.lat, it.lon, it.name) },
+                                    onMove = ::movePoint,
+                                ),
+                                onEditPlan = { tr ->
+                                    uiScope.launch {
+                                        val f = places.trackFile(tr.id) ?: return@launch
+                                        val got = withContext(Dispatchers.IO) { runCatching { f.inputStream().buffered().use { osmand.model.gpx.GpxWriter.readPlanPoints(it) } }.getOrNull() }
+                                            ?: return@launch
+                                        screen.route.points = got.second
+                                        screen.route.editingTrackId = tr.id
+                                        screen.route.name = tr.name
+                                        got.first?.takeIf { p -> p == STRAIGHT || p in routes.profiles() }?.let { p -> settings.value = settings.value.copy(routeProfile = p) }
+                                        // сам план на карте не нужен — его рисует маршрут
+                                        settings.value = settings.value.copy(visibleTracks = settings.value.visibleTracks - tr.id)
+                                        screen.panel = Panel.ROUTE
+                                    }
+                                },
+                                onSnap = { pts, name ->
+                                    // привязка к дорогам: опорные точки трека — в планировщик (профиль — текущий, «по прямой» → пешком)
+                                    screen.route.points = pts
+                                    screen.route.editingTrackId = null
+                                    screen.route.name = name
+                                    if (s.routeProfile == STRAIGHT) settings.value = settings.value.copy(routeProfile = "pedestrian")
+                                    screen.panel = Panel.ROUTE
+                                },
+                                onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true }, elevation = elevation)
+                            Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
+                            Panel.LAYERS -> LayersPanel(s, styles, map, search.wikimapia, installed.filter { it.own }, onChange = { f -> settings.value = f(settings.value) }, onOpen = { screen.panel = it })
+                            Panel.CONFIGURE_MAP -> {
+                                val country by maps.labelCountry.collectAsState()
+                                ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) }, country = country,
+                                    countries = { maps.regions.value?.countries().orEmpty() }, regionName = { id -> maps.regions.value?.byId(id)?.name ?: id })
+                            }
+                            Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, onVisibility = { screen.panel = Panel.LAYERS }, onChange = { f -> settings.value = f(settings.value) })
+                            Panel.OSM_NOTES -> OsmNotesPanel(osmNotes, map)
+                            Panel.SHARED -> SharedPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
+                            Panel.SYNC -> SyncPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
+                            Panel.LOCATION -> LocationPanel(s, placesData.tracks, loc, onChange = { f -> settings.value = f(settings.value) })
+                            Panel.SETTINGS -> SettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
                         }
                     }
                 }
-                HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
-                MenuItem(tr("shared_string_search"), Icons.Filled.Search, "Ctrl+F", selected = screen.panel == Panel.SEARCH) { open(Panel.SEARCH) }
-                MenuSection(tr("app_my_data"))
-                fun places(tab: Int) { screen.places.closeCard(); screen.places.tab = tab; screen.places.focus = null; screen.places.undo = null; open(Panel.MY_PLACES) }
-                MenuItem(tr("shared_string_gpx_points"), Icons.Filled.Place, tr("app_menu_points_hint"), "${placesData.points.size}",
-                    screen.panel == Panel.MY_PLACES && screen.places.tab == 0) { places(0) }
-                MenuItem(tr("shared_string_tracks"), androidx.compose.material.icons.Icons.Filled.Timeline, tr("app_menu_tracks_hint"), "${placesData.tracks.size}",
-                    screen.panel == Panel.MY_PLACES && screen.places.tab == 1) { places(1) }
-                MenuItem(tr("app_cleanup"), Icons.Filled.EventAvailable, tr("app_menu_cleanup_hint"),
-                    visitsState.suggestions.size.takeIf { visitsState.checked && it > 0 }?.toString(), screen.panel == Panel.VISITS) { open(Panel.VISITS) }
-                MenuItem(tr("app_shared"), Icons.Filled.Groups, tr("app_menu_shared_hint"), s.sharedRepos.size.takeIf { it > 0 }?.toString(),
-                    screen.panel == Panel.SHARED) { open(Panel.SHARED) }
-                MenuItem(tr("app_osm_notes"), Icons.Filled.EditNote, tr("app_menu_notes_hint"), osmNotesList.count { it.sentId == null }.takeIf { it > 0 }?.toString(),
-                    screen.panel == Panel.OSM_NOTES) { open(Panel.OSM_NOTES) }
-                MenuItem(tr("app_import_osmand"), Icons.Filled.FileDownload, tr("app_menu_import_hint")) { closeMenu(); screen.importOpen = true }
-                // не отправлено на сервер — число записей
-                MenuItem(tr("app_sync"), Icons.Filled.Sync, tr("app_menu_sync_hint"), syncState.status?.takeIf { it.remote != null && it.ahead > 0 }?.let { "↑${it.ahead}" },
-                    screen.panel == Panel.SYNC) { open(Panel.SYNC) }
-                MenuSection(tr("app_menu_map"))
-                val profile = tr(s.profile.titleKey)
-                MenuItem(tr("app_layers"), Icons.Filled.Layers, tr("app_menu_layers_hint"), s.layers.count { it.on }.takeIf { it > 0 }?.toString(), screen.panel == Panel.LAYERS) { open(Panel.LAYERS) }
-                MenuItem(tr("app_cfg_map"), Icons.Filled.Palette, tr("app_menu_cfg_map_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_MAP) { open(Panel.CONFIGURE_MAP) }
-                MenuItem(tr("app_highlight"), Icons.Filled.Highlight, tr("app_menu_highlight_hint"), screen.highlight.types.size.takeIf { it > 0 }?.toString(), screen.panel == Panel.HIGHLIGHT) { open(Panel.HIGHLIGHT) }
-                MenuItem(tr("app_route"), Icons.Filled.Directions, tr("app_menu_route_hint"), selected = screen.panel == Panel.ROUTE) { open(Panel.ROUTE) }
-                MenuItem(tr("app_measure"), Icons.Filled.Straighten, "Ctrl+M", selected = screen.measure.active) { closeMenu(); screen.panel = null; screen.measure.toggle() }
-                MenuItem(tr("app_regions"), Icons.Filled.Map, tr("app_menu_maps_hint"), "${installed.size}", screen.panel == Panel.MAPS) { open(Panel.MAPS) }
-                MenuItem(tr("app_offline"), Icons.Filled.PhoneAndroid, tr("app_menu_offline_hint"), screen.offline.job?.let { "${screen.offline.progress * 100 / it.total.coerceAtLeast(1)} %" },
-                    screen.panel == Panel.OFFLINE) { open(Panel.OFFLINE) }
-                MenuSection(tr("shared_string_settings"))
-                MenuItem(tr("app_cfg_points"), Icons.Filled.Tune, tr("app_menu_cfg_points_hint"), selected = screen.panel == Panel.POINTS_SETTINGS) { open(Panel.POINTS_SETTINGS) }
-                MenuItem(tr("app_cfg_location"), Icons.Filled.MyLocation, tr("app_menu_cfg_location_hint") + " · " + profile, selected = screen.panel == Panel.LOCATION) { open(Panel.LOCATION) }
-                MenuItem(tr("app_cfg_screen"), Icons.Filled.Dashboard, tr("app_menu_cfg_screen_hint") + " · " + profile, selected = screen.panel == Panel.CONFIGURE_SCREEN) { open(Panel.CONFIGURE_SCREEN) }
-                MenuItem(tr("app_cfg_app"), Icons.Filled.Settings, tr("app_menu_cfg_app_hint"), selected = screen.panel == Panel.SETTINGS) { open(Panel.SETTINGS) }
-                HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
-                MenuItem(tr("app_report_title"), Icons.Filled.BugReport) { report = true; closeMenu() }
-                MenuItem(tr("shared_string_about"), Icons.Filled.Info) { about = true; closeMenu() }
-            }
-            }
-            ResizeEdge(Modifier.align(Alignment.CenterEnd), ::resizeSide, ::resizeSideEnd)
             }
         }
         var mapOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -496,10 +557,11 @@ fun MainScreen(
                         when {
                             // своя точка — её карточка сбоку (данные и действия, как в OsmAnd); меню — на правой кнопке
                             own != null -> {
+                                val opened = screen.panel == null && !screen.menuOpen
                                 openPointCard(own)
-                                // точка оказалась бы под панелью — подвинуть карту
-                                val panelPx = with(density) { panelWidth.toPx() }
-                                if (pos.x < panelPx + radius) { map.leftInsetPx = panelPx; map.showPoint(own.lat, own.lon, 0f) }
+                                // колонка сузила карту с обоих краёв поровну: точка у края ушла бы за него
+                                val half = with(density) { panelWidth.toPx() } / 2
+                                if (opened && (pos.x < half + radius || pos.x > map.widthPx - half - radius)) map.showPoint(own.lat, own.lon, 0f)
                             }
                             track != null -> {
                                 screen.places.pointId = null
@@ -664,64 +726,29 @@ fun MainScreen(
                     osmand.app.places.MarkerIcons.measureDot((15 * density.density).toInt(), MEASURE_COLOR))
             }
 
-            // Левый верхний угол: меню
-            Row(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!screen.menuOpen && (s.shows(osmand.app.ScreenElement.MENU) || screen.panel != null)) Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                    Hint(tr("app_menu") + " (F10)") {
-                        IconButton(onClick = { screen.menuOpen = true }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Filled.Menu, tr("app_menu"))
-                        }
-                    }
+            // Левый верхний угол: кнопки. Открывшая страницу подсвечена, ещё один щелчок её закрывает.
+            // Посередине сверху — виджеты: не помещаются рядом с кнопками — уходят под них
+            var buttonsEnd by remember { mutableStateOf(0) }
+            var mapWidth by remember { mutableStateOf(0) }
+            Spacer(Modifier.fillMaxWidth().onGloballyPositioned { mapWidth = it.size.width })
+            var buttonsHeight by remember { mutableStateOf(0) }
+            val topShift = if (buttonsEnd > 0 && mapWidth / 2 - 150 * density.density < buttonsEnd) with(density) { buttonsHeight.toDp() } + 12.dp else 0.dp
+            // узкая карта (закреплённое меню и страница рядом) — кнопки в несколько рядов, не под виджетами справа
+            androidx.compose.foundation.layout.FlowRow(Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp, end = 180.dp)
+                .onGloballyPositioned { buttonsEnd = it.size.width + (24 * density.density).toInt(); buttonsHeight = it.size.height },
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (s.shows(osmand.app.ScreenElement.MENU)) RoundButton(tr("app_menu") + " (F10)", Icons.Filled.Menu, on = screen.menuOpen) {
+                    if (!screen.menuOpen) screen.openMenu()
+                    else { screen.menuOpen = false; if (s.menuPinned) settings.value = settings.value.copy(menuPinned = false) }
                 }
-                // профиль — кнопка с его значком; выбор из списка
-                if (screen.panel == null && s.shows(osmand.app.ScreenElement.PROFILE)) ProfileButton(s.profile, ::switchProfile)
-                // поиск, как в OsmAnd, — отдельной кнопкой на карте (и Ctrl+F)
-                if (screen.panel == null && s.shows(osmand.app.ScreenElement.SEARCH)) Surface(shape = CircleShape, shadowElevation = 3.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                    Hint(tr("shared_string_search") + " (Ctrl+F)") {
-                        IconButton(onClick = { screen.panel = Panel.SEARCH }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Filled.Search, tr("shared_string_search"))
-                        }
-                    }
-                }
-                // быстрые кнопки (Ctrl+L): что видно на карте, вид
-                if (screen.panel == null && s.shows(osmand.app.ScreenElement.QUICK_BAR)) Box {
-                    Surface(shape = CircleShape, shadowElevation = 3.dp,
-                        color = if (screen.quickOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest) {
-                        Hint(tr("app_quick") + " (Ctrl+L)") {
-                            IconButton(onClick = { screen.quickOpen = !screen.quickOpen }, modifier = Modifier.size(48.dp)) {
-                                Icon(Icons.Filled.Layers, tr("app_quick"))
-                            }
-                        }
-                    }
-                    if (screen.quickOpen) androidx.compose.ui.window.Popup(offset = androidx.compose.ui.unit.IntOffset(0, (56 * density.density).toInt()),
-                        onDismissRequest = { screen.quickOpen = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
-                        TrackPopup()
-                        QuickPanel(s, onChange = { f -> settings.value = f(settings.value) },
-                            onLanguage = { screen.quickOpen = false; screen.panel = Panel.CONFIGURE_MAP },
-                            onLayers = { screen.quickOpen = false; screen.panel = Panel.LAYERS },
-                            onConfigure = { screen.quickOpen = false; screen.panel = Panel.CONFIGURE_SCREEN })
-                    }
-                }
-                // маршрут
-                if (screen.panel == null && s.shows(osmand.app.ScreenElement.ROUTE)) Surface(shape = CircleShape, shadowElevation = 3.dp,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                    Hint(tr("app_route")) {
-                        IconButton(onClick = { screen.panel = Panel.ROUTE }, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Filled.Directions, tr("app_route"))
-                        }
-                    }
-                }
-                // линейка (Ctrl+M)
-                if (screen.panel == null && s.shows(osmand.app.ScreenElement.MEASURE)) Surface(shape = CircleShape, shadowElevation = 3.dp,
-                    color = if (screen.measure.active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest) {
-                    Hint(tr("app_measure") + " (Ctrl+M)") {
-                        IconButton(onClick = screen.measure::toggle, modifier = Modifier.size(48.dp)) {
-                            Icon(Icons.Filled.Straighten, tr("app_measure"))
-                        }
-                    }
-                }
+                // профиль — кнопка с его значком
+                if (s.shows(osmand.app.ScreenElement.PROFILE)) ProfileButton(s.profile, ::switchProfile)
+                if (s.shows(osmand.app.ScreenElement.SEARCH)) RoundButton(tr("app_menu_search") + " (Ctrl+F)", Icons.Filled.Search, on = screen.panel == Panel.SEARCH) { screen.toggle(Panel.SEARCH) }
+                if (s.shows(osmand.app.ScreenElement.QUICK)) RoundButton(tr("app_layers") + " (Ctrl+L)", Icons.Filled.Layers, on = screen.panel == Panel.LAYERS) { screen.toggle(Panel.LAYERS) }
+                if (s.shows(osmand.app.ScreenElement.ROUTE)) RoundButton(tr("app_route"), Icons.Filled.Directions, on = screen.panel == Panel.ROUTE) { screen.toggle(Panel.ROUTE) }
+                if (s.shows(osmand.app.ScreenElement.MEASURE)) RoundButton(tr("app_measure") + " (Ctrl+M)", Icons.Filled.Straighten, on = screen.measure.active, onClick = screen.measure::toggle)
                     // запись трека: пока пишем — плашка со временем и длиной
-                    if (screen.panel == null && (s.shows(osmand.app.ScreenElement.RECORD) || recState.active)) Box {
+                    if (s.shows(osmand.app.ScreenElement.RECORD) || recState.active || screen.recordOpen) Box {
                     RecordButton(recState, s, screen.recordOpen) { screen.recordOpen = !screen.recordOpen }
                     if (screen.recordOpen) androidx.compose.ui.window.Popup(offset = androidx.compose.ui.unit.IntOffset(0, (56 * density.density).toInt()),
                         onDismissRequest = { screen.recordOpen = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
@@ -748,7 +775,7 @@ fun MainScreen(
                     },
                     onVisits = { screen.cleanup.tab = 0; screen.panel = Panel.VISITS; record.dismissSaved() },
                     onClose = { record.dismissSaved() },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 110.dp))
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp))
             }
 
             noteDraft?.let { (la, lo, txt) ->
@@ -797,7 +824,7 @@ fun MainScreen(
                     onTarget = { settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(h.lat, h.lon, h.title)).takeLast(5)) },
                     onAddPoint = { screen.places.newPoint(h.lat, h.lon, h.title); screen.panel = Panel.MY_PLACES; wikiShown = null },
                     onClose = { wikiShown = null },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
             }
 
             // Викимапия: названия и контуры видимой области — по своему ключу
@@ -818,7 +845,7 @@ fun MainScreen(
                     onTarget = { settings.value = settings.value.copy(targets = (settings.value.targets + osmand.app.TargetPoint(lat, lon, w.name)).takeLast(5)) },
                     onAddPoint = { screen.places.newPoint(lat, lon, w.name); screen.panel = Panel.MY_PLACES; wmShown = null },
                     onClose = { wmShown = null },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
             }
 
             screen.highlight.card?.let { h ->
@@ -828,7 +855,7 @@ fun MainScreen(
                     onAddPoint = { screen.places.newPoint(h.hit.lat, h.hit.lon, name); screen.panel = Panel.MY_PLACES; screen.highlight.card = null },
                     onClose = { screen.highlight.card = null },
                     // справа: выбранное из списка место — в середине карты, закрывать его нельзя
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 40.dp, start = 16.dp, end = 76.dp))
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 40.dp, start = 16.dp, end = 76.dp))
             }
 
             // выбранная щелчком линия карты (река, тропа): подсветка и карточка
@@ -845,16 +872,15 @@ fun MainScreen(
                     onFit = { lineBounds(l).let { b -> map.showArea(b[0], b[1], b[2], b[3]) } },
                     onSave = { name -> uiScope.launch { saveLinePlan(l, name, places) } },
                     onClose = { search.lines.clear() },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (screen.panel != null) panelWidth else 0.dp).padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp, start = 16.dp, end = 16.dp))
             }
 
             // закреплённые быстрые переключатели — у левого края, один щелчок
-            val hereCountry by maps.currentCountry.collectAsState()
-            if (screen.panel == null) Column(Modifier.align(Alignment.CenterStart).padding(start = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            Column(Modifier.align(Alignment.CenterStart).padding(start = 12.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (s.shows(osmand.app.ScreenElement.QUICK_BAR)) QuickBar(s, onChange = { f -> settings.value = f(settings.value) })
                 if (s.shows(osmand.app.ScreenElement.HIGHLIGHT) || screen.highlight.active)
-                    HighlightButton(screen.highlight, search.highlight, s, hereCountry, onChange = { f -> settings.value = f(settings.value) }, onList = { open(Panel.HIGHLIGHT) })
+                    HighlightButton(screen.highlight, on = screen.panel == Panel.HIGHLIGHT) { screen.toggle(Panel.HIGHLIGHT) }
             }
 
             // Правый край: компас и зум
@@ -879,8 +905,7 @@ fun MainScreen(
                 }
             }
 
-            // Виджеты: панели OsmAnd; верх и низ — по центру видимой части карты (правее боковой панели)
-            val inset = if (screen.panel != null) panelWidth else 0.dp
+            // Виджеты: панели OsmAnd; верх и низ — по центру карты
             // высота центра карты — только если такой виджет включён; не чаще, чем раз в 150 мс
             var centerHeight by remember { mutableStateOf<Float?>(null) }
             val wantHeight = s.widgets.any { it.kind == osmand.app.WidgetKind.ALTITUDE_CENTER }
@@ -913,11 +938,11 @@ fun MainScreen(
                     }
                 })
             WidgetPanelColumn(s, osmand.app.WidgetPanel.TOP, wd,
-                Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 12.dp))
+                Modifier.align(Alignment.TopCenter).padding(top = 12.dp + topShift))
             WidgetPanelColumn(s, osmand.app.WidgetPanel.BOTTOM, wd,
-                Modifier.align(Alignment.BottomCenter).padding(start = inset).padding(bottom = 12.dp))
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
             WidgetPanelColumn(s, osmand.app.WidgetPanel.LEFT, wd,
-                Modifier.align(Alignment.TopStart).padding(start = inset).padding(start = 12.dp, top = 72.dp))
+                Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = maxOf(72.dp, with(density) { buttonsHeight.toDp() } + 24.dp)))
             WidgetPanelColumn(s, osmand.app.WidgetPanel.RIGHT, wd,
                 Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = 12.dp))
 
@@ -938,7 +963,7 @@ fun MainScreen(
             }
             TargetsBar(s, from, fix != null, onShow = { tg -> map.showPoint(tg.lat, tg.lon) },
                 onRemove = { tg -> settings.value = settings.value.copy(targets = settings.value.targets - tg) },
-                modifier = Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 60.dp))
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 60.dp + topShift))
 
             // круги-радиусы вокруг своего места (или центра карты); шаг — по масштабу
             val ringStep = niceStep(metersPerPixel * 110)
@@ -948,8 +973,9 @@ fun MainScreen(
                     osmand.bridge.MapTrackLine(982000 + k, xs, ys, 0xE0283593.toInt(), 3f * tgDensity, dashPx = doubleArrayOf(10.0 * tgDensity, 6.0 * tgDensity))
                 }, emptyList(), osmand.bridge.LayerOrder.CIRCLES)
             }
-            if (s.rings) Surface(Modifier.align(Alignment.BottomStart).padding(start = inset).padding(start = 16.dp, bottom = 56.dp),
-                shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f)) {
+            if (s.rings) Surface(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 56.dp),
+                shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+                contentColor = MaterialTheme.colorScheme.onSurface) {
                 Text(LocalStrings.current("app_rings_step", formatLength(LocalStrings.current, ringStep, s.units)),
                     style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
             }
@@ -970,8 +996,9 @@ fun MainScreen(
                     }
                 }
             }
-            if (s.utmGrid) Surface(Modifier.align(Alignment.BottomStart).padding(start = inset).padding(start = 16.dp, bottom = if (s.rings) 84.dp else 56.dp),
-                shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f)) {
+            if (s.utmGrid) Surface(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = if (s.rings) 84.dp else 56.dp),
+                shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+                contentColor = MaterialTheme.colorScheme.onSurface) {
                 Text(LocalStrings.current("app_utm_grid_step", formatLength(LocalStrings.current, gridStep, s.units),
                     s.coordFormat.format(camera.lat, camera.lon).takeIf { s.coordFormat == osmand.app.CoordFormat.MGRS || s.coordFormat == osmand.app.CoordFormat.UTM }
                         ?: osmand.app.CoordFormat.MGRS.format(camera.lat, camera.lon)),
@@ -991,22 +1018,21 @@ fun MainScreen(
             }
             if (moving != null) PointMoveBar(moving, camera.lat, camera.lon, s,
                 onCancel = { screen.cancelPointMove() }, onApply = { screen.applyPointMove(places, map) },
-                Modifier.align(Alignment.BottomCenter).padding(start = inset).padding(bottom = 64.dp))
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
 
             // плашка линейки — над нижней панелью виджетов
             if (screen.measure.active) MeasureBar(screen.measure, s, elevation,
-                Modifier.align(Alignment.BottomCenter).padding(start = inset).padding(bottom = 64.dp))
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp))
 
             // Низ: линейка и отладка
-            if (s.scaleBar) ScaleBar(metersPerPixel, s.units, night, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 14.dp)
-                .padding(start = inset))
-            MapCredit(s, Modifier.align(Alignment.BottomEnd).padding(start = inset))
+            if (s.scaleBar) ScaleBar(metersPerPixel, s.units, night, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 14.dp))
+            MapCredit(s, Modifier.align(Alignment.BottomEnd))
             if (s.showDebug) {
                 DebugStats(stats, camera, Modifier.align(Alignment.BottomEnd).padding(12.dp))
             }
 
             // Первый запуск: видеокарта компилирует шейдеры, карта пока пустая
-            WarmupNotice(map, Modifier.align(Alignment.TopCenter).padding(start = inset).padding(top = 64.dp))
+            WarmupNotice(map, Modifier.align(Alignment.TopCenter).padding(top = 64.dp + topShift))
 
             // Правки не уходят на сервер: ошибка, нужно решение или обмен выключен
             val unsent = syncState.status?.takeIf { it.remote != null }?.ahead ?: 0
@@ -1017,7 +1043,7 @@ fun MainScreen(
             val syncOff = !s.autoSync && syncState.status?.remote != null && !syncState.needsDecision
             if ((if (syncOff) !syncOffHidden else syncStuck) && installed.isNotEmpty() && screen.panel == null && !screen.pointMove.active && !screen.measure.active) {
                 Surface(
-                    Modifier.align(Alignment.BottomCenter).padding(start = inset).padding(bottom = 48.dp),
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 48.dp),
                     shape = RoundedCornerShape(16.dp),
                     shadowElevation = 4.dp,
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -1078,106 +1104,6 @@ fun MainScreen(
                 }
             }
 
-            // Боковая панель
-            androidx.compose.animation.AnimatedVisibility(
-                visible = screen.panel != null,
-                enter = slideInHorizontally { -it },
-                exit = slideOutHorizontally { -it },
-            ) {
-                val p = screen.panel ?: Panel.MAPS
-                // в карточке своей точки или трека — один заголовок, карточки
-                val card = p == Panel.MY_PLACES && screen.places.let { it.draft != null || it.pointId != null || it.trackId != null }
-                // «назад» в панели — обратно в меню, как в OsmAnd
-                SidePanel(tr(p.titleKey) + if (p.perProfile) " · " + tr(s.profile.titleKey) else "", onClose = { screen.panel = null; if (p != Panel.SEARCH) screen.menuOpen = true }, showHeader = !card,
-                    width = panelWidth,
-                    onResize = ::resizeSide, onResizeEnd = ::resizeSideEnd) {
-                    when (p) {
-                        Panel.SEARCH -> SearchPanel(search, screen.search, map, s, active.map { it.file }, onAddPoint = { f ->
-                            screen.places.newPoint(f.lat, f.lon, f.name)
-                            screen.panel = Panel.MY_PLACES
-                        })
-                        Panel.HIGHLIGHT -> {
-                            val here by maps.currentCountry.collectAsState()
-                            HighlightPanel(screen.highlight, search.highlight, search.wikimapia, map, places, s, here, onChange = { f -> settings.value = f(settings.value) })
-                        }
-                        Panel.OFFLINE -> OfflinePanel(screen.offline, screen.route, s, map, places)
-                        Panel.VISITS -> CleanupPanel(places, map, s, screen.visits, screen.cleanup, onSettings = { f -> settings.value = f(settings.value) })
-                        Panel.MAPS -> MapsPanel(maps, s.mapsOff, onOff = { n -> settings.value = settings.value.toggleMap(n) }, onSelectArea = { screen.areaSelect = true; screen.panel = null }, onSelectMine = {
-                            uiScope.launch {
-                                val cat = (maps.catalogState.value as? osmand.app.CatalogState.Loaded)?.maps ?: return@launch
-                                val locs = places.coverage()
-                                withContext(Dispatchers.Default) { maps.selectPlaces(locs, cat) }
-                            }
-                        }, footer = {
-                            HorizontalDivider()
-                            MapsFolder(s, installed.size, onMapsDir = { dir ->
-                                settings.value = settings.value.copy(mapsDir = dir)
-                                maps.setMapsDir(dir)
-                                map.setMapsDir(dir)
-                                routes.mapsChanged(dir)
-                                uiScope.launch { elevation.setDir(dir) }
-                            })
-                        })
-                        Panel.ROUTE -> RoutePanel(screen.route, routes, s, elevation,
-                            onChange = { f -> settings.value = f(settings.value) },
-                            onSave = { name ->
-                                val plan = screen.route
-                                uiScope.launch {
-                                    val id = savePlan(plan, name, s.routeProfile, places, elevation)
-                                    plan.editingTrackId = id
-                                    settings.value = settings.value.copy(visibleTracks = settings.value.visibleTracks + id)
-                                }
-                            },
-                            onShowPoint = { map.showPoint(it.first, it.second) },
-                            extra = {
-                                val obf = remember(active) { active.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }
-                                RouteAlongSection(screen.route, search.poi, obf, map, s)
-                            })
-                        Panel.MY_PLACES -> MyPlacesPanel(places, map, s, screen.places,
-                            pointActions = PointCardActions(
-                                onRoute = { routeTo(it.lat to it.lon) },
-                                onTarget = { addTarget(it.lat, it.lon, it.name) },
-                                onMove = ::movePoint,
-                            ),
-                            onEditPlan = { tr ->
-                                uiScope.launch {
-                                    val f = places.trackFile(tr.id) ?: return@launch
-                                    val got = withContext(Dispatchers.IO) { runCatching { f.inputStream().buffered().use { osmand.model.gpx.GpxWriter.readPlanPoints(it) } }.getOrNull() }
-                                        ?: return@launch
-                                    screen.route.points = got.second
-                                    screen.route.editingTrackId = tr.id
-                                    screen.route.name = tr.name
-                                    got.first?.takeIf { p -> ROUTE_PROFILES.any { it.first == p } }?.let { p -> settings.value = settings.value.copy(routeProfile = p) }
-                                    // сам план на карте не нужен — его рисует маршрут
-                                    settings.value = settings.value.copy(visibleTracks = settings.value.visibleTracks - tr.id)
-                                    screen.panel = Panel.ROUTE
-                                }
-                            },
-                            onSnap = { pts, name ->
-                                // привязка к дорогам: опорные точки трека — в планировщик (профиль — текущий, «по прямой» → пешком)
-                                screen.route.points = pts
-                                screen.route.editingTrackId = null
-                                screen.route.name = name
-                                if (s.routeProfile == STRAIGHT) settings.value = settings.value.copy(routeProfile = "pedestrian")
-                                screen.panel = Panel.ROUTE
-                            },
-                            onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true }, elevation = elevation)
-                        Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
-                        Panel.LAYERS -> LayersPanel(s, map, search.wikimapia, installed.filter { it.own }, onChange = { f -> settings.value = f(settings.value) }, onMaps = { screen.panel = Panel.MAPS })
-                        Panel.CONFIGURE_MAP -> {
-                            val country by maps.labelCountry.collectAsState()
-                            ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) }, country = country,
-                                countries = { maps.regions.value?.countries().orEmpty() }, regionName = { id -> maps.regions.value?.byId(id)?.name ?: id }, onLayers = { screen.panel = Panel.LAYERS })
-                        }
-                        Panel.POINTS_SETTINGS -> PointsSettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
-                        Panel.OSM_NOTES -> OsmNotesPanel(osmNotes, map)
-                        Panel.SHARED -> SharedPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
-                        Panel.SYNC -> SyncPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
-                        Panel.LOCATION -> LocationPanel(s, placesData.tracks, loc, onChange = { f -> settings.value = f(settings.value) })
-                        Panel.SETTINGS -> SettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
-                    }
-                }
-            }
         }
     }
 
@@ -1196,29 +1122,13 @@ fun MainScreen(
 }
 
 /**
- * Боковая панель; правый край тянется мышью ([onResize] — сдвиг в dp, [onResizeEnd] — отпустили;
- * двойной щелчок по краю — ширина по умолчанию).
+ * Колонка у левого края — меню или страница; правый край тянется мышью ([onResize] — сдвиг в dp,
+ * [onResizeEnd] — отпустили; двойной щелчок по краю — ширина по умолчанию).
  */
 @Composable
-private fun SidePanel(
-    title: String, onClose: () -> Unit, showHeader: Boolean = true,
-    width: androidx.compose.ui.unit.Dp, onResize: (Float) -> Unit, onResizeEnd: (reset: Boolean) -> Unit,
-    content: @Composable () -> Unit,
-) {
+private fun SideColumn(width: androidx.compose.ui.unit.Dp, onResize: (Float) -> Unit, onResizeEnd: (reset: Boolean) -> Unit, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxHeight().width(width)) {
-        Surface(
-            Modifier.fillMaxSize(),
-            shadowElevation = 8.dp,
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        ) {
-            Column {
-                if (showHeader) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("shared_string_back")) }
-                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 4.dp))
-                }
-                content()
-            }
-        }
+        Surface(Modifier.fillMaxSize(), shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) { Column { content() } }
         ResizeEdge(Modifier.align(Alignment.CenterEnd), onResize, onResizeEnd)
     }
 }
@@ -1323,19 +1233,16 @@ private fun MyLocationButton(st: osmand.app.location.LocationState, following: B
 }
 
 
+/** Круглая кнопка на карте; [on] — её страница или режим открыты. */
 @Composable
-private fun MenuSection(title: String) = Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    modifier = Modifier.padding(start = 28.dp, top = 12.dp, bottom = 2.dp))
-
-/** Пункт главного меню; [hint] — что внутри или горячая клавиша, всплывает при наведении. */
-@Composable
-private fun MenuItem(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, hint: String? = null, badge: String? = null,
-                     selected: Boolean = false, onClick: () -> Unit) {
-    val item = @Composable {
-        NavigationDrawerItem(label = { Text(title, maxLines = 1) }, icon = { Icon(icon, null) }, badge = badge?.let { { Text(it) } }, selected = selected,
-            onClick = onClick, modifier = Modifier.padding(horizontal = 12.dp).height(42.dp))
+internal fun RoundButton(hint: String, icon: androidx.compose.ui.graphics.vector.ImageVector, on: Boolean = false, tint: Color? = null, onClick: () -> Unit) {
+    Surface(shape = CircleShape, shadowElevation = 3.dp, color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Hint(hint) {
+            IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+                if (tint == null) Icon(icon, hint) else Icon(icon, hint, tint = tint)
+            }
+        }
     }
-    if (hint == null) item() else Hint(hint) { item() }
 }
 
 @Composable

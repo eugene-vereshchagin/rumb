@@ -83,7 +83,7 @@ fun SectionTitle(text: String) {
         text,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
+        modifier = Modifier.anchored(text).padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp),
     )
 }
 
@@ -104,7 +104,7 @@ private fun RowTexts(title: String, subtitle: String?, modifier: Modifier) {
 @Composable
 fun SwitchRow(title: String, subtitle: String? = null, checked: Boolean, indent: Dp = 0.dp, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(start = 20.dp + indent, end = 20.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().anchored(title).clickable { onChange(!checked) }.padding(start = 20.dp + indent, end = 20.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowTexts(title, subtitle, Modifier.weight(1f))
@@ -152,7 +152,7 @@ fun <T> ChoiceRow(title: String, choices: List<Choice<T>>, selected: T, indent: 
     // до 16 вариантов — кнопками сразу, без меню (просьба автора: меньше щелчков и всплывающих
     // меню); пояснение выбранного — строкой под кнопками
     if (choices.size <= 16 && choices.all { it.label.length <= 28 }) {
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp + indent, end = 12.dp, top = 8.dp, bottom = 4.dp)) {
+        Column(Modifier.fillMaxWidth().anchored(title).padding(start = 20.dp + indent, end = 12.dp, top = 8.dp, bottom = 4.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 choices.forEach { c ->
@@ -170,7 +170,7 @@ fun <T> ChoiceRow(title: String, choices: List<Choice<T>>, selected: T, indent: 
     var open by remember { mutableStateOf(false) }
     val current = choices.firstOrNull { it.value == selected }
     Row(
-        Modifier.fillMaxWidth().clickable { open = true }.padding(start = 20.dp + indent, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().anchored(title).clickable { open = true }.padding(start = 20.dp + indent, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -196,7 +196,7 @@ fun <T> ChoiceRow(title: String, choices: List<Choice<T>>, selected: T, indent: 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> SegmentedChoice(title: String, choices: List<Choice<T>>, selected: T, indent: Dp, onSelect: (T) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(start = 20.dp + indent, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
+    Column(Modifier.fillMaxWidth().anchored(title).padding(start = 20.dp + indent, end = 20.dp, top = 8.dp, bottom = 8.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(6.dp))
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -269,18 +269,36 @@ fun <T> ChoiceDialog(title: String, choices: List<Choice<T>>, selected: T, onDis
     )
 }
 
-/** Раскрывающаяся группа настроек. */
+/** Какие группы раскрыты: помнится, пока программа открыта. */
+private val openGroups = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+
+/** Раскрывающаяся группа настроек; [names] — названия строк внутри: если ищут одну из них, группа раскрыта. */
 @Composable
-fun ExpandableGroup(title: String, summary: String? = null, initiallyOpen: Boolean = false, content: @Composable () -> Unit) {
-    var open by remember { mutableStateOf(initiallyOpen) }
+fun ExpandableGroup(title: String, summary: String? = null, initiallyOpen: Boolean = false, names: List<String> = emptyList(), content: @Composable () -> Unit) {
+    val anchor = LocalAnchor.current
+    LaunchedEffect(anchor) { if (anchor != null && anchor in names) openGroups[title] = true }
+    val open = openGroups[title] ?: initiallyOpen
     Row(
-        Modifier.fillMaxWidth().clickable { open = !open }.padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().anchored(title).clickable { openGroups[title] = !open }.padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RowTexts(title, summary, Modifier.weight(1f))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (!summary.isNullOrBlank()) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null)
     }
     AnimatedVisibility(open) {
         Column { content() }
+    }
+}
+
+/** Строка-ссылка на страницу, где это настраивается; [value] — что выбрано сейчас. */
+@Composable
+fun LinkRow(title: String, value: String? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        RowTexts(title, value, Modifier.weight(1f))
+        Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

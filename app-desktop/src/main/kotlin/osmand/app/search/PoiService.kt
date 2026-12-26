@@ -10,24 +10,15 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.hypot
 
-/** Наборы типов мест для слоя «POI на любом масштабе»: подпись, цвет значка, типы OsmAnd. */
-enum class PoiPreset(val titleKey: String, val color: Int, val subtypes: Set<String>) {
-    CAVES("app_poi_caves", 0xFF5D4037.toInt(), setOf("cave_entrance")),
-    WATER("app_poi_water", 0xFF1E88E5.toInt(), setOf("drinking_water", "spring", "water_point", "water_well", "fountain")),
-    LODGING("app_poi_lodging", 0xFF8E24AA.toInt(), setOf("hotel", "guest_house", "hostel", "motel", "chalet", "apartment",
-        "camp_site", "caravan_site", "alpine_hut", "wilderness_hut", "shelter")),
-    FUEL("app_poi_fuel", 0xFFE53935.toInt(), setOf("fuel", "charging_station")),
-    SHOPS("app_poi_shops", 0xFFF57C00.toInt(), setOf("supermarket", "convenience", "marketplace", "general", "bakery")),
-    FOOD("app_poi_food", 0xFFD81B60.toInt(), setOf("restaurant", "cafe", "fast_food")),
-    VIEWS("app_poi_views", 0xFF2E7D32.toInt(), setOf("viewpoint", "waterfall", "peak", "volcano", "rock", "glacier")),
-    SIGHTS("app_poi_sights", 0xFF6D4C41.toInt(), setOf("attraction", "castle", "ruins", "archaeological_site", "monastery",
-        "fort", "tower", "monument", "memorial")),
-    MEDICAL("app_poi_medical", 0xFFC62828.toInt(), setOf("pharmacy", "hospital", "clinic", "doctors"));
-
+/** Набор типов мест для слоя «места на любом масштабе»: подпись, цвет значка, типы OsmAnd. Наборы — в data/places.json. */
+data class PoiPreset(val name: String, val titleKey: String, val color: Int, val subtypes: Set<String>) {
     companion object {
         /** Места, не попавшие ни в один набор. */
         const val OTHER_COLOR = 0xFF546E7A.toInt()
-        val DEFAULT = setOf(CAVES, WATER, VIEWS)
+        val entries: List<PoiPreset> get() = PlaceTypes.presets.map { it.first }
+        /** Что включено сначала. */
+        val DEFAULT: Set<PoiPreset> get() = PlaceTypes.presets.filter { it.second }.mapTo(LinkedHashSet()) { it.first }
+        fun of(name: String): PoiPreset? = entries.firstOrNull { it.name == name }
     }
 }
 

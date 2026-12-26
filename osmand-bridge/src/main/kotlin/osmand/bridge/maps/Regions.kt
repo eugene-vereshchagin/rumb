@@ -58,11 +58,11 @@ class Regions private constructor(internal val osm: OsmandRegions, val world: Re
     fun country(r: Region): Region {
         val chain = r.ancestors + r
         val top = chain.first()
-        return if (top.id in CONTINENTS && chain.size > 1) chain[1] else top
+        return if (top.id in MapCatalog.CONTINENTS && chain.size > 1) chain[1] else top
     }
 
     /** Все страны (без частей света). */
-    fun countries(): List<Region> = world.children.flatMap { if (it.id in CONTINENTS) it.children else listOf(it) }
+    fun countries(): List<Region> = world.children.flatMap { if (it.id in MapCatalog.CONTINENTS) it.children else listOf(it) }
         .filter { !it.id.endsWith("-all") } // «australia-oceania-all» — набор карт, не страна
 
     /** Страна в точке или null (море, нет границ). */
@@ -71,11 +71,8 @@ class Regions private constructor(internal val osm: OsmandRegions, val world: Re
     fun byId(id: String): Region? = (sequenceOf(world) + world.descendants()).firstOrNull { it.id == id }
 
     companion object {
-        /** Части света в дереве OsmAnd (id). */
         /** Названия, которых нет в regions.ocbf: язык → id → название. */
         private val NAMES = mapOf("ru" to mapOf("russia" to "Россия"))
-
-        val CONTINENTS = setOf("africa", "asia", "australia-oceania", "centralamerica", "europe", "northamerica", "southamerica", "antarctica")
 
         /** Читает файл регионов из OsmAnd-java (копия — в [cacheDir]); [lang] — язык названий. */
         fun load(cacheDir: File, lang: String): Regions {

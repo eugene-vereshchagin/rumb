@@ -147,10 +147,6 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     fun rescanMaps(obf: Boolean = true, heights: Boolean = true) = thread.post { setMapsDir(mapsDir, force = true, obf = obf, heights = heights) }
     fun goTo(camera: Camera) = jump { setCamera(camera) }
 
-    /** Слева карту закрывает панель (пикселей): точки и треки показываются правее неё. */
-    @Volatile
-    var leftInsetPx: Float = 0f
-
     /** Растёт при каждом переходе карты из кода: инерция перетаскивания на нём останавливается. */
     @Volatile
     var jumps = 0
@@ -160,18 +156,18 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
 
     /** Перейти к точке; зум — не меньше [minZoom]. */
     fun showPoint(lat: Double, lon: Double, minZoom: Float = 14f) = jump {
-        showGround(lat, lon, maxOf(groundZoom, minZoom), leftInsetPx)
+        showGround(lat, lon, maxOf(groundZoom, minZoom))
     }
 
     /** Показать область целиком (с полями) — по размеру окна карты. */
     fun showArea(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double) = jump {
-        val w = maxOf(width - leftInsetPx.toInt(), 1) * 0.8
+        val w = maxOf(width, 1) * 0.8
         val h = maxOf(height, 1) * 0.8
         val dx = (osmand.bridge.MercatorMath.x31(maxLon) - osmand.bridge.MercatorMath.x31(minLon)).toDouble().coerceAtLeast(1.0)
         val dy = (osmand.bridge.MercatorMath.y31(minLat) - osmand.bridge.MercatorMath.y31(maxLat)).toDouble().coerceAtLeast(1.0)
         // единиц сетки на пиксель, чтобы влезло
         val need = maxOf(dx / w, dy / h)
-        showGround((minLat + maxLat) / 2, (minLon + maxLon) / 2, groundZoomFor(need).coerceAtMost(17f), leftInsetPx)
+        showGround((minLat + maxLat) / 2, (minLon + maxLon) / 2, groundZoomFor(need).coerceAtMost(17f))
     }
 
     fun setMarkers(list: List<osmand.bridge.MapPointMarker>) = thread.post { setMarkers(list) }
@@ -216,7 +212,7 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
     }
     /** Вести карту за местом; [low] — место в нижней части экрана (на 1/4 высоты ниже центра). */
     fun follow(lat: Double, lon: Double, azimuth: Float?, zoom: Float?, low: Boolean) = thread.post {
-        follow(lat, lon, azimuth, zoom, if (low) height * 0.25f else 0f, leftInsetPx)
+        follow(lat, lon, azimuth, zoom, if (low) height * 0.25f else 0f)
     }
 
     /** Что под точкой экрана: координаты, значки (свои и объекты карты) и масштаб — в потоке отрисовки. */
@@ -228,12 +224,11 @@ class MapController(settings: AppSettings, initialLook: MapLook, stylesDir: File
         thread.query { result(locate(px, py), unitsPerPixel()) }
 
     /**
-     * Видимая часть карты (правее панели): охват точек экрана по краям и в середине.
+     * Видимая часть карты: охват точек экрана по краям и в середине.
      * При сильном наклоне верх экрана может смотреть в небо — такие точки пропускаются.
      */
     fun visibleArea(result: (GeoBounds?) -> Unit) = thread.query {
-        val x0 = leftInsetPx.coerceIn(0f, (width - 1).toFloat())
-        val xs = listOf(x0, (x0 + width) / 2, width - 1f)
+        val xs = listOf(0f, width / 2f, width - 1f)
         val ys = listOf(0f, height / 2f, height - 1f)
         val pts = xs.flatMap { x -> ys.mapNotNull { y -> locate(x, y) } }
         result(if (pts.size < 2) null else GeoBounds(pts.minOf { it.first }, pts.minOf { it.second }, pts.maxOf { it.first }, pts.maxOf { it.second }))

@@ -49,7 +49,7 @@ class Wikidata(private val cacheDir: File, private val fetch: (String, Long) -> 
         // до целых градусов: сдвиг карты не порождает новых запросов
         val box = listOf(Math.floor(a.minLon), Math.floor(a.minLat), Math.ceil(a.maxLon), Math.ceil(a.maxLat)).map { it.toInt() }
         val tags = t.keys.mapNotNull { PoiFinder.typeInfo(it)?.let { i -> "${i.tag}=${i.value}" } }
-        val classes = CLASSES[t.id].orEmpty()
+        val classes = PlaceTypes.wikidata(t)
         if (tags.isEmpty() && classes.isEmpty()) return emptyList()
         val l = lang.substringBefore('-').filter { it.isLetter() }.ifEmpty { "en" }
         val key = "$l/${t.id.filter { it.isLetterOrDigit() || it == '_' }}_${box.joinToString("_")}"
@@ -95,15 +95,6 @@ class Wikidata(private val cacheDir: File, private val fetch: (String, Long) -> 
         private const val API = "https://query.wikidata.org/sparql?format=json&query="
         private const val FRESH_MS = 30L * 24 * 3600 * 1000
         private const val RETRY_MS = 60_000L
-        /** Где тег OSM в Викиданных ведёт к слишком узкому понятию или его там нет. */
-        private val CLASSES = mapOf(
-            "caves" to listOf("Q35509"), "cave_entrance" to listOf("Q35509"),
-            "hot_springs" to listOf("Q177380", "Q83471"), "hot_spring" to listOf("Q177380"), "geyser" to listOf("Q83471"),
-            "castles" to listOf("Q23413", "Q57821"), "castle" to listOf("Q23413", "Q57821"),
-            "passes" to listOf("Q133056"), "mountain_pass" to listOf("Q133056"), "saddle" to listOf("Q133056"),
-            "peaks" to listOf("Q8502"), "peak" to listOf("Q8502"), "glacier" to listOf("Q35666"),
-        )
-
         // сначала места в рамке, потом подробности: иначе сервер не успевает
         internal fun query(kinds: List<String>, box: List<Int>, lang: String) = """SELECT DISTINCT ?i ?c ?iLabel ?iDescription ?img ?w ?we
 WITH { SELECT DISTINCT ?i ?c WHERE {

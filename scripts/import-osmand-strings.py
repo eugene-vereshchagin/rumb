@@ -66,4 +66,9 @@ with open(os.path.join(out, 'index.txt'), 'w', encoding='utf8') as f:
     f.write('# язык число_строк — для списка языков интерфейса\n')
     for tag, n in sorted(index):
         f.write('%s %d\n' % (tag, n))
-print('языков:', total)
+# языки подписей на карте — тот же список, что в «Настройке карты» OsmAnd
+java = open(os.path.join(os.path.dirname(os.path.abspath(res)), 'src/net/osmand/plus/configmap/ConfigureMapUtils.java'), encoding='utf8').read()
+langs = [c for c in re.findall(r'"([^"]*)"', re.search(r'MAP_LANGUAGES_IDS = \{(.*?)\}', java, re.S).group(1)) if c]
+with open(os.path.join(out, 'map-languages.txt'), 'w', encoding='utf8') as f:
+    f.write('# Из OsmAnd (GPLv3): ConfigureMapUtils.MAP_LANGUAGES_IDS. Не править — scripts/import-osmand-strings.py\n' + '\n'.join(langs) + '\n')
+print('языков:', total, '; языков карты:', len(langs))

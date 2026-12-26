@@ -8,7 +8,7 @@ weight: 70
 
 - **Folder** — at most one per point ({ui:app_cleanup_no_folder} is allowed); it sets the icon and colour. Nested ones use “/”, as in OsmAnd. Everywhere in the interface it is “folder” (in places it used to say “group”).
 - **Tags** — plain words, as many as you like.
-- **Status**: {ui:app_status_none}, {ui:app_status_planned}, {ui:app_status_verified}, {ui:app_status_scouting}, {ui:app_status_archived}. On the map it shows as the icon shape: circle — {ui:app_status_planned} (and the default), square — {ui:app_status_verified}; octagon — a special shape, set by hand. **Archived** is shown neither on the map nor [in folder lists](#archived) by default; you can show it on the map in {ui:shared_string_settings} → {ui:app_cfg_points} → {ui:app_show_statuses}, then archived points are grey and semi-transparent.
+- **Status**: {ui:app_status_none}, {ui:app_status_planned}, {ui:app_status_verified}, {ui:app_status_scouting}, {ui:app_status_archived}. On the map it shows as the icon shape: circle — {ui:app_status_planned} (and the default), square — {ui:app_status_verified}; octagon — a special shape, set by hand. **Archived** is shown neither on the map nor [in folder lists](#archived) by default; you can show it on the map in {ui:app_menu_map} → {ui:app_layers} → {ui:app_quick_my_points}, then archived points are grey and semi-transparent.
 
 ## The list {#list}
 
@@ -23,7 +23,7 @@ weight: 70
 - Search in Russian and Latin script.
 - The {ui:app_filters} button: status, tags ({ui:app_tags_all} or {ui:app_tags_any}), {ui:app_period_month}, {ui:app_period_year}, {ui:app_tip_year}, {ui:app_in_view}. “Found: N” and {ui:app_reset_filters}.
 - {ui:app_folder_new} is above the list and in a folder's menu; the pencil sets name, parent, icon, colour. Renaming moves the nested folders along.
-- Point names under the icons on the map: {ui:shared_string_settings} → {ui:app_cfg_points} → {ui:app_quick_my_names}, or the quick button.
+- Point names under the icons on the map: {ui:app_menu_map} → {ui:app_layers} → {ui:app_quick_my_names}, or a button on the map.
 
 ### Archived points {#archived}
 

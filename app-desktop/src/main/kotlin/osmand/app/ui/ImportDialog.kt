@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import osmand.app.i18n.LocalStrings
 import osmand.app.places.PlacesController
+import osmand.model.TrackKind
 import osmand.model.cleanup.ImportSort
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -48,6 +49,7 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
     var friend by remember { mutableStateOf("") }
     // подпапка «Импорт»: подставляется по источнику, пока её не правили руками
     var into by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf<TrackKind?>(null) }
     var intoEdited by remember { mutableStateOf(false) }
     fun suggest(f: String) { if (!intoEdited && f.isNotBlank()) into = ImportSort.suggestSub(File(f.trim())) }
     val scope = rememberCoroutineScope()
@@ -116,6 +118,8 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
                             }, modifier = Modifier.padding(top = 8.dp)) { Text(t("app_browse")) }
                         }
                         IntoField(places.data.value.roots.importGroups.main, into) { into = it; intoEdited = true }
+                        ChoiceRow(t("app_import_kind"), listOf(Choice<TrackKind?>(null, t("app_import_kind_auto"), t("app_import_kind_auto_descr"))) +
+                            TrackKind.entries.map { Choice<TrackKind?>(it, t.kindName(it)) }, kind) { kind = it }
                         Text(t("app_import_note"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -128,7 +132,7 @@ fun ImportDialog(places: PlacesController, onClose: () -> Unit) {
             } else if (!running && friendMode) {
                 Button(onClick = { places.importFriend(File(friendFile.trim()), friend, into) }, enabled = File(friendFile.trim()).exists()) { Text(t("shared_string_import")) }
             } else if (!running) {
-                Button(onClick = { places.importFrom(dir, into) }, enabled = dir.isDirectory) { Text(t("shared_string_import")) }
+                Button(onClick = { places.importFrom(dir, into, kind) }, enabled = dir.isDirectory) { Text(t("shared_string_import")) }
             }
         },
         dismissButton = {

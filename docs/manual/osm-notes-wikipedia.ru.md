@@ -12,6 +12,6 @@ weight: 150
 
 ## Википедия {#wikipedia}
 
-Включается в «Быстрых кнопках» (Ctrl+L) или кнопкой на карте, если её туда добавить. Статьи из скачанных файлов Википедии в видимой области, самые важные первыми. Щелчок — карточка: краткое описание, текст, {ui:app_wiki_open}, {ui:app_target_set}, {ui:favourites_context_menu_add}.
+Включается в {ui:app_layers} (Ctrl+L) или кнопкой на карте, если её туда добавить. Статьи из скачанных файлов Википедии в видимой области, самые важные первыми. Щелчок — карточка: краткое описание, текст, {ui:app_wiki_open}, {ui:app_target_set}, {ui:favourites_context_menu_add}.
 
 {{< see-also "docs/maps-download" "features#from-osmand" >}}

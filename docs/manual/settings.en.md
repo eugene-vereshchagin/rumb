@@ -8,12 +8,12 @@ weight: 140
 
 {ui:shared_string_settings} in the menu:
 
-- {ui:app_cfg_points} — showing points and tracks, icon size, the status of a new point, the hover hint, how to highlight your points.
+- {ui:app_cfg_points} — icon size, the status of a new point, the hover hint, how to mark your points. Whether to show them is in {ui:app_layers}.
 - {ui:app_cfg_location} — the [source](/docs/driving/#location), map rotation, your position on the screen, auto zoom, screen stays on.
 - {ui:app_cfg_screen} — [widgets and buttons on the map](/docs/screen-and-buttons/).
 - {ui:app_cfg_app} — language, theme, units, proxy.
 
-The rest is next to what it controls: the map style is in {ui:app_menu_map} → {ui:app_cfg_map}, the {ui:app_visits} rules in {ui:app_cleanup}, the maps folder in {ui:app_regions}, the store in {ui:app_sync}.
+The rest is next to what it controls: what is visible is in {ui:app_menu_map} → {ui:app_layers}, the style and label language in {ui:app_cfg_map}, the {ui:app_visits} rules in {ui:app_cleanup}, the maps folder in {ui:app_regions}, the store in {ui:app_sync}.
 
 Each [profile](/docs/driving/#profiles) has its own {ui:app_cfg_map}, {ui:app_cfg_screen}, driving, theme, units and coordinate format.
 

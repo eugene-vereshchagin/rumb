@@ -239,14 +239,14 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         if (_visits.value.checked && !_visits.value.running) _visits.value = _visits.value.copy(suggestions = suggestions(s))
     }
 
-    /** [into] — подпапка «Импорт», куда лягут группы и треки. */
-    fun importFrom(dir: File, into: String) {
+    /** [into] — подпапка «Импорт», куда лягут группы и треки; [kind] — вид треков (null — по самому треку). */
+    fun importFrom(dir: File, into: String, kind: osmand.model.TrackKind? = null) {
         if (_import.value?.let { it.report == null && it.error == null } == true) return
         _import.value = ImportState(0, 0, "")
         scope.launch {
             val s = store ?: run { _import.value = ImportState(0, 0, "", error = _error.value ?: "Хранилище не открыто"); return@launch }
             runCatching {
-                OsmAndImporter(s).import(dir, ImportProgress { d, t, c -> _import.value = ImportState(d, t, c) }, into = into)
+                OsmAndImporter(s).import(dir, ImportProgress { d, t, c -> _import.value = ImportState(d, t, c) }, into = into, kind = kind)
             }.onSuccess { r ->
                 _import.value = ImportState(r.favoritesFiles + r.tracksSeen, r.favoritesFiles + r.tracksSeen, "", report = r)
                 publish()
