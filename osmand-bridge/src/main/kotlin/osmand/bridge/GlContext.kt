@@ -4,7 +4,9 @@ import org.lwjgl.BufferUtils
 import org.lwjgl.glfw.GLFW.*
 import org.lwjgl.opengl.CGL.*
 import org.lwjgl.opengl.GL
+import org.lwjgl.system.MemoryStack
 import org.lwjgl.system.MemoryUtil.NULL
+import org.lwjgl.system.MemoryUtil.memUTF8
 import org.lwjgl.system.Platform
 
 /**
@@ -54,7 +56,10 @@ object GlContext {
         glfwWindowHint(GLFW_DEPTH_BITS, 24)
         glfwWindowHint(GLFW_STENCIL_BITS, 8)
         val window = glfwCreateWindow(16, 16, "rumb-gl", NULL, NULL)
-        check(window != NULL) { "GLFW: нет окна OpenGL" }
+        check(window != NULL) {
+            val why = MemoryStack.stackPush().use { st -> st.mallocPointer(1).let { p -> glfwGetError(p); p.get(0).takeIf { it != NULL }?.let(::memUTF8) } }
+            "GLFW: нет окна OpenGL" + (why?.let { " ($it)" } ?: "")
+        }
         glfwMakeContextCurrent(window)
         GL.createCapabilities()
         return AutoCloseable { }

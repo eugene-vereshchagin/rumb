@@ -3,8 +3,9 @@
 
   python scripts/check-windows.py <распакованная папка Rumb> <папка для снимков>
 
-Видеокарты на сервере нет, а OpenGL самой Windows без неё — 1.1: MESA=<папка с opengl32.dll> кладёт рядом
-с Java программную (Mesa; в выпуск она не входит). На Linux то же проверяется через Wine: RUN=wine.
+Видеокарты на сервере нет, а OpenGL самой Windows без неё — 1.1. MESA=<папка с libgallium_wgl.dll> — программная
+(Mesa; в выпуск она не входит): на Windows ставится в систему как драйвер (нужны права администратора, только
+для сервера проверок!), с RUN=wine на Linux — кладётся рядом с Java.
 """
 import json
 import os
@@ -20,13 +21,28 @@ from map_sample import MAP_AT, fetch_map
 WAIT = float(os.environ.get("START_WAIT", "180"))
 
 
+def install_mesa(mesa: pathlib.Path, app: pathlib.Path):
+    if os.name != "nt":
+        for dll in ("opengl32.dll", "libgallium_wgl.dll"):
+            shutil.copy(mesa / dll, app / "runtime" / "bin")
+        return
+    # системная opengl32 берёт программный драйвер отсюда. Своя opengl32 рядом с Java не годится: Skia
+    # загружает системную, и в одном процессе их оказывается две
+    import winreg
+    shutil.copy(mesa / "libgallium_wgl.dll", pathlib.Path(os.environ["SystemRoot"]) / "System32")
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\OpenGLDrivers\MSOGL", 0,
+                            winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as key:
+        winreg.SetValueEx(key, "DLL", 0, winreg.REG_SZ, "libgallium_wgl.dll")
+        for name, value in (("DriverVersion", 1), ("Flags", 1), ("Version", 2)):
+            winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, value)
+
+
 def main() -> int:
     app, out = (pathlib.Path(a).absolute() for a in sys.argv[1:3])
     out.mkdir(parents=True, exist_ok=True)
     run = os.environ.get("RUN", "").split()
     if mesa := os.environ.get("MESA"):
-        for dll in ("opengl32.dll", "libgallium_wgl.dll"):
-            shutil.copy(pathlib.Path(mesa) / dll, app / "runtime" / "bin")
+        install_mesa(pathlib.Path(mesa), app)
     maps = fetch_map(out / "maps")
     java = [*run, str(app / "runtime" / "bin" / "java.exe"), "-Xmx2g", f"-Dcompose.application.resources.dir={app / 'resources'}"]
     classes = ["-cp", str(app / "lib") + "/*"]
