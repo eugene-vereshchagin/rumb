@@ -319,13 +319,10 @@ private fun runApp(
                 screen.panel == Panel.ROUTE && e.isCommandKey && e.key == Key.Z -> { screen.route.undo(); true }
                 e.isCommandKey && e.key == Key.M -> { screen.measure.toggle(); true }
                 e.isCommandKey && e.key == Key.L -> { screen.toggle(Panel.LAYERS); true }
-                // в карточке своей точки или трека — обратно к списку
-                e.key == Key.Escape && screen.panel == Panel.MY_PLACES && screen.places.closeCard() -> true
-                e.key == Key.Escape && screen.panel == Panel.SEARCH && screen.search.selected != null -> { screen.search.selected = null; true }
                 e.key == Key.Escape && screen.highlight.card != null -> { screen.highlight.card = null; true }
-                e.key == Key.Escape && screen.panel != null -> { screen.panel = null; true }
+                e.key == Key.Escape && screen.panel != null -> { screen.back(); true } // то же, что «←»
                 e.key == Key.Escape && screen.highlight.active -> { screen.highlight.clear(); true }
-                e.isCommandKey && e.key == Key.F -> { if (screen.panel != Panel.SEARCH) screen.openFromMenu(Panel.SEARCH); true }
+                e.isCommandKey && e.key == Key.F -> { screen.toggle(Panel.SEARCH); true }
                 // Ctrl+P — следующий профиль (как переключатель профилей OsmAnd)
                 e.isCommandKey && e.key == Key.P -> {
                     val list = osmand.app.AppProfile.entries
@@ -335,7 +332,7 @@ private fun runApp(
                     true
                 }
                 e.isCommandKey && e.key == Key.Comma -> {
-                    screen.openFromMenu(Panel.SETTINGS)
+                    screen.toggle(Panel.SETTINGS)
                     true
                 }
                 // Клавиши карты — только когда не открыта панель (там могут вводить текст)

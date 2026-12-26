@@ -27,7 +27,7 @@ object FolderRole {
     /** Отметка говорит только, куда класть новое; на то, что уже лежит в папке, она не влияет. */
     fun onlyTarget(role: String?) = role == PLANS || role == RECORDINGS
 
-    /** Имена, по которым папки новых планов и записей узнавались до 0.8.0. */
+    /** Имена, по которым папки новых планов и записей узнавались до 0.7.1. */
     internal val OLD_TARGETS = mapOf(PLANS to "plans", RECORDINGS to "rec")
 }
 

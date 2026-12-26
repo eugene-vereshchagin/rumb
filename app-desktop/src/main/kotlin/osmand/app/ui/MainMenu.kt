@@ -47,7 +47,7 @@ class MenuCounts(val points: Int, val tracks: Int, val cleanup: Int, val notes: 
  */
 @Composable
 fun MainMenu(screen: ScreenState, s: AppSettings, styles: MapStyles?, n: MenuCounts, onChange: ((AppSettings) -> AppSettings) -> Unit,
-             onImport: () -> Unit, onReport: () -> Unit, onAbout: () -> Unit) {
+             onReport: () -> Unit, onAbout: () -> Unit) {
     val t = LocalStrings.current
     var query by remember { mutableStateOf("") }
     DisposableEffect(Unit) { onDispose { screen.menuTyping = false } }
@@ -74,8 +74,6 @@ fun MainMenu(screen: ScreenState, s: AppSettings, styles: MapStyles?, n: MenuCou
             if (e.page != null) { screen.openFromMenu(e.page); return }
             when (e) {
                 MenuEntry.MEASURE -> { if (!s.menuPinned) screen.menuOpen = false; screen.panel = null; screen.measure.toggle() }
-                MenuEntry.RECORD -> { if (!s.menuPinned) screen.menuOpen = false; screen.recordOpen = true }
-                MenuEntry.IMPORT -> onImport()
                 MenuEntry.REPORT -> onReport()
                 MenuEntry.ABOUT -> onAbout()
                 else -> error("пункт меню без действия: $e")

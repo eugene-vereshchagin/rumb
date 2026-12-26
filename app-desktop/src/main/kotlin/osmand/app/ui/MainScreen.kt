@@ -104,6 +104,8 @@ enum class Panel(val titleKey: String, val perProfile: Boolean = false) {
     LAYERS("app_layers", perProfile = true),
     HIGHLIGHT("app_highlight"),
     OFFLINE("app_offline"),
+    RECORD("record_plugin_name"),
+    IMPORT("shared_string_import"),
     CONFIGURE_MAP("app_cfg_map_title", perProfile = true),
     CONFIGURE_SCREEN("app_cfg_screen_title", perProfile = true),
     POINTS_SETTINGS("app_cfg_points_title"),
@@ -120,6 +122,8 @@ class ScreenState {
     private var current by mutableStateOf<Panel?>(null)
     /** Страницы, с которых пришли на нынешнюю: по ним возвращает «←». */
     private val trail = androidx.compose.runtime.mutableStateListOf<Panel>()
+    /** Первую страницу открыли из меню: «←» с неё — в меню, а не на карту. */
+    private var fromMenu = false
     /**
      * Открытая страница левой колонки. Со страницы на страницу — с памятью для «←»;
      * незакреплённое меню уступает странице место.
@@ -136,6 +140,7 @@ class ScreenState {
                 else -> current?.let { trail.add(it) }
             }
             anchor = null
+            if (current == null) fromMenu = false
             current = v
         }
     /** Главное меню открыто (колонка у левого края; закреплённое — всегда). */
@@ -150,21 +155,31 @@ class ScreenState {
     val canGoBack get() = !menuPinned || trail.isNotEmpty() || (current == Panel.MY_PLACES && places.ignored)
 
     /** Из меню: страница открывается заново, «←» вернёт в меню. */
-    fun openFromMenu(p: Panel, at: String? = null) { trail.clear(); if (current != p) current = null; panel = p; anchor = at }
+    fun openFromMenu(p: Panel, at: String? = null) { trail.clear(); if (current != p) current = null; panel = p; anchor = at; fromMenu = true }
 
-    /** «←»: на шаг назад — из «Игнора» в список, на прежнюю страницу, с первой — в меню. */
+    /** С карты или клавишей: страница открывается заново, «←» вернёт на карту. */
+    fun openPage(p: Panel) { openFromMenu(p); fromMenu = false }
+
+    /**
+     * «←» и Esc: на шаг назад, туда, откуда пришли, — из карточки и из «Игнора» в список, на прежнюю
+     * страницу, с первой — в меню или на карту.
+     */
     fun back() {
+        if (current == Panel.MY_PLACES) {
+            val shown = places.pointId ?: places.trackId
+            if (places.closeCard()) { if (shown != null) places.focus = shown; return }
+        }
         if (current == Panel.MY_PLACES && places.ignored) { places.leaveIgnored(); return }
         anchor = null
         current = trail.removeLastOrNull()
-        if (current == null) menuOpen = true
+        if (current == null && fromMenu) menuOpen = true
     }
 
     /** Показать меню; незакреплённое — вместо страницы. */
     fun openMenu() { if (!menuPinned) panel = null; menuOpen = true }
 
-    /** Кнопка на карте: открыть свою страницу, ещё раз — закрыть. */
-    fun toggle(p: Panel) { if (panel == p) panel = null else openFromMenu(p) }
+    /** Кнопка на карте и клавиша: открыть свою страницу, ещё раз — закрыть. */
+    fun toggle(p: Panel) { if (panel == p) panel = null else openPage(p) }
 
     val places = PlacesSelection()
     val search = SearchSelection()
@@ -174,7 +189,8 @@ class ScreenState {
     val photoDrop = PhotoDropState()
     /** Карта ведётся за своим местом (до первого сдвига мышью). */
     var following by mutableStateOf(false)
-    var importOpen by mutableStateOf(false)
+    /** Что вписали на странице импорта: цело, если отойти на другую страницу. */
+    val importForm = ImportForm()
     /** Линейка (измерение расстояния). */
     val measure = MeasureState()
     /** Перенос своей точки: крестик в центре, «Применить». */
@@ -184,8 +200,6 @@ class ScreenState {
     val offline = OfflineState()
     /** Подсветка мест выбранных типов. */
     val highlight = HighlightState()
-    /** Окно записи трека открыто. */
-    var recordOpen by mutableStateOf(false)
     /** Выделение области на карте для скачивания. */
     var areaSelect by mutableStateOf(false)
     /** Короткое уведомление внизу экрана (само исчезает). */
@@ -236,7 +250,6 @@ fun MainScreen(
     val syncState by places.sync.collectAsState()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val uiScope = androidx.compose.runtime.rememberCoroutineScope()
-    if (screen.importOpen) ImportDialog(places, onClose = { screen.importOpen = false })
     if (screen.photoDrop.photos.isNotEmpty()) {
         PhotoDropDialog(places, placesData, s, screen.photoDrop, s.newPointStatus, screen.places.lastGroupId) { id ->
             screen.places.draft = null; screen.places.trackId = null; screen.places.pointId = id; screen.panel = Panel.MY_PLACES
@@ -318,7 +331,7 @@ fun MainScreen(
     var tipShown by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(tipId) { tipShown = null; if (tipId != null) { kotlinx.coroutines.delay(300); tipShown = tipId } }
 
-    fun open(p: Panel) = screen.openFromMenu(p)
+    fun open(p: Panel) = screen.openPage(p)
 
     // Профиль: свои настройки карты и экрана; «Автомобиль» сразу ведёт карту за местом
     fun switchProfile(p: osmand.app.AppProfile) {
@@ -327,7 +340,7 @@ fun MainScreen(
     }
 
     // Левая колонка: меню или страница (меню закреплено — рядом). Карта со всеми кнопками сдвигается,
-    // ничего не прячется. На каждой странице «←» — на шаг назад, «✕» — закрыть; Esc и щелчок по карте — как раньше.
+    // ничего не прячется. На каждой странице «←» — на шаг назад, «✕» — закрыть; Esc — то же, что «←».
     Row(Modifier.fillMaxSize()) {
         val sideOpen = screen.menuOpen || screen.panel != null
         // колонка уезжает с тем, что в ней было
@@ -343,7 +356,6 @@ fun MainScreen(
                             notes = osmNotesList.count { it.sentId == null }, maps = installed.size,
                             unsent = syncState.status?.takeIf { it.remote != null }?.ahead ?: 0),
                         onChange = { f -> settings.value = f(settings.value) },
-                        onImport = { closeMenu(); screen.importOpen = true },
                         onReport = { closeMenu(); report = true }, onAbout = { closeMenu(); about = true })
                 }
                 if (page != null) SideColumn(panelWidth, ::resizeSide, ::resizeSideEnd) {
@@ -362,6 +374,11 @@ fun MainScreen(
                                 HighlightPanel(screen.highlight, search.highlight, search.wikimapia, map, places, s, here, onChange = { f -> settings.value = f(settings.value) })
                             }
                             Panel.OFFLINE -> OfflinePanel(screen.offline, screen.route, s, map, places)
+                            Panel.RECORD -> RecordPanel(recState, s, placesData.roots.recordingTracks.main, locationOn = s.location.kind != osmand.app.location.LocationKind.OFF && loc.fix != null,
+                                onStart = { record.start() }, onPause = { record.pause() }, onResume = { record.resume() },
+                                onStop = { save, name -> record.stop(save, name) },
+                                onChange = { f -> settings.value = f(settings.value) }, onLocationSettings = { screen.panel = Panel.LOCATION })
+                            Panel.IMPORT -> ImportPanel(places, screen.importForm)
                             Panel.VISITS -> CleanupPanel(places, map, s, screen.visits, screen.cleanup, onSettings = { f -> settings.value = f(settings.value) })
                             Panel.MAPS -> MapsPanel(maps, s.mapsOff, onOff = { n -> settings.value = settings.value.toggleMap(n) }, onSelectArea = { screen.areaSelect = true; screen.panel = null }, onSelectMine = {
                                 uiScope.launch {
@@ -422,7 +439,7 @@ fun MainScreen(
                                     if (s.routeProfile == STRAIGHT) settings.value = settings.value.copy(routeProfile = "pedestrian")
                                     screen.panel = Panel.ROUTE
                                 },
-                                onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.importOpen = true }, elevation = elevation)
+                                onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.panel = Panel.IMPORT }, elevation = elevation)
                             Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
                             Panel.LAYERS -> LayersPanel(s, styles, map, search.wikimapia, installed.filter { it.own }, onChange = { f -> settings.value = f(settings.value) }, onOpen = { screen.panel = it })
                             Panel.CONFIGURE_MAP -> {
@@ -747,19 +764,9 @@ fun MainScreen(
                 if (s.shows(osmand.app.ScreenElement.QUICK)) RoundButton(tr("app_layers") + " (Ctrl+L)", Icons.Filled.Layers, on = screen.panel == Panel.LAYERS) { screen.toggle(Panel.LAYERS) }
                 if (s.shows(osmand.app.ScreenElement.ROUTE)) RoundButton(tr("app_route"), Icons.Filled.Directions, on = screen.panel == Panel.ROUTE) { screen.toggle(Panel.ROUTE) }
                 if (s.shows(osmand.app.ScreenElement.MEASURE)) RoundButton(tr("app_measure") + " (Ctrl+M)", Icons.Filled.Straighten, on = screen.measure.active, onClick = screen.measure::toggle)
-                    // запись трека: пока пишем — плашка со временем и длиной
-                    if (s.shows(osmand.app.ScreenElement.RECORD) || recState.active || screen.recordOpen) Box {
-                    RecordButton(recState, s, screen.recordOpen) { screen.recordOpen = !screen.recordOpen }
-                    if (screen.recordOpen) androidx.compose.ui.window.Popup(offset = androidx.compose.ui.unit.IntOffset(0, (56 * density.density).toInt()),
-                        onDismissRequest = { screen.recordOpen = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
-                        TrackPopup()
-                        RecordPopup(recState, s, locationOn = s.location.kind != osmand.app.location.LocationKind.OFF && loc.fix != null,
-                            onStart = { record.start() }, onPause = { record.pause() }, onResume = { record.resume() },
-                            onStop = { save, name -> record.stop(save, name); screen.recordOpen = false },
-                            onChange = { f -> settings.value = f(settings.value) },
-                            onLocationSettings = { screen.recordOpen = false; open(Panel.LOCATION) })
-                    }
-                }
+                // запись трека: пока пишем — плашка со временем и длиной
+                if (s.shows(osmand.app.ScreenElement.RECORD) || recState.active || screen.panel == Panel.RECORD)
+                    RecordButton(recState, s, screen.panel == Panel.RECORD) { screen.toggle(Panel.RECORD) }
             }
 
             recState.savedName?.let { n ->

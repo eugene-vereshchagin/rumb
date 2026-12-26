@@ -16,7 +16,7 @@ When first switched on, {ui:app_profile_moving} takes the current settings and c
 - day and night switch automatically, the compass is always visible;
 - widgets: speed, elevation, time, battery, GPS, your coordinates.
 
-Track recording can start by itself when you switch to {ui:app_profile_moving}: the “Start recording in the {ui:app_profile_moving} profile” switch in the record button's window (off by default, needs a location source).
+Track recording can start by itself when you switch to {ui:app_profile_moving}: the “Start recording in the {ui:app_profile_moving} profile” switch on the recording page (off by default, needs a location source).
 
 {{< shot file="moving-profile" title="{ui:app_profile_moving}" >}}{{< /shot >}}
 

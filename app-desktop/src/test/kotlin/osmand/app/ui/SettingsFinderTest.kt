@@ -77,7 +77,11 @@ class SettingsFinderTest {
         // «✕» закрывает всё, и прежний путь забыт
         s.openFromMenu(Panel.LAYERS); s.panel = Panel.MAPS; s.panel = null
         assertFalse(s.menuOpen)
-        s.panel = Panel.ROUTE; s.back(); assertNull(s.panel); assertTrue(s.menuOpen)
+        // открыли с карты — на карту и вернёт, даже если раньше приходили из меню
+        s.panel = Panel.ROUTE; s.back(); assertNull(s.panel); assertFalse(s.menuOpen)
+        s.toggle(Panel.SEARCH); s.panel = Panel.MAPS; s.back(); assertEquals(Panel.SEARCH, s.panel)
+        s.back(); assertNull(s.panel); assertFalse(s.menuOpen)
+        s.toggle(Panel.SETTINGS); s.toggle(Panel.SETTINGS); assertNull(s.panel); assertFalse(s.menuOpen)
         // ходьба по кругу путь не растит
         s.openFromMenu(Panel.LAYERS); s.panel = Panel.MAPS; s.panel = Panel.LAYERS
         s.back(); assertNull(s.panel)
@@ -97,6 +101,8 @@ class SettingsFinderTest {
     fun ignoredFolderFirst() {
         val s = ScreenState()
         s.openFromMenu(Panel.MY_PLACES); s.places.ignored = true
+        s.places.trackId = "t"; s.back()           // карточка — в список, строка на виду
+        assertNull(s.places.trackId); assertEquals("t", s.places.focus); assertTrue(s.places.ignored)
         s.back(); assertFalse(s.places.ignored); assertEquals(Panel.MY_PLACES, s.panel)
         s.back(); assertNull(s.panel)
     }

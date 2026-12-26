@@ -26,7 +26,7 @@ In the track's card, in its menu or for the checked ones: a colour of its own an
 
 ## Recording {#recording}
 
-The record button on the map, a “● time · length” badge, pause, {ui:track_recording_save_and_stop}. Filters as in OsmAnd: interval, distance, accuracy, a break after a pause. Every point is written to disk at once: after a crash the recording is restored, paused. A saved track is checked in [{ui:app_visits}](/docs/big-cleanup/#been-here) right away.
+The record button on the map or {ui:record_plugin_name} in the menu opens the recording page. While recording, the button is a “● time · length” badge, pause, {ui:track_recording_save_and_stop}. Filters as in OsmAnd: interval, distance, accuracy, a break after a pause. Every point is written to disk at once: after a crash the recording is restored, paused. A saved track is checked in [{ui:app_visits}](/docs/big-cleanup/#been-here) right away.
 
 ## Card and analysis {#analysis}
 

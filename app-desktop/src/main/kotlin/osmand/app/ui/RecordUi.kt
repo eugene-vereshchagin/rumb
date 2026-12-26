@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Pause
@@ -53,7 +55,7 @@ fun formatClock(ms: Long): String {
 
 /**
  * Кнопка записи на карте: не пишем — красная точка; пишем — плашка «● 12:34 · 5,2 км»
- * (на паузе — серая). Щелчок открывает [RecordPopup].
+ * (на паузе — серая). Щелчок открывает страницу [RecordPanel].
  */
 @Composable
 fun RecordButton(st: RecordState, s: AppSettings, open: Boolean, onClick: () -> Unit) {
@@ -73,10 +75,10 @@ fun RecordButton(st: RecordState, s: AppSettings, open: Boolean, onClick: () -> 
     }
 }
 
-/** Управление записью и её настройки. */
+/** Страница записи: управление и настройки; [folder] — папка, куда ляжет трек. */
 @Composable
-fun RecordPopup(
-    st: RecordState, s: AppSettings, locationOn: Boolean,
+fun RecordPanel(
+    st: RecordState, s: AppSettings, folder: String, locationOn: Boolean,
     onStart: () -> Unit, onPause: () -> Unit, onResume: () -> Unit,
     onStop: (save: Boolean, name: String) -> Unit, onChange: ((AppSettings) -> AppSettings) -> Unit,
     onLocationSettings: () -> Unit,
@@ -84,55 +86,52 @@ fun RecordPopup(
     val t = LocalStrings.current
     var name by remember(st.active) { mutableStateOf("") }
     var confirmDiscard by remember { mutableStateOf(false) }
-    Surface(Modifier.width(380.dp), shape = RoundedCornerShape(16.dp), shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(t("record_plugin_name"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp))
-            if (!locationOn) {
-                Text(t("app_rec_no_location"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 20.dp))
-                TextButton(onClick = onLocationSettings, modifier = Modifier.padding(horizontal = 8.dp)) { Text(t("app_rec_open_location")) }
-            }
-            if (st.active) {
-                if (st.recovered) Text(t("app_rec_recovered"), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
-                Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Text(formatClock(st.durationMs), style = MaterialTheme.typography.headlineSmall)
-                    Text(formatLength(t, st.distance, s.units), style = MaterialTheme.typography.headlineSmall)
-                }
-                Text(t("app_rec_stats", st.points, st.climb.toInt()), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (st.paused) FilledTonalButton(onClick = onResume, enabled = locationOn) {
-                        Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(t("shared_string_resume"))
-                    } else FilledTonalButton(onClick = onPause) {
-                        Icon(Icons.Filled.Pause, null); Spacer(Modifier.width(6.dp)); Text(t("shared_string_pause"))
-                    }
-                }
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(t("shared_string_name")) },
-                    placeholder = { Text(t("app_rec_name_auto")) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { onStop(true, name) }, enabled = st.points >= 2) {
-                        Icon(Icons.Filled.Stop, null); Spacer(Modifier.width(6.dp)); Text(t("track_recording_save_and_stop"))
-                    }
-                }
-                if (!confirmDiscard) TextButton(onClick = { confirmDiscard = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                    Text(t("track_recording_stop_without_saving"), color = MaterialTheme.colorScheme.error)
-                } else Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("app_rec_discard_confirm"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp).weight(1f))
-                    TextButton(onClick = { confirmDiscard = false; onStop(false, "") }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
-                    TextButton(onClick = { confirmDiscard = false }) { Text(t("shared_string_cancel")) }
-                }
-            } else {
-                Text(t("app_rec_descr"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp))
-                FilledTonalButton(onClick = onStart, enabled = locationOn, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Icon(Icons.Filled.FiberManualRecord, null, tint = REC_RED); Spacer(Modifier.width(6.dp)); Text(t("start_recording"))
-                }
-            }
-            SectionDivider()
-            ExpandableGroup(t("shared_string_settings")) { RecordSettings(s, onChange) }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!locationOn) {
+            Text(t("app_rec_no_location"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 20.dp))
+            TextButton(onClick = onLocationSettings, modifier = Modifier.padding(horizontal = 8.dp)) { Text(t("app_rec_open_location")) }
         }
+        if (st.active) {
+            if (st.recovered) Text(t("app_rec_recovered"), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
+            Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                Text(formatClock(st.durationMs), style = MaterialTheme.typography.headlineSmall)
+                Text(formatLength(t, st.distance, s.units), style = MaterialTheme.typography.headlineSmall)
+            }
+            Text(t("app_rec_stats", st.points, st.climb.toInt()), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (st.paused) FilledTonalButton(onClick = onResume, enabled = locationOn) {
+                    Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text(t("shared_string_resume"))
+                } else FilledTonalButton(onClick = onPause) {
+                    Icon(Icons.Filled.Pause, null); Spacer(Modifier.width(6.dp)); Text(t("shared_string_pause"))
+                }
+            }
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(t("shared_string_name")) },
+                placeholder = { Text(t("app_rec_name_auto")) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = { onStop(true, name) }, enabled = st.points >= 2) {
+                    Icon(Icons.Filled.Stop, null); Spacer(Modifier.width(6.dp)); Text(t("track_recording_save_and_stop"))
+                }
+            }
+            if (!confirmDiscard) TextButton(onClick = { confirmDiscard = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(t("track_recording_stop_without_saving"), color = MaterialTheme.colorScheme.error)
+            } else Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t("app_rec_discard_confirm"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 12.dp).weight(1f))
+                TextButton(onClick = { confirmDiscard = false; onStop(false, "") }) { Text(t("shared_string_delete"), color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { confirmDiscard = false }) { Text(t("shared_string_cancel")) }
+            }
+        } else {
+            Text(t("app_rec_descr", folder), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp))
+            FilledTonalButton(onClick = onStart, enabled = locationOn, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Icon(Icons.Filled.FiberManualRecord, null, tint = REC_RED); Spacer(Modifier.width(6.dp)); Text(t("start_recording"))
+            }
+        }
+        SectionDivider()
+        RecordSettings(s, onChange)
     }
 }
 

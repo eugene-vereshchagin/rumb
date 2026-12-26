@@ -79,7 +79,7 @@ Maps, the engine, search, routes and terrain are OsmAnd. Rumb didn't rewrite the
 - {ui:app_profile_moving} by default: the {ui:app_style_road} style, labels 20 % larger, course up, your position at the bottom, auto zoom by speed, the screen stays on.
 - The {ui:app_style_road} style on top of the standard one: small shops and offices are hidden until zoom 15; fuel, water, toilets, parking, lodging and viewpoints stay.
 - Everything unneeded goes off the screen: any widget panel and any button can be turned off per profile.
-- Location comes from gpsd, NMEA over the network, a USB receiver or a phone over adb. Track recording can start by itself when you switch to {ui:app_profile_moving} (turned on in the recording window).
+- Location comes from gpsd, NMEA over the network, a USB receiver or a phone over adb. Track recording can start by itself when you switch to {ui:app_profile_moving} (turned on on the recording page).
 - On the phone and the head unit, “Mark place (GPS)”: one tap, no dialogs, the point goes into the “To sort from the road” folder.
 
 {{< shot file="moving-profile" title="{ui:app_profile_moving}" >}}The {ui:app_style_road} style, speed, elevation and GPS in the widgets.{{< /shot >}}

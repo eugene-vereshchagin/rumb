@@ -328,8 +328,8 @@ fun MyPlacesPanel(
                     placeholder = { Text(tr("app_search_places"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.weight(1f),
                 )
-                Hint(tr("app_import_osmand")) {
-                    IconButton(onClick = onImport) { Icon(Icons.Filled.FileDownload, tr("app_import_osmand")) }
+                Hint(tr("shared_string_import")) {
+                    IconButton(onClick = onImport) { Icon(Icons.Filled.FileDownload, tr("shared_string_import")) }
                 }
                 // выгрузка — того, что на этой вкладке
                 if (sel.tab == 0) Hint(tr("app_export_points")) {
@@ -349,7 +349,7 @@ fun MyPlacesPanel(
                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(tr("app_places_empty"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(12.dp))
-                    Button(onClick = onImport) { Text(tr("app_import_osmand")) }
+                    Button(onClick = onImport) { Text(tr("shared_string_import")) }
                 }
             } else if (sel.tab == 0) {
                 PointsList(data, settings, sel, onSettings, map, area, places, pointActions)
