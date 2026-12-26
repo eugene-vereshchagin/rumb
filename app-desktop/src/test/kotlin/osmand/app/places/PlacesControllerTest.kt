@@ -68,6 +68,33 @@ class PlacesControllerTest {
         assertEquals("Импорт/Чужое/Ладога", c.data.value.groupById["l"]!!.name)
     }
 
+    /** Новый план и новая запись — в отмеченные папки; у изменённого плана папка прежняя. */
+    @Test
+    fun newTracksGoToMarkedFolders() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        fun gpx(n: String) = File(dir, n).apply { writeText("<gpx version=\"1.1\"><trk><trkseg><trkpt lat=\"1\" lon=\"1\"/><trkpt lat=\"1\" lon=\"2\"/></trkseg></trk></gpx>") }
+        fun folder(id: String) = c.data.value.tracks.single { it.id == id }.folder
+        c.savePlanTrack("p1", "П1", gpx("a.gpx")).join(); assertEquals("Планы", folder("p1"))
+        val r1 = c.saveRecordedTrack(gpx("b.gpx"), "З1")!!; assertEquals("Записи", folder(r1))
+        c.newTrackFolder("Лето/Планы").join(); c.targetTrackFolder("Лето/Планы", osmand.model.FolderRole.PLANS).join()
+        c.savePlanTrack("p2", "П2", gpx("c.gpx")).join(); assertEquals("Лето/Планы", folder("p2"))
+        c.savePlanTrack("p1", "П1", gpx("d.gpx")).join(); assertEquals("Планы", folder("p1"))
+        c.renameTrackFolder("Записи", "GPS").join()
+        assertEquals("GPS", folder(c.saveRecordedTrack(gpx("e.gpx"), "З2")!!))
+    }
+
+    /** Удалённая папка со старым именем не возвращается со следующим планом, хотя вложенная жива. */
+    @Test
+    fun deletedOldPlansFolderStaysDeleted() = runBlocking {
+        waitFor("хранилище") { File(dir, "store/.git").isDirectory }
+        c.newTrackFolder("plans").join(); c.newTrackFolder("plans/Сванети").join()
+        assertEquals("plans", c.data.value.roots.planTracks.main)
+        c.deleteTrackFolder("plans").join()
+        val gpx = File(dir, "a.gpx").apply { writeText("<gpx version=\"1.1\"><trk><trkseg><trkpt lat=\"1\" lon=\"1\"/><trkpt lat=\"1\" lon=\"2\"/></trkseg></trk></gpx>") }
+        c.savePlanTrack("p", "П", gpx).join()
+        assertEquals("Планы", c.data.value.tracks.single().folder); assertTrue("plans" !in c.data.value.trackFolders)
+    }
+
     /** Пачка треков: цвет и папка, отмена возвращает только своё, опустевшая папка остаётся. */
     @Test
     fun bulkTracksColorMoveUndo() = runBlocking {

@@ -25,6 +25,7 @@ import osmand.model.importer.ImportReport
 import osmand.model.importer.OsmAndImporter
 import osmand.model.groupRoot
 import osmand.model.store.DataStore
+import osmand.model.targetTracks
 import osmand.model.trackRoot
 import java.io.File
 import java.util.concurrent.Executors
@@ -222,7 +223,7 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
             ss.allTracks.filter { !it.deleted }.forEach { t -> st += t.copy(id = SharedIds.wrap(repo, t.id), folder = if (t.folder.isEmpty()) name else "$name/${t.folder}") }
         }
         val roots = osmand.model.Roots.of(s)
-        val records = s.allTrackFolders.filter { !it.deleted }
+        val records = osmand.model.Roots.records(s)
         val groups = (s.allGroups.filter { !it.deleted } + sg).sortedBy { it.name.lowercase() }
         val (offG, onG) = groups.partition { SharedIds.unwrap(it.id) == null && roots.ignoredGroups.has(it.name) }
         val (offP, onP) = s.allPoints.filter { !it.deleted }.partition { roots.ignored(it) }
@@ -636,23 +637,25 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         val stats = gpx.inputStream().buffered().use { osmand.model.gpx.GpxReader.readTrackStats(it) }
         val sha = osmand.model.importer.OsmAndImporter.sha256(gpx)
         val old = s.track(id)
-        val t = (old ?: osmand.model.Track(id = id, name = name, folder = "plans", kind = osmand.model.TrackKind.PLAN, sha256 = sha))
-            .copy(name = name, sha256 = sha, sizeBytes = gpx.length(), stats = stats, deleted = false)
-        s.change(if (old == null) "План маршрута: $name" else "План маршрута изменён: $name") { put(t, gpx) }
+        s.change(if (old == null) "План маршрута: $name" else "План маршрута изменён: $name") {
+            val t = old ?: Track(id = id, name = name, folder = trackRoot(s, osmand.model.FolderRole.PLANS).name, kind = osmand.model.TrackKind.PLAN, sha256 = sha)
+            put(t.copy(name = name, sha256 = sha, sizeBytes = gpx.length(), stats = stats, deleted = false), gpx)
+        }
         gpx.delete()
         publish()
     }
 
     /**
-     * Записанный трек из GPX [gpx] — в хранилище (папка rec, вид «пройденный»), затем
+     * Записанный трек из GPX [gpx] — в хранилище (папка с отметкой записей, вид «пройденный»), затем
      * «Был тут?» по нему одному. Возвращает id трека.
      */
     suspend fun saveRecordedTrack(gpx: File, name: String): String? = withContext(ioDispatcher) {
         val s = store ?: return@withContext null
         val stats = gpx.inputStream().buffered().use { osmand.model.gpx.GpxReader.readTrackStats(it) }
-        val t = Track(id = osmand.model.newId(), name = name, folder = "rec", kind = osmand.model.TrackKind.RECORDED,
+        val new = Track(id = osmand.model.newId(), name = name, kind = osmand.model.TrackKind.RECORDED,
             sha256 = OsmAndImporter.sha256(gpx), sizeBytes = gpx.length(), stats = stats)
-        s.change("Записан трек: $name") { put(t, gpx) }
+        lateinit var t: Track
+        s.change("Записан трек: $name") { t = new.copy(folder = trackRoot(s, osmand.model.FolderRole.RECORDINGS).name); put(t, gpx) }
         gpx.delete()
         publish()
         checkTrack(s, t)
@@ -728,10 +731,18 @@ class PlacesController(storeDir: File, autoSync: Boolean = false,
         publish()
     }
 
+    /** Новые планы или новые записи ([role]) класть в папку треков [path]. */
+    fun targetTrackFolder(path: String, role: String) = scope.launch {
+        val s = store ?: return@launch
+        val what = if (role == osmand.model.FolderRole.PLANS) "Новые планы" else "Новые записи"
+        if (osmand.model.Roots.of(s).canTarget(path, role)) s.change("$what — в папку «$path»") { targetTracks(s, path, role) }
+        publish()
+    }
+
     /** Удалить пустую папку треков; с треками внутри — нельзя. */
     fun deleteTrackFolder(path: String) = scope.launch {
         val s = store ?: return@launch
-        if (osmand.model.TrackFolders.removable(s, path)) s.allTrackFolders.filter { !it.deleted && it.name == path }
+        if (osmand.model.TrackFolders.removable(s, path)) osmand.model.Roots.records(s).filter { it.name == path }
             .takeIf { it.isNotEmpty() }?.let { l -> s.change("Папка треков «$path»: удалена") { l.forEach { put(it.copy(deleted = true)) } } }
         publish()
     }

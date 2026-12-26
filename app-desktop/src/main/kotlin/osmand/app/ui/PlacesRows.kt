@@ -87,6 +87,10 @@ private fun EyeButton(eye: Eye, onClick: () -> Unit) = RowButton(
     if (eye == Eye.NONE) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
     if (eye == Eye.ALL) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, onClick)
 
+/** Значок папки, куда ложатся новые планы или записи; [label] — подсказка. */
+@Composable
+internal fun TargetIcon(icon: ImageVector, label: String) = Hint(label) { Icon(icon, label, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
+
 /** Пункт меню строки. */
 internal class RowAction(val label: String, val icon: ImageVector, val danger: Boolean = false, val run: () -> Unit)
 

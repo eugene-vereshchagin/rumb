@@ -61,6 +61,8 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.automirrored.filled.Label
@@ -765,12 +767,22 @@ private fun TracksList(
                             if (list.isNotEmpty()) RowAction(t("app_folder_tracks_look"), Icons.Filled.Palette) { sel.ask = ListAsk("look", ids.toSet()) } else null,
                             if (list.isNotEmpty()) RowAction(t("app_export_gpx"), Icons.Filled.FileUpload) { export(list) } else null,
                             if (own) RowAction(t("shared_string_rename"), Icons.Filled.Edit) { edit = folder } else null,
+                            if (own && data.roots.canTarget(folder, osmand.model.FolderRole.PLANS))
+                                RowAction(t("app_folder_new_plans"), Icons.Filled.Route) { places.targetTrackFolder(folder, osmand.model.FolderRole.PLANS) } else null,
+                            if (own && data.roots.canTarget(folder, osmand.model.FolderRole.RECORDINGS))
+                                RowAction(t("app_folder_new_recordings"), Icons.Filled.FiberManualRecord) { places.targetTrackFolder(folder, osmand.model.FolderRole.RECORDINGS) } else null,
                             if (own && folder !in data.roots.ignoredTracks.paths) ignoreAction(t, sel.ignored) { places.ignoreTrackFolder(folder, on = !sel.ignored) } else null,
-                            if (own && list.isEmpty() && (data.folderRecords.none { it.name == folder && it.role != null } ||
+                            if (own && list.isEmpty() && (data.folderRecords.none { it.name == folder && it.role != null && !osmand.model.FolderRole.onlyTarget(it.role) } ||
                                 data.trackFolders.none { it != folder && osmand.model.TrackFolders.inside(it, folder) }))
                                 RowAction(t("shared_string_delete"), Icons.Filled.Delete, danger = true) { places.deleteTrackFolder(folder) } else null,
                         ) },
-                    ) { Icon(Icons.Filled.Folder, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    ) {
+                        when (folder) {
+                            data.roots.planTracks.paths.firstOrNull() -> TargetIcon(Icons.Filled.Route, t("app_folder_new_plans_here"))
+                            data.roots.recordingTracks.paths.firstOrNull() -> TargetIcon(Icons.Filled.FiberManualRecord, t("app_folder_new_recordings_here"))
+                            else -> Icon(Icons.Filled.Folder, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
                 if (open) items(sortTracks(list, sel.trackSort), key = { it.id }) { tr ->
                     row(tr, false)

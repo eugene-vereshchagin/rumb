@@ -28,7 +28,7 @@ object TrackFolders {
      * отметки их содержимое перестало бы быть «Игнором».
      */
     fun removable(store: DataStore, path: String): Boolean {
-        val special = store.allTrackFolders.any { !it.deleted && it.name == path && it.role != null }
+        val special = store.allTrackFolders.any { !it.deleted && it.name == path && it.role != null && !FolderRole.onlyTarget(it.role) }
         return if (special) !hasTracks(store, path) && all(store).none { it != path && inside(it, path) }
         else store.allTracks.none { !it.deleted && it.folder == path }
     }
@@ -38,11 +38,11 @@ object TrackFolders {
     /** Записи папок для переноса [from] (со вложенными) в [to]; сами треки — [Ignored.moveTracks]. */
     fun move(store: DataStore, from: String, to: String): List<TrackFolder> {
         val old = all(store).filter { inside(it, from) }
-        val live = store.allTrackFolders.filter { !it.deleted }.associateBy { it.name }
-        // отметка особой папки переезжает вместе с ней
+        val live = Roots.records(store).associateBy { it.name }
+        // отметка особой папки переезжает вместе с ней; у папки, что уже стоит на новом месте, остаётся своя
         val roles = old.associate { clean(to + it.removePrefix(from)) to live[it]?.role }.filterKeys { it.isNotEmpty() }
         val new = roles.keys
         val recorded = store.allTrackFolders.filter { !it.deleted && it.name in old && it.name !in new }
-        return recorded.map { it.copy(deleted = true, role = null) } + new.map { record(it).copy(role = roles[it] ?: live[it]?.role) }
+        return recorded.map { it.copy(deleted = true, role = null) } + new.map { record(it).copy(role = live[it]?.takeIf { l -> l.name !in old }?.role ?: roles[it]) }
     }
 }

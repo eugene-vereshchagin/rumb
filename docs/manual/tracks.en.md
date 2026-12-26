@@ -10,6 +10,8 @@ A track has a permanent id, separate from the file name. The name, the folder an
 
 Two kinds: **recorded** — the contents don't change, only the name, description, folder, colour, width, tags and status can be edited; **plan** — the contents can be edited. If the same thing was edited on two devices, on sync Rumb asks which version to keep: {ui:app_sync_mine} or {ui:app_sync_theirs}.
 
+New plans and new recordings go to the folders `Планы` (plans) and `Записи` (recordings), created when first needed. To use another folder, open its menu: {ui:app_folder_new_plans} or {ui:app_folder_new_recordings}; the chosen one gets its own icon. It can be renamed like any other: the program does not recognise it by name. Tracks already in the folder are not affected.
+
 ## The list {#list}
 
 {ui:app_my_data} → {ui:shared_string_tracks}. It works like the [point list](/docs/points/#list): the **checkbox** marks a track, the **eye** shows or hides it on the map, the **pencil** opens the card, a click on the row shows the whole track on the map. Order: {ui:app_sort_name}, {ui:app_sort_by_date}, {ui:app_sort_length}, {ui:app_sort_duration}.

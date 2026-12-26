@@ -56,6 +56,50 @@ class RootsTest {
         assertEquals(1, store.allGroups.count { !it.deleted && it.name == "Импорт" })
     }
 
+    /** Папки новых планов и записей: старые имена — подсказка, пока отметки нет, дальше — только отметка. */
+    @Test fun targetsForNewTracks() {
+        track("plans/Сванети"); track("rec")
+        val n = store.history().size; Roots.upgrade(store); assertEquals(n, store.history().size)   // сама ничего не пишет
+        fun plans() = Roots.of(store).planTracks.paths
+        assertEquals(listOf("plans"), plans()); assertEquals(listOf("rec"), Roots.of(store).recordingTracks.paths)
+        store.change("имя") { TrackFolders.move(store, "plans", "Мечты/Лето").forEach { put(it) } }
+        store.reload(); Roots.upgrade(store)
+        store.change("план") { assertEquals("Мечты/Лето", trackRoot(store, FolderRole.PLANS).name) }
+        // другая папка: прежняя становится обычной; занятая другой отметкой и «Игнор» не годятся
+        store.change("+") { put(TrackFolders.record("Походы")); trackRoot(store, FolderRole.IGNORED) }
+        store.change("сюда") { targetTracks(store, "Походы", FolderRole.PLANS) }
+        assertEquals(listOf("Походы"), plans())
+        val r = Roots.of(store)
+        assertFalse(r.canTarget("Походы", FolderRole.PLANS)); assertFalse(r.canTarget("rec", FolderRole.PLANS))
+        assertFalse(r.canTarget("Игнор/Х", FolderRole.PLANS)); assertTrue(r.canTarget("Мечты/Лето", FolderRole.RECORDINGS))
+        // убрали в «Игнор» — новое туда не ложится
+        store.change("в игнор") { TrackFolders.move(store, "Походы", "Игнор/Походы").forEach { put(it) } }
+        Roots.upgrade(store)
+        store.change("план") { assertEquals("Планы", trackRoot(store, FolderRole.PLANS).name) }
+        // вернули — спора нет
+        store.change("обратно") { TrackFolders.move(store, "Игнор/Походы", "Походы").forEach { put(it) } }
+        assertEquals(listOf("Планы"), plans())
+        // отметили порознь на двух устройствах: старое имя уступает, лишнюю отметку можно заменить
+        store.change("с другого") { put(TrackFolders.record("plans").copy(role = FolderRole.PLANS)) }
+        assertEquals(listOf("Планы", "plans"), plans()); assertTrue(Roots.of(store).canTarget("plans", FolderRole.RECORDINGS))
+        store.change("з") { targetTracks(store, "plans", FolderRole.RECORDINGS) }
+        assertEquals(listOf("Планы"), plans()); assertEquals(listOf("plans"), Roots.of(store).recordingTracks.paths)
+    }
+
+    /** Папку планов переименовали в «Игнор»: «Игнор» остаётся «Игнором». */
+    @Test fun moveOntoMarkedFolderKeepsItsMark() {
+        val t = track("Игнор/Чужое"); Roots.upgrade(store); track("plans")
+        store.change("имя") { TrackFolders.move(store, "plans", "Игнор").forEach { put(it) } }
+        assertEquals(listOf("Игнор"), Roots.of(store).ignoredTracks.paths); assertTrue(Roots.of(store).ignored(t))
+    }
+
+    /** Папка с обычным именем занята другой отметкой — её отметка цела, новая встаёт рядом. */
+    @Test fun takenNameKeepsItsMark() {
+        store.change("г") { put(TrackFolders.record("Записи").copy(role = FolderRole.PLANS)) }
+        store.change("з") { assertEquals("Записи 2", trackRoot(store, FolderRole.RECORDINGS).name) }
+        assertEquals(listOf("Записи"), Roots.of(store).planTracks.paths)
+    }
+
     @Test fun plainStoreGetsNoMarks() {
         store.change("г") { put(Group("a", "Еда")) }
         assertNull(Roots.upgrade(store).let { store.allGroups.firstOrNull { it.role != null } })

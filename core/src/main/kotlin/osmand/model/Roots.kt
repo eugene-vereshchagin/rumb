@@ -15,8 +15,20 @@ object FolderRole {
     const val IMPORT = "import"
     /** Путевые точки, добавленные в OsmAnd к готовым трекам (только папка точек). */
     const val TRACK_POINTS = "trackPoints"
+    /** Сюда ложится новый план маршрута (только папка треков). */
+    const val PLANS = "plans"
+    /** Сюда ложится новая запись трека (только папка треков). */
+    const val RECORDINGS = "recordings"
 
-    internal fun defaultName(role: String) = when (role) { IGNORED -> "Игнор"; IMPORT -> "Импорт"; else -> "Точки из треков" }
+    internal fun defaultName(role: String) = when (role) {
+        IGNORED -> "Игнор"; IMPORT -> "Импорт"; PLANS -> "Планы"; RECORDINGS -> "Записи"; else -> "Точки из треков"
+    }
+
+    /** Отметка говорит только, куда класть новое; на то, что уже лежит в папке, она не влияет. */
+    fun onlyTarget(role: String?) = role == PLANS || role == RECORDINGS
+
+    /** Имена, по которым папки новых планов и записей узнавались до 0.8.0. */
+    internal val OLD_TARGETS = mapOf(PLANS to "plans", RECORDINGS to "rec")
 }
 
 /** Папки с одной отметкой ([paths]); обычно одна. Нет ни одной — [main] даёт имя, с которым её создать. */
@@ -33,7 +45,9 @@ class FolderRoot(val paths: List<String>, private val default: String) {
 /** Снимок особых папок: точек ([groups]) и треков ([folders]) — отметки у них свои. */
 class Roots(groups: Collection<Group>, folders: Collection<TrackFolder> = emptyList()) {
     private fun root(live: List<Pair<String, String?>>, role: String, outside: FolderRoot? = null) =
-        FolderRoot(live.filter { it.second == role && outside?.has(it.first) != true }.map { it.first }.sorted(), FolderRole.defaultName(role))
+        // отмеченных две (отметили порознь) — папка со старым именем уступает выбранной
+        FolderRoot(live.filter { it.second == role && outside?.has(it.first) != true }.map { it.first }
+            .sortedWith(compareBy({ it == FolderRole.OLD_TARGETS[role] }, { it })), FolderRole.defaultName(role))
 
     private val g = groups.filter { !it.deleted }
     private val gl = g.map { it.name to it.role }
@@ -44,13 +58,41 @@ class Roots(groups: Collection<Group>, folders: Collection<TrackFolder> = emptyL
     /** Папка импорта, убранная в «Игнор», для нового импорта не годится. */
     val importGroups = root(gl, FolderRole.IMPORT, ignoredGroups)
     val importTracks = root(fl, FolderRole.IMPORT, ignoredTracks)
+    /** Куда ложатся новые планы и новые записи. */
+    val planTracks = root(fl, FolderRole.PLANS, ignoredTracks)
+    val recordingTracks = root(fl, FolderRole.RECORDINGS, ignoredTracks)
     private val ignoredIds = if (ignoredGroups.paths.isEmpty()) emptySet() else g.filter { ignoredGroups.has(it.name) }.mapTo(HashSet()) { it.id }
 
     fun ignored(p: Point): Boolean = p.groupId != null && p.groupId in ignoredIds
     fun ignored(t: Track): Boolean = ignoredTracks.has(t.folder)
 
+    /**
+     * Можно ли класть новое ([FolderRole.PLANS], [FolderRole.RECORDINGS]) в папку треков [path]:
+     * отметка у папки одна, поэтому занятая другой отметкой не годится; в «Игноре» новое пропало бы из виду.
+     */
+    fun canTarget(path: String, role: String): Boolean {
+        val target = if (role == FolderRole.PLANS) planTracks else recordingTracks
+        return FolderRole.onlyTarget(role) && path.isNotEmpty() && !ignoredTracks.has(path) &&
+            fl.none { (name, r) -> name == path && r != null && r != role && !(FolderRole.onlyTarget(r) && path !in listOf(planTracks, recordingTracks).mapNotNull { it.paths.firstOrNull() }) } &&
+            target.paths.firstOrNull() != path
+    }
+
     companion object {
-        fun of(store: DataStore) = Roots(store.allGroups, store.allTrackFolders)
+        fun of(store: DataStore) = Roots(store.allGroups, records(store))
+
+        /**
+         * Живые записи папок треков. Отметки новых планов или записей в хранилище ещё не было ни разу —
+         * отмеченной считается папка со старым именем. В данные это не пишется: иначе устройство,
+         * обновлённое позже, отменяло бы выбор, сделанный на другом.
+         */
+        fun records(store: DataStore): List<TrackFolder> {
+            val live = store.allTrackFolders.filter { !it.deleted }
+            val old = FolderRole.OLD_TARGETS.filter { (role, name) ->
+                store.allTrackFolders.none { it.role == role } && live.none { it.name == name && it.role != null } &&
+                    TrackFolders.all(store).any { TrackFolders.inside(it, name) }
+            }.map { (role, name) -> (live.firstOrNull { it.name == name } ?: TrackFolders.record(name)).copy(role = role) }
+            return if (old.isEmpty()) live else live.filter { r -> old.none { it.name == r.name } } + old
+        }
 
         /**
          * Хранилище от программы до 0.4.1, где особые папки узнавались по имени: проставить отметки,
@@ -95,7 +137,24 @@ fun DataStore.Change.groupRoot(store: DataStore, role: String): Group {
 /** То же для папки треков. */
 fun DataStore.Change.trackRoot(store: DataStore, role: String): TrackFolder {
     val roots = Roots.of(store)
-    store.allTrackFolders.filter { !it.deleted && it.role == role && (role == FolderRole.IGNORED || !roots.ignoredTracks.has(it.name)) }
+    val live = Roots.records(store)
+    if (FolderRole.onlyTarget(role)) {
+        val main = (if (role == FolderRole.PLANS) roots.planTracks else roots.recordingTracks).paths.firstOrNull()
+        live.firstOrNull { it.name == main && it.role == role }?.let { r -> if (r !in store.allTrackFolders) put(r); return r }
+        // прежняя убрана в «Игнор»: вернувшись, она не должна спорить с новой
+        live.filter { it.role == role }.forEach { put(it.copy(role = null)) }
+    } else live.filter { it.role == role && (role == FolderRole.IGNORED || !roots.ignoredTracks.has(it.name)) }
         .minByOrNull { it.name }?.let { return it }
-    return TrackFolders.record(FolderRole.defaultName(role)).copy(role = role).also { put(it) }
+    // папку с таким именем, но с другой отметкой не трогаем: рядом встанет «Планы 2»
+    val name = FolderRole.defaultName(role)
+    val taken = live.filter { it.role != null && it.role != role }.mapTo(HashSet()) { it.name }
+    val free = generateSequence(1) { it + 1 }.map { if (it == 1) name else "$name $it" }.first { it !in taken }
+    return TrackFolders.record(free).copy(role = role).also { put(it) }
+}
+
+/** Новое с отметкой [role] класть в папку треков [path]; с прежней папки отметка снимается. */
+fun DataStore.Change.targetTracks(store: DataStore, path: String, role: String) {
+    if (!Roots.of(store).canTarget(path, role)) return
+    store.allTrackFolders.filter { !it.deleted && it.role == role && it.name != path }.forEach { put(it.copy(role = null)) }
+    put(TrackFolders.record(path).copy(role = role))
 }
