@@ -38,6 +38,6 @@ Menu → {ui:shared_string_about}: version, commit and build date, map engine, s
 
 Menu → {ui:app_report_title}: a description, {ui:app_report_make} — `~/Downloads/rumb-report-*.zip` (if there is no such folder — the localized Downloads folder or the home folder) with logs, settings, system info and a store summary. The home folder, user name, tokens and e-mail are scrubbed from the archive; coordinates are rounded to whole degrees. {ui:app_report_issue} creates an issue with the text filled in; drag the archive into it.
 
-Logs: `rumb.log` (the previous run is `rumb.log.1`), `crash.log` — unhandled errors, `hs_err_pid*.log` — an engine crash.
+Logs: `rumb.log` (the previous run is `rumb.log.1`), `crash.log` — unhandled errors, `core.log` — map engine errors (Windows), `hs_err_pid*.log` — an engine crash.
 
 {{< see-also "docs/driving#profiles" "docs/sync" "docs/install" >}}

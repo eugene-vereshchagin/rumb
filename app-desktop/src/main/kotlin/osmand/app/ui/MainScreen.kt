@@ -1040,7 +1040,7 @@ fun MainScreen(
             }
 
             // Первый запуск: видеокарта компилирует шейдеры, карта пока пустая
-            WarmupNotice(map, Modifier.align(Alignment.TopCenter).padding(top = 64.dp + topShift))
+            if (startError == null && coreError == null) WarmupNotice(map, Modifier.align(Alignment.TopCenter).padding(top = 64.dp + topShift))
 
             // Правки не уходят на сервер: ошибка, нужно решение или обмен выключен
             val unsent = syncState.status?.takeIf { it.remote != null }?.ahead ?: 0

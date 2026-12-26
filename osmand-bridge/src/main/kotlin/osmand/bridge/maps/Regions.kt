@@ -1,5 +1,6 @@
 package osmand.bridge.maps
 
+import net.osmand.PlatformUtil
 import net.osmand.map.OsmandRegions
 import net.osmand.map.WorldRegion
 import net.osmand.util.MapUtils
@@ -74,7 +75,19 @@ class Regions private constructor(internal val osm: OsmandRegions, val world: Re
         /** Названия, которых нет в regions.ocbf: язык → id → название. */
         private val NAMES = mapOf("ru" to mapOf("russia" to "Россия"))
 
+        private var shared = false
+
+        /**
+         * Поиск и маршруты OsmAnd-java берут регионы сами, а если их не дать — пишут `regions.ocbf` в текущую
+         * папку, куда писать может быть нельзя. Вызывать до первого поиска.
+         */
+        @Synchronized
+        fun ensureShared(cacheDir: File, lang: String) {
+            if (!shared) load(cacheDir, lang)
+        }
+
         /** Читает файл регионов из OsmAnd-java (копия — в [cacheDir]); [lang] — язык названий. */
+        @Synchronized
         fun load(cacheDir: File, lang: String): Regions {
             val file = File(cacheDir, "regions.ocbf")
             val res = OsmandRegions::class.java.getResource("/net/osmand/map/regions.ocbf") ?: error("нет regions.ocbf")
@@ -88,6 +101,8 @@ class Regions private constructor(internal val osm: OsmandRegions, val world: Re
             val osm = OsmandRegions(true)
             osm.setLocale(lang)
             osm.prepareFile(file.absolutePath)
+            PlatformUtil.setOsmandRegions(osm)
+            shared = true
             val byDownload = HashMap<String, Region>()
             fun conv(w: WorldRegion, parent: Region?): Region {
                 val dn = w.regionDownloadNameLC

@@ -173,6 +173,7 @@ fun SearchPanel(
                     if (f == sel.selected) FoundActions(f, s, onAddPoint)
                 }
             }
+            res.failed && res.query == query -> Hint2(t("app_search_failed"))
             !res.busy && res.query == query && res.items.isEmpty() -> Hint2(t("nothing_found"))
             else -> LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                 itemsIndexed(res.items, key = { i, _ -> i }) { _, f ->

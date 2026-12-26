@@ -30,7 +30,7 @@ fun LocationPanel(settings: AppSettings, tracks: List<osmand.model.Track>, locat
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         SectionTitle(t(PageRow.LOCATION_SOURCE.key))
         val lc = settings.location
-        ChoiceRow(t(PageRow.LOCATION_SOURCE.key), osmand.app.location.LocationKind.entries.map { Choice(it, t(it.titleKey)) }, lc.kind) { k ->
+        ChoiceRow(t(PageRow.LOCATION_SOURCE.key), osmand.app.location.LocationKind.offered(lc.kind).map { Choice(it, t(it.titleKey)) }, lc.kind) { k ->
             onChange { it.copy(location = it.location.copy(kind = k,
                 address = if (k == it.location.kind) it.location.address else osmand.app.location.LocationConfig.defaultAddress(k))) }
         }

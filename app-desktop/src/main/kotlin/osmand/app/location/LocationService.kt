@@ -22,7 +22,13 @@ enum class LocationKind(val titleKey: String) {
     NMEA_TCP("app_location_nmea_tcp"),
     NMEA_DEVICE("app_location_nmea_device"),
     ADB("app_location_adb"),
-    SIMULATION("app_location_simulation"),
+    SIMULATION("app_location_simulation");
+
+    companion object {
+        /** Что предлагать: службы gpsd на Windows нет ([current] — уже выбранное, оно остаётся видно). */
+        fun offered(current: LocationKind, windows: Boolean = osmand.app.AppPaths.isWindows) =
+            entries.filter { it != GPSD || !windows || it == current }
+    }
 }
 
 /**

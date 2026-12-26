@@ -57,7 +57,8 @@ private val androidx.compose.ui.input.key.KeyEvent.isCommandKey: Boolean
     get() = isCtrlPressed || AppPaths.isMac && isMetaPressed
 
 private fun defaultWindowSize(scale: Float): DpSize {
-    val screen = runCatching { java.awt.Toolkit.getDefaultToolkit().screenSize }.getOrNull()
+    // без панели задач: иначе низ окна уходит под неё
+    val screen = runCatching { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull()
     val w = (1280 * scale).coerceAtMost((screen?.width ?: 99999) * 0.9f)
     val h = (820 * scale).coerceAtMost((screen?.height ?: 99999) * 0.9f)
     return DpSize(w.dp, h.dp)
@@ -89,7 +90,9 @@ fun logCrash(where: String, e: Throwable) {
  */
 private fun teeStderrToLog() = runCatching {
     val f = java.io.File(AppPaths.stateDir, "rumb.log")
-    if (f.exists()) f.renameTo(java.io.File(AppPaths.stateDir, "rumb.log.1"))
+    val cut = osmand.app.diag.LastRun.cutShort(f)
+    // Windows не переименовывает поверх существующего файла — только с заменой
+    if (f.exists()) runCatching { java.nio.file.Files.move(f.toPath(), java.io.File(AppPaths.stateDir, "rumb.log.1").toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
     val file = java.io.FileOutputStream(f, true)
     val orig = System.err
     val stamp = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
@@ -98,8 +101,10 @@ private fun teeStderrToLog() = runCatching {
     val tee = object : java.io.OutputStream() {
         override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
         @Synchronized override fun write(b: ByteArray, off: Int, len: Int) {
-            orig.write(b, off, len)
-            if (written > 5_000_000) return // не забивать диск, если что-то сыплет без конца
+            val full = written > osmand.app.diag.LastRun.MAX_LOG // не забивать диск, если что-то сыплет без конца
+            // на Windows и stderr — файл (core.log)
+            if (!full || !AppPaths.isWindows) orig.write(b, off, len)
+            if (full) return
             for (i in off until off + len) {
                 if (lineStart) { val t = (java.time.LocalTime.now().format(stamp) + " ").toByteArray(); file.write(t); written += t.size }
                 file.write(b[i].toInt()); written++
@@ -110,6 +115,7 @@ private fun teeStderrToLog() = runCatching {
     }
     System.setErr(java.io.PrintStream(tee, true, Charsets.UTF_8))
     osmand.app.diag.Diagnostics.startup()
+    if (cut) osmand.app.diag.LastRun.report(AppPaths.stateDir)
 }
 
 fun main() {
@@ -179,7 +185,7 @@ private fun runApp(
     // Выход — только так: Compose после закрытия окна вызвал бы System.exit, а он запускает
     // деструкторы ядра и драйвера NVIDIA — те падают, и система минутами пишет дамп памяти.
     fun quit() {
-        osmand.model.log.Log.i("app", "выход")
+        osmand.model.log.Log.i("app", osmand.app.diag.LastRun.EXIT)
         // окно — сразу, а неотправленные правки уходят на сервер уже без него
         java.awt.Window.getWindows().forEach { it.isVisible = false }
         record.close()

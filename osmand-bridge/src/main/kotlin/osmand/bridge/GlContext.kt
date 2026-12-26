@@ -15,7 +15,7 @@ import org.lwjgl.system.Platform
  * macOS — CGL без окна (GLFW там работает только в главном потоке).
  * Контекст один на процесс и живёт до выхода (см. [EglOffscreenContext.close]).
  */
-object GlContext {
+object GlContext { // тексты ошибок видит человек на любом языке — они по-английски
     fun create(): AutoCloseable =
         when (Platform.get()) {
             Platform.WINDOWS -> createGlfw()
@@ -39,7 +39,7 @@ object GlContext {
             format.put(0, NULL)
             CGLChoosePixelFormat(attrs, format, count) == 0 && format.get(0) != NULL
         }
-        check(found) { "CGL: нет подходящего формата OpenGL" }
+        check(found) { "CGL: no suitable OpenGL pixel format" }
         val context = BufferUtils.createPointerBuffer(1)
         var err = CGLCreateContext(format.get(0), NULL, context)
         check(err == 0) { "CGLCreateContext: ${CGLErrorString(err)}" }
@@ -50,7 +50,7 @@ object GlContext {
     }
 
     private fun createGlfw(): AutoCloseable {
-        check(glfwInit()) { "GLFW: не запустился" }
+        check(glfwInit()) { "GLFW: glfwInit failed" }
         glfwDefaultWindowHints()
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE)
         glfwWindowHint(GLFW_DEPTH_BITS, 24)
@@ -58,7 +58,7 @@ object GlContext {
         val window = glfwCreateWindow(16, 16, "rumb-gl", NULL, NULL)
         check(window != NULL) {
             val why = MemoryStack.stackPush().use { st -> st.mallocPointer(1).let { p -> glfwGetError(p); p.get(0).takeIf { it != NULL }?.let(::memUTF8) } }
-            "GLFW: нет окна OpenGL" + (why?.let { " ($it)" } ?: "")
+            "GLFW: no OpenGL window" + (why?.let { " ($it)" } ?: "")
         }
         glfwMakeContextCurrent(window)
         GL.createCapabilities()

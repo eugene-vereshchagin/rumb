@@ -48,8 +48,13 @@ object Diagnostics {
         File(System.getProperty("java.io.tmpdir")).listFiles { f -> f.name.startsWith("rumb-hs_err") }?.forEach { f ->
             runCatching { state.mkdirs(); f.copyTo(File(state, f.name.removePrefix("rumb-")), overwrite = true); f.delete() }
         }
+        // на Windows отчёт JVM ложится в рабочую папку — папку программы
+        if (AppPaths.isWindows) File(".").absoluteFile.takeIf { File(it, "Rumb.bat").isFile }
+            ?.listFiles { f -> f.name.startsWith("hs_err") }?.forEach { f ->
+                runCatching { state.mkdirs(); f.copyTo(File(state, f.name), overwrite = true); f.delete() }
+            }
         val list = ArrayList<Pair<String, File>>()
-        for (n in listOf("rumb.log", "rumb.log.1", "crash.log")) File(state, n).takeIf { it.isFile }?.let { list += n to it }
+        for (n in listOf("rumb.log", "rumb.log.1", "core.log", "core.log.1", "crash.log")) File(state, n).takeIf { it.isFile }?.let { list += n to it }
         File(AppPaths.cacheDir, "map-input.log").takeIf { it.isFile }?.let { list += "map-input.log" to it }
         // падения ядра карты (отчёт JVM): два последних
         state.listFiles { f -> f.name.startsWith("hs_err") && f.name.endsWith(".log") }?.sortedByDescending { it.lastModified() }

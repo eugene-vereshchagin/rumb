@@ -25,11 +25,20 @@ cp LICENSE NOTICE.md "$APP/"
 # значок для ярлыков и установщика; из app.png:
 #   convert app.png -define icon:auto-resize=256,64,48,32,16 packaging/windows/rumb.ico
 cp packaging/windows/rumb.ico "$APP/rumb.ico"
+# заставка, пока нет окна (первый запуск — до минуты); как сделана — packaging/windows/splash.sh
+cp packaging/windows/splash.png "$APP/splash.png"
 cat > "$APP/Rumb.bat" <<'B'
 @echo off
 rem Rumb: запуск без окна консоли. Журналы: %LOCALAPPDATA%\rumb\logs
 set "D=%~dp0"
-start "" "%D%runtime\bin\javaw.exe" -Xmx2g -Djpackage.app-version=VER -Dcompose.application.resources.dir="%D%resources" -cp "%D%lib\*" osmand.app.MainKt %*
+rem ошибки ядра карты - в core.log (прошлый запуск - core.log.1); занят второй копией Rumb - без него
+set "L=%LOCALAPPDATA%\rumb\logs"
+if not exist "%L%" mkdir "%L%"
+move /y "%L%\core.log" "%L%\core.log.1" >nul 2>&1
+set "E=nul"
+(type nul >"%L%\core.log") 2>nul && set "E=%L%\core.log"
+set QT_FORCE_STDERR_LOGGING=1
+start "" /b "%D%runtime\bin\javaw.exe" -splash:"%D%splash.png" -Xmx2g -Djpackage.app-version=VER -Dcompose.application.resources.dir="%D%resources" -cp "%D%lib\*" osmand.app.MainKt %* >nul 2>"%E%"
 B
 sed -i "s/VER/$VER/; s/\$/\r/" "$APP/Rumb.bat"
 rm -f "$OUT/Rumb-$VER-windows-x64.zip"

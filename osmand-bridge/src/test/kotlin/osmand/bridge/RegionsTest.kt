@@ -39,4 +39,13 @@ class RegionsTest {
         assertEquals("Армения", regions.byId("armenia_asia")?.name)
         assertEquals("Россия", regions.countryAt(55.75, 37.6)?.name)
     }
+
+    /** Без этого поиск OsmAnd-java сам пишет regions.ocbf в текущую папку — и падает, если туда нельзя. */
+    @Test
+    fun `поиску отдаются уже прочитанные регионы`() {
+        Regions.ensureShared(createTempDirectory("shared").toFile(), "ru")
+        val shared = net.osmand.PlatformUtil.getOsmandRegions()
+        assertTrue(shared.isInitialized)
+        assertTrue(shared.worldRegion.subregions.isNotEmpty())
+    }
 }

@@ -8,3 +8,6 @@ build/
 .idea/
 /third_party/osmand-java/
 __pycache__/
+
+# пишет OsmAnd-java в текущую папку, если регионы не заданы заранее
+regions.ocbf

@@ -9,7 +9,9 @@ import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
 
 /** Состояние поиска по карте для интерфейса. */
-data class SearchResults(val query: String = "", val items: List<Found> = emptyList(), val busy: Boolean = false)
+data class SearchResults(val query: String = "", val items: List<Found> = emptyList(), val busy: Boolean = false,
+                         /** Поиск сломался (подробности — в журнале), а не «ничего нет». */
+                         val failed: Boolean = false)
 
 /**
  * Поиск по картам `.obf` (OsmAnd-java). Ядро поиска создаётся при первом запросе и
@@ -47,11 +49,16 @@ class SearchService {
             _results.value = SearchResults()
             return
         }
-        _results.value = _results.value.copy(query = text, busy = true)
+        _results.value = _results.value.copy(query = text, busy = true, failed = false)
         prep.execute {
-            val s = ensure(lang, transliterate, uiLang, maps)
-            s.search(text, lat, lon) { list ->
-                if (_results.value.query == text) _results.value = SearchResults(text, list, busy = false)
+            try {
+                val s = ensure(lang, transliterate, uiLang, maps)
+                s.search(text, lat, lon) { list ->
+                    if (_results.value.query == text) _results.value = SearchResults(text, list, busy = false)
+                }
+            } catch (e: Throwable) {
+                osmand.model.log.Log.e("search", "поиск не удался", e)
+                if (_results.value.query == text) _results.value = SearchResults(text, failed = true)
             }
         }
     }
@@ -61,6 +68,7 @@ class SearchService {
         var s = search
         if (s == null || key != k) {
             s?.close()
+            osmand.bridge.maps.Regions.ensureShared(osmand.app.AppPaths.cacheDir, uiLang)
             s = MapSearch(lang, transliterate, phrases(uiLang), phrases("en"))
             search = s; key = k; mapsKey = null
         }

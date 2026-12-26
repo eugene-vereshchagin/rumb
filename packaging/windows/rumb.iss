@@ -43,6 +43,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
+; Rumb до 0.8.0 писал этот файл в папку программы
+[InstallDelete]
+Type: files; Name: "{app}\regions.ocbf"
+
+[UninstallDelete]
+Type: files; Name: "{app}\regions.ocbf"
+Type: files; Name: "{app}\hs_err_pid*.log"
+
 [Icons]
 ; Rumb.bat запускает javaw без окна консоли; ярлык сам его не показывает
 Name: "{group}\Rumb"; Filename: "{app}\Rumb.bat"; WorkingDir: "{app}"; IconFilename: "{app}\rumb.ico"; Flags: runminimized
