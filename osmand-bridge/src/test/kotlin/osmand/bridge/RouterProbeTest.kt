@@ -20,7 +20,7 @@ class RouterProbeTest {
 
     @Test
     fun probe() {
-        val dir = System.getProperty("osmand.routeProbe")?.let(::File) ?: return
+        val dir = requested("osmand.routeProbe")
         val regions = Regions.load(File("build/tmp/regions"), "en")
         val r = Router(regions)
         var t = System.currentTimeMillis()

@@ -5,14 +5,13 @@ import osmand.model.store.DataStore
 import osmand.model.visits.Suggestion
 import osmand.model.visits.VisitFinder
 import osmand.model.visits.VisitRules
-import java.io.File
 import kotlin.test.Test
 
 /** Прогон «был тут» по настоящему хранилищу (-Dosmand.visitsStore=<папка>); печатает только счётчики. */
 class RefVisitsTest {
     @Test
     fun wholeArchive() {
-        val dir = System.getProperty("osmand.visitsStore")?.let(::File) ?: return
+        val dir = requested("osmand.visitsStore")
         DataStore.open(dir).use { store ->
             val groups = store.allGroups.associateBy { it.id }
             val points = store.allPoints.filter { !it.deleted }

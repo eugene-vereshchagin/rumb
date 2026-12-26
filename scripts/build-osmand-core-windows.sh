@@ -39,9 +39,14 @@ fetch core-legacy https://github.com/osmandapp/OsmAnd-core-legacy $LEGACY_REV
 fetch resources   https://github.com/osmandapp/OsmAnd-resources   $RES_REV
 
 # 2. Patches (idempotent)
-apply() { (cd "$1" && if git apply --check "$2" 2>/dev/null; then git apply "$2"; fi) }
+#    already applied -> skip; does not fit -> stop, or a core without our fixes would be built silently
+apply() { # dir patch
+	git -C "$1" apply --reverse --check "$2" 2>/dev/null && return 0
+	git -C "$1" apply "$2" || { echo "ERROR: $2 does not apply to $1" >&2; return 1; }
+}
 apply build "$R/scripts/osmand-core-windows/build-mingw-cross.patch"
 apply core  "$R/scripts/osmand-core-windows/core-mingw-cross.patch"
+[ "${1:-}" != --sources-only ] || exit 0   # only check that the patches fit
 
 # 3. Local tools
 #    SWIG 4.1.1: the version that matches the Linux prebuilt OsmAndCore_jni.jar

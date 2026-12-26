@@ -29,6 +29,7 @@ class SearchService {
     val highlight = HighlightService(wikimapia = wikimapia)
     /** Флажки с высотой над вершинами. */
     val peaks = PeakService()
+    val borders = BorderService()
     /** Щелчок по линии карты (река, тропа). */
     val lines = LineService()
     /** Слой «Википедия». */

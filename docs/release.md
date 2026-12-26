@@ -57,13 +57,14 @@ scripts/release.sh X.Y.Z  (VERSION, CHANGELOG, main ← dev перемоткой
 | задание | когда | что делает |
 |---|---|---|
 | `third-party` | всегда | сторонние части по `scripts/third-party.lock`: OsmAnd-java и OsmAnd-shared (jar из исходников закреплённой ревизии), стили и значки из OsmAnd-resources, ядро OsmAnd для Linux (проверка sha256) — `scripts/third-party.sh all`; кэш по lock-файлу и скриптам; отдаёт остальным артефактом |
-| `test` | всегда | тесты ядра (`./gradlew -p core test`) и приложения с мостом (`./gradlew test` под Xvfb); упало — отчёты тестов артефактом |
+| `test` | всегда | тесты ядра (`./gradlew -p core test`) и приложения с мостом (`./gradlew test` под Xvfb); упало — отчёты тестов артефактом. Тест, которому нужны данные не из репозитория, в отчёте «пропущен», а не «пройден» |
+| `real-maps` | `main` | эти тесты — на настоящих картах: поиск, маршруты, линии, границы и высоты по Грузии (с сервера OsmAnd раз в месяц, кэш), скачивание самых маленьких карт. Выпуск не держит: сервер чужой |
 | `docs` | всегда | `scripts/check-docs.py`: каждое задание CI описано здесь; у версии в работе в CHANGELOG первым `## Что дальше`, у выпуска — непустой раздел с его номером; мануал собирается (`docs/manual.md`) |
-| `linux` | `main` | образ приложения, deb (jpackage), AppImage (appimagetool закреплён по sha256), архив образа; deb ставится через apt |
+| `linux` | `main` | образ приложения, deb (jpackage), AppImage (appimagetool закреплён по sha256), архив образа; deb ставится через apt, и установленная программа проходит `scripts/ui-smoke.py`: окно, карта Монако, мышь, каждая страница меню, стиль, клавиши, выход; снимки — артефакт `shots-linux` |
 | `windows` | `main` | переносной zip, собранный на Linux: Java для Windows — jlink из jmods JDK той же версии (`WIN_JDK_*`: выпуск Adoptium на GitHub, sha256 закреплены в lock-файле), ядро OsmAnd для Windows — своя сборка из выпуска `deps` (sha256 в lock-файле) — `scripts/package-windows.sh` |
-| `windows-installer` | после `windows` | на Windows: zip распаковывается, Java из него запускается; установщик Inno Setup (`packaging/windows/rumb.iss`) |
+| `windows-installer` | после `windows` | на Windows: zip распаковывается, Java из него запускается; установщик Inno Setup (`packaging/windows/rumb.iss`); потом `scripts/check-windows.py`: карта Монако рисуется, окно работает (видеокарты нет — с программной Mesa, в выпуск она не входит); снимок — артефакт `shots-windows` |
 | `macos` | `main` | dmg для Apple Silicon и Intel, каждый на своём Mac: ядро из выпуска `deps` (sha256 в lock-файле), `scripts/package-macos.sh`, приложение из dmg запускается. Свободного Mac у GitHub может не найтись, тогда задание отменяется — перезапустить его (Re-run failed jobs), остальное не пересобирается |
-| `android` | `main` | форк OsmAnd (`rumb-osmand`, ветка `rumb`) с ядром этого коммита, `assembleRumbOpenglArm64Release`, подпись ключом выпусков из секретов; без секретов — предупреждение и выпуск без APK; коммит форка — в текст выпуска |
+| `android` | `main` | форк OsmAnd (`rumb-osmand`, ветка `rumb`) с ядром этого коммита, свои тесты форка (`OsmAnd/test-rumb`), `assembleRumbOpenglArm64Release`, подпись ключом выпусков из секретов; без секретов — предупреждение и выпуск без APK; коммит форка — в текст выпуска |
 | `release` | push в `main`, когда всё выше зелёное | в `VERSION` номер выпуска без тега: тег `vX.Y.Z`, выпуск на GitHub с разделом CHANGELOG и файлами (таблица выше) и `SHA256SUMS`; версия в работе — ничего |
 | `site` | после `release`, выпустившего версию | `site.yml` для этой версии |
 

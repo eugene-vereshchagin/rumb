@@ -67,7 +67,8 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth
+      # gpsbabel — для теста импорта Garmin .gdb: без него тест пропускается
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth gpsbabel
       - name: Ядро (core)
         working-directory: rumb
         run: ./gradlew --no-daemon -p core test
@@ -80,6 +81,53 @@ jobs:
           name: test-reports-${{ github.run_number }}
           path: |
             rumb/**/build/reports/tests/
+          retention-days: 7
+
+  # тесты на настоящих картах: поиск, маршруты, линии, границы, высоты — Грузия, скачивание — самые
+  # маленькие файлы. Карты — с сервера OsmAnd раз в месяц (кэш). Выпуск не держит: сервер чужой
+  real-maps:
+    needs: third-party
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: rumb
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party
+          path: rumb/third_party
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - id: month
+        run: echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: maps
+        with:
+          path: maps
+          key: georgia-${{ steps.month.outputs.month }}
+      - name: Карта и высоты Грузии
+        if: steps.maps.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p maps/obf maps/geotiff
+          curl -fsSL --retry 3 -o m.zip "https://download.osmand.net/download?standard=yes&file=Georgia_asia_2.obf.zip"
+          unzip -q m.zip -d maps/obf && rm m.zip
+          curl -fsSL --retry 3 -o maps/geotiff/Heightmap_Georgia_asia.tif "https://download.osmand.net/download?heightmap=yes&file=Heightmap_Georgia_asia.tif"
+      - name: Мост к OsmAnd на настоящих картах
+        working-directory: rumb
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth
+          M="$GITHUB_WORKSPACE/maps"; mkdir -p "$RUNNER_TEMP/net"
+          xvfb-run -a ./gradlew --no-daemon :osmand-bridge:test -PsearchObf="$M/obf" -ProuteProbe="$M/obf" \
+            -PgeotiffDir="$M/geotiff" -PnetTest="$RUNNER_TEMP/net"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-reports-real-maps-${{ github.run_number }}
+          path: rumb/osmand-bridge/build/reports/tests/
           retention-days: 7
 
   # документы: каждое задание CI описано в docs/release.md, у выпуска есть раздел CHANGELOG
@@ -125,7 +173,7 @@ jobs:
           VER=$(cat VERSION)
           B=app-desktop/build/compose/binaries/main
           tar -C $B/app -czf "$B/Rumb-$VER-linux-x64.tar.gz" rumb
-      - name: Пакет ставится и запускается до окна
+      - name: Пакет ставится
         working-directory: rumb
         run: |
           # на сервере нет папок меню рабочего стола — без них xdg-desktop-menu в postinst падает
@@ -133,6 +181,34 @@ jobs:
           sudo apt-get install -y ./app-desktop/build/compose/binaries/main/deb/*.deb
           test -x /opt/rumb/bin/rumb
           dpkg -L rumb | grep '\.desktop$'
+      # установленная программа — настоящим окном на виртуальном экране: карта, мышь, каждая страница
+      # меню, стиль, клавиши, выход; тремя частями сразу (scripts/ui-smoke.py)
+      - name: Программа работает (окно, карта, все страницы меню)
+        working-directory: rumb
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool imagemagick python3-pil dbus dbus-x11 libegl1 libgl1 libgl1-mesa-dri
+          python3 -c 'import sys, pathlib; sys.path.insert(0, "scripts"); from map_sample import fetch_map; fetch_map(pathlib.Path(sys.argv[1]))' "$RUNNER_TEMP/maps"
+          export MAPS="$RUNNER_TEMP/maps"
+          pids=()
+          for i in 1 2 3; do
+            mkdir -p "$RUNNER_TEMP/shots/$i"
+            PART=$i/3 xvfb-run -n $((200 + i)) -s "-screen 0 1400x900x24" dbus-run-session -- \
+              /usr/bin/python3 scripts/ui-smoke.py "$RUNNER_TEMP/shots/$i" /opt/rumb/bin/rumb > "$RUNNER_TEMP/shots/$i.txt" 2>&1 &
+            pids+=($!)
+          done
+          failed=0
+          for p in "${pids[@]}"; do wait "$p" || failed=1; done
+          grep -hE '^(OK|FAIL|ИТОГ|ОТКАЗ|Traceback|[A-Za-z]*Error)' "$RUNNER_TEMP"/shots/*.txt
+          exit $failed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-linux
+          path: |
+            ${{ runner.temp }}/shots/*.txt
+            ${{ runner.temp }}/shots/*/*.png
+            ${{ runner.temp }}/shots/*/run.log
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: rumb-linux
@@ -212,6 +288,26 @@ jobs:
           W=$(cygpath -w "$PWD")   # Inno Setup ждёт пути Windows, а не /d/a/…
           MSYS_NO_PATHCONV=1 "$ISCC" "/DVersion=$VER" "/DSource=$W\\dist\\Rumb" "/DOutput=$W\\dist" "$W\\packaging\\windows\\rumb.iss"
           ls dist/*setup.exe
+      # после установщика: проверке нужна Mesa (видеокарты на сервере нет), в выпуск она попасть не должна
+      - name: Карта рисуется, окно работает
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          . scripts/third-party.lock
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/mesa.7z" "$MESA_WIN_URL"
+          echo "$MESA_WIN_SHA256  $RUNNER_TEMP/mesa.7z" | sha256sum -c
+          7z e -y -bso0 "-o$RUNNER_TEMP/mesa" "$RUNNER_TEMP/mesa.7z" x64/opengl32.dll x64/libgallium_wgl.dll
+          MESA="$RUNNER_TEMP/mesa" python scripts/check-windows.py dist/Rumb "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-windows
+          path: |
+            ${{ runner.temp }}/shots/*.png
+            ${{ runner.temp }}/shots/*.log
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: rumb-windows-setup
@@ -318,6 +414,8 @@ jobs:
           printf 'storeFile=%s\npassword=%s\nalias=%s\n' "$HOME/.config/rumb/release.jks" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" \
             > ~/.config/rumb/android-signing.properties
           echo "sdk.dir=$ANDROID_HOME" > local.properties
+          # свои тесты форка (OsmAnd/test-rumb) — на сервере, без телефона
+          ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx6g -x :OsmAnd-java:test :OsmAnd:testRumbOpenglArm64DebugUnitTest
           ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx6g -x :OsmAnd-java:test :OsmAnd:assembleRumbOpenglArm64Release
           rm -f ~/.config/rumb/release.jks ~/.config/rumb/android-signing.properties
           python3 ../rumb/scripts/check-apk.py OsmAnd/build/outputs/apk/rumbOpenglArm64/release/*.apk

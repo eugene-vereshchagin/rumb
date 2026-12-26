@@ -112,6 +112,7 @@ enum class Panel(val titleKey: String, val perProfile: Boolean = false) {
     SYNC("app_sync"),
     LOCATION("app_cfg_location"),
     SETTINGS("app_cfg_app_title"),
+    ABOUT("shared_string_about"),
 }
 
 /** Состояние экрана, которое нужно и окну (горячие клавиши). */
@@ -312,7 +313,6 @@ fun MainScreen(
     var noteDraft by remember { mutableStateOf<Triple<Double, Double, String>?>(null) }
     // линии объезжаемых дорог (известны для выбранных в этом запуске; прочие — только значок)
     val avoidLines = remember { androidx.compose.runtime.mutableStateMapOf<Long, osmand.bridge.route.RoadRef>() }
-    var about by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf<MapPick?>(null) }
     // своя точка, которую удаляют из меню на карте (ждёт подтверждения)
@@ -356,7 +356,7 @@ fun MainScreen(
                             notes = osmNotesList.count { it.sentId == null }, maps = installed.size,
                             unsent = syncState.status?.takeIf { it.remote != null }?.ahead ?: 0),
                         onChange = { f -> settings.value = f(settings.value) },
-                        onReport = { closeMenu(); report = true }, onAbout = { closeMenu(); about = true })
+                        onReport = { closeMenu(); report = true })
                 }
                 if (page != null) SideColumn(panelWidth, ::resizeSide, ::resizeSideEnd) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalClosePage provides { screen.places.closeCard(); screen.panel = null }, LocalAnchor provides screen.anchor) {
@@ -453,6 +453,7 @@ fun MainScreen(
                             Panel.SYNC -> SyncPanel(places, s, onChange = { f -> settings.value = f(settings.value) })
                             Panel.LOCATION -> LocationPanel(s, placesData.tracks, loc, onChange = { f -> settings.value = f(settings.value) })
                             Panel.SETTINGS -> SettingsPanel(s, onChange = { f -> settings.value = f(settings.value) })
+                            Panel.ABOUT -> AboutPanel(s)
                         }
                     }
                 }
@@ -1115,17 +1116,6 @@ fun MainScreen(
     }
 
     if (report) ReportDialog(places, s, onClose = { report = false })
-    if (about) {
-        TrackPopup()
-        AlertDialog(
-            onDismissRequest = { about = false },
-            title = { Text(tr("app_name")) },
-            text = {
-                Text(tr("app_about_text"))
-            },
-            confirmButton = { TextButton(onClick = { about = false }) { Text(tr("shared_string_close")) } },
-        )
-    }
 }
 
 /**

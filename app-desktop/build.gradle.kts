@@ -69,6 +69,20 @@ val rumbVersion: String = rootProject.file("VERSION").readText().trim().let { v 
 }
 tasks.named<Jar>("jar") { manifest { attributes("Implementation-Version" to rumbVersion) } }
 
+// «О программе»: из чего собрано — build.properties внутри jar (читает diag/BuildInfo.kt)
+val buildInfo by tasks.registering {
+    val out = layout.buildDirectory.dir("build-info")
+    // нет git (сборка из архива) — без коммита и даты
+    fun git(vararg a: String) = providers.exec { workingDir = rootDir; commandLine("git", *a); isIgnoreExitValue = true }.standardOutput.asText.map { it.trim() }.orElse("")
+    val lock = rootProject.file("scripts/third-party.lock").readLines()
+        .mapNotNull { l -> Regex("""^(OSMAND_REV|CORE_\w+_ASSET)=(\S+)$""").find(l)?.destructured?.let { (k, v) -> k to v } }.toMap()
+    val info = linkedMapOf("version" to rumbVersion, "commit" to git("rev-parse", "--short", "HEAD").get(), "date" to git("log", "-1", "--format=%cs").get()) + lock
+    inputs.property("info", info)
+    outputs.dir(out)
+    doLast { out.get().file("build.properties").asFile.writeText(info.entries.joinToString("\n", postfix = "\n") { "${it.key}=${it.value}" }) }
+}
+sourceSets["main"].resources.srcDir(buildInfo)
+
 compose.desktop {
     application {
         mainClass = "osmand.app.MainKt"

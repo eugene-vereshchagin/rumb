@@ -36,7 +36,7 @@ enum class MenuEntry(val section: MenuSection, val icon: ImageVector, val titleK
     CONFIGURE_SCREEN(MenuSection.SETTINGS, Icons.Filled.Dashboard, "app_cfg_screen", "app_menu_cfg_screen_hint", Panel.CONFIGURE_SCREEN),
     SETTINGS(MenuSection.SETTINGS, Icons.Filled.Settings, "app_cfg_app", "app_menu_cfg_app_hint", Panel.SETTINGS),
     REPORT(MenuSection.HELP, Icons.Filled.BugReport, "app_report_title"),
-    ABOUT(MenuSection.HELP, Icons.Filled.Info, "shared_string_about"),
+    ABOUT(MenuSection.HELP, Icons.Filled.Info, "shared_string_about", "app_menu_about_hint", Panel.ABOUT),
 }
 
 /**

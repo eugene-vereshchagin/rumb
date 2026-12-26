@@ -350,11 +350,13 @@ private fun runApp(
             AppTheme(dark) {
                 MainScreen(map, maps, settings, screen, startError, styles, night, places, search, location, elevation, routes, record)
                 osmand.app.diag.UiStateLog(screen, s)
+                osmand.app.diag.UiDump(window, screen, s, strings, styles, map, startError)
                 PlacesOnMap(places, map, s, screen)
                 PoiLayerOnMap(search.poi, places, maps, map, if (dim) s.copy(poiLayerOn = false, anyZoom = false) else s)
                 val installed by maps.active.collectAsState()
                 val mapFiles = remember(installed) { installed.filter { it.kind == osmand.bridge.maps.MapKind.MAP }.map { it.file } }
                 osmand.app.ui.PeaksOnMap(search.peaks, map, mapFiles, s.copy(labels = labelsNow)) // названия — на языке карты
+                osmand.app.ui.BordersOnMap(search.borders, map, mapFiles, s)
                 osmand.app.ui.HighlightOnMap(screen.highlight, search.highlight, map, mapFiles, s)
                 RecordingOnMap(record, map, s)
                 LocationOnMap(location, map, s, screen)

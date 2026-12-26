@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class ElevationTest {
     @Test
     fun heightsInGeorgia() {
-        val dir = System.getProperty("osmand.geotiffDir")?.let(::File) ?: return
+        val dir = requested("osmand.geotiffDir")
         OsmAndCoreRuntime.init(File(System.getProperty("osmand.coreDir")))
         val e = Elevation(File(dir.parentFile, "geotiff-cache"))
         e.setDir(dir)

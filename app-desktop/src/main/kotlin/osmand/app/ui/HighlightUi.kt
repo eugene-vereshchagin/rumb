@@ -259,6 +259,8 @@ fun HighlightPanel(st: HighlightState, svc: HighlightService, api: osmand.app.se
                     if (more || !st.active) HighlightPicker(st, svc, s, here, onChange)
                     // вершины ищут и здесь (автор, 26.12.2026): тот же переключатель, что в «Что на карте»
                     SwitchRow(t("app_quick_peaks"), t("app_peaks_descr"), checked = s.peakFlags) { v -> onChange { it.copy(peakFlags = v) } }
+                    SwitchRow(t(QuickToggle.BORDERS.key), t("app_borders_descr"), checked = s.borders) { v -> onChange { it.copy(borders = v) } }
+                    if (s.borders) BorderKinds(s, onChange)
                 }
             }
             if (!st.active) return@LazyColumn

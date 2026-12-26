@@ -63,8 +63,9 @@ class SettingsPersistTest {
 class SettingsSampleTest {
     @Test
     fun realFileRoundTrip() {
-        val path = System.getProperty("rumb.settingsSample") ?: System.getenv("RUMB_SETTINGS_SAMPLE") ?: return
-        val src = File(path).takeIf { it.isFile } ?: return
+        val path = System.getProperty("rumb.settingsSample") ?: System.getenv("RUMB_SETTINGS_SAMPLE")
+        org.junit.jupiter.api.Assumptions.assumeTrue(path != null, "нужен RUMB_SETTINGS_SAMPLE")
+        val src = File(path!!).also { require(it.isFile) { "нет файла $path" } }
         val dir = kotlin.io.path.createTempDirectory("sample").toFile()
         try {
             val a = AppSettings.load(src)

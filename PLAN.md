@@ -163,7 +163,7 @@ iOS).** Старое ядро upstream не развивает — фундам�
   - настройки и положение карты сохраняются в `~/.config/rumb/settings.properties`,
     карты по умолчанию — `~/.local/share/rumb/maps` (и при разработке; другая — `-PmapsDir=`);
   - проверки: `./gradlew test`; сетевая `./gradlew :osmand-bridge:test -PnetTest=<папка>`;
-    окно — `scripts/ui-smoke.sh` на Xvfb; ядро без окна — `./gradlew :app-desktop:threadCheck`.
+    окно — `scripts/ui-smoke.py` на Xvfb; ядро без окна — `./gradlew :app-desktop:threadCheck`.
 - Найдено при этом:
   - Интерфейс Compose рисуется программно (`skiko.renderApi=SOFTWARE`, задано в `main`):
     попытка Skiko создать свой OpenGL-контекст, даже неудачная, ломает ядро — карта пустая

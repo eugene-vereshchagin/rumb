@@ -126,6 +126,8 @@ fun LayersPanel(s: AppSettings, styles: MapStyles?, map: MapController, wikimapi
         }
         Group(t(MapGroup.PLACES.titleKey), toggles(MapGroup.PLACES), open = true) {
             Toggle(QuickToggle.PEAKS, t("app_peaks_descr"))
+            Toggle(QuickToggle.BORDERS, t("app_borders_descr"))
+            if (s.borders) BorderKinds(s, onChange)
             Toggle(QuickToggle.MAP_POI, t("app_on_poi_descr"))
             Toggle(QuickToggle.POI_LABELS)
             Toggle(QuickToggle.BUILDINGS)

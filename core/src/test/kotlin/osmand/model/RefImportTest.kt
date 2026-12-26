@@ -13,7 +13,7 @@ import kotlin.test.Test
 class RefImportTest {
     @Test
     fun importRealArchive() {
-        val src = System.getProperty("osmand.refImport")?.let(::File) ?: return
+        val src = requested("osmand.refImport")
         val out = File(System.getProperty("osmand.refImportOut"))
         out.deleteRecursively()
         val t0 = System.currentTimeMillis()

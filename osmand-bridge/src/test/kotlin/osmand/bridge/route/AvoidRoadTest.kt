@@ -1,7 +1,7 @@
 package osmand.bridge.route
 
 import net.osmand.data.LatLon
-import java.io.File
+import osmand.bridge.requested
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class AvoidRoadTest {
     @Test
     fun avoidChangesRoute() {
-        val dir = System.getProperty("osmand.searchObf")?.let(::File)?.takeIf { it.isDirectory } ?: return
+        val dir = requested("osmand.searchObf")
         val r = Router(null)
         r.setMaps(dir)
         // Тбилиси: от площади Свободы к Ортачале

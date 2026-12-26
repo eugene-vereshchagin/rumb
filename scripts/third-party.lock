@@ -46,3 +46,8 @@ WIN_JDK_LINUX_SHA256=d7f5d5cf865a2902b70ff549b97586a7d3f234e016f041ab447ea740c7d
 # appimagetool
 APPIMAGETOOL_URL=https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
 APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+
+# Mesa (программная OpenGL) для Windows — только чтобы проверить отрисовку на сервере без видеокарты
+# (scripts/check-windows.py); в выпуск не входит
+MESA_WIN_URL=https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z
+MESA_WIN_SHA256=13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c

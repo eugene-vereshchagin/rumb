@@ -1,18 +1,16 @@
 package osmand.bridge.search
 
 import osmand.bridge.MercatorMath
-import java.io.File
+import osmand.bridge.requested
 import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** Сборка линии по настоящей карте — только если задана -Dosmand.searchObf=<папка с .obf>. */
 class LinePickerTest {
-    private val dir = System.getProperty("osmand.searchObf")?.let(::File)
-
     @Test
     fun riverAndTrail() {
-        val d = dir ?: return
+        val d = requested("osmand.searchObf")
         val p = LinePicker()
         p.setMaps(d.listFiles { f -> f.name.endsWith(".obf") && !f.name.contains("srtm") && !f.name.contains("wiki") }!!.sorted())
         fun at(lat: Double, lon: Double, r: Double = 400.0): PickedLine? {

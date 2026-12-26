@@ -57,6 +57,8 @@ class MapTrackLine(
 object LayerOrder {
     const val RECORDING = -250000
     const val SELECTED_TRACK = -95000
+    /** Границы — под своими треками (−90000), над картой. */
+    const val BORDERS = -80000
     const val TARGETS = -700000
     const val CIRCLES = -280000
     /** Подсвеченные места — поверх своих точек (значки на −490000), под точками маршрута. */

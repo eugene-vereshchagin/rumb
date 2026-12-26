@@ -30,6 +30,10 @@ Each [profile](/docs/driving/#profiles) has its own {ui:app_cfg_map}, {ui:app_cf
 
 The maps folder can be changed at the bottom of {ui:app_regions}, the store folder in {ui:app_sync}; a new store folder takes effect after a restart. Settings survive a restart — a test checks this for every field.
 
+## About {#about}
+
+Menu → {ui:shared_string_about}: version, commit and build date, map engine, system. {ui:app_about_copy} puts all of it on the clipboard. Below are the manual, releases, source code and licences, and the program's folders: click one to open it.
+
 ## Report a problem {#report}
 
 Menu → {ui:app_report_title}: a description, {ui:app_report_make} — `~/Downloads/rumb-report-*.zip` (if there is no such folder — the localized Downloads folder or the home folder) with logs, settings, system info and a store summary. The home folder, user name, tokens and e-mail are scrubbed from the archive; coordinates are rounded to whole degrees. {ui:app_report_issue} creates an issue with the text filled in; drag the archive into it.

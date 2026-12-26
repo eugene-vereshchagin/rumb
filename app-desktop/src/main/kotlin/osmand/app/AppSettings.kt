@@ -260,6 +260,9 @@ data class AppSettings(
     val wikiLayer: Boolean = false,
     /** Флажки с высотой над вершинами. */
     val peakFlags: Boolean = false,
+    /** Подсветить границы [borderKinds]. */
+    val borders: Boolean = false,
+    val borderKinds: Set<osmand.bridge.search.BorderKind> = osmand.bridge.search.BorderKind.entries.toSet(),
     /** Сетка UTM/MGRS поверх карты. */
     val utmGrid: Boolean = false,
     /** Круги-радиусы вокруг своего места (или центра карты). */
@@ -383,6 +386,8 @@ data class AppSettings(
         p["map.utmGrid"] = utmGrid.toString()
         p["map.wiki"] = wikiLayer.toString()
         p["map.peaks"] = peakFlags.toString()
+        p["map.borders"] = borders.toString()
+        p["map.borders.kinds"] = borderKinds.joinToString(",") { it.name }
         p["map.layers"] = LayerCodec.encode(layers)
         p["map.over"] = overMap.orEmpty()
         p["map.off"] = mapsOff.sorted().joinToString("\n")
@@ -624,6 +629,10 @@ data class AppSettings(
                 utmGrid = p.getProperty("map.utmGrid")?.toBoolean() ?: false,
                 wikiLayer = p.getProperty("map.wiki")?.toBoolean() ?: false,
                 peakFlags = p.getProperty("map.peaks")?.toBoolean() ?: false,
+                borders = p.getProperty("map.borders")?.toBoolean() ?: false,
+                borderKinds = p.getProperty("map.borders.kinds")?.split(',')
+                    ?.mapNotNullTo(LinkedHashSet<osmand.bridge.search.BorderKind>()) { k -> osmand.bridge.search.BorderKind.entries.firstOrNull { it.name == k } }
+                    ?.takeIf { it.isNotEmpty() } ?: def.borderKinds,
                 layers = p.getProperty("map.layers")?.let(LayerCodec::decode) ?: LayerCodec.migrate(p::getProperty),
                 overMap = p.getProperty("map.over")?.takeIf { it.isNotEmpty() },
                 mapsOff = p.getProperty("map.off").orEmpty().split('\n').filter { it.isNotEmpty() }.toSet(),

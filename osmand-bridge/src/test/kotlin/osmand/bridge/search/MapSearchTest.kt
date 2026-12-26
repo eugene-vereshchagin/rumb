@@ -1,5 +1,6 @@
 package osmand.bridge.search
 
+import osmand.bridge.requested
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -8,8 +9,6 @@ import kotlin.test.assertTrue
 
 /** Поиск по настоящей карте — только если задана -Dosmand.searchObf=<папка с .obf>. */
 class MapSearchTest {
-    private val dir = System.getProperty("osmand.searchObf")?.let(::File)
-
     private fun phrases(lang: String): Map<String, String> {
         val f = File("../../OsmAnd/OsmAnd/res/values${if (lang == "en") "" else "-$lang"}/phrases.xml")
         if (!f.exists()) return emptyMap()
@@ -18,7 +17,7 @@ class MapSearchTest {
 
     @Test
     fun searchGeorgia() {
-        val d = dir ?: return
+        val d = requested("osmand.searchObf")
         val s = MapSearch("ru", true, phrases("ru"), phrases("en"))
         val maps = s.setMaps(d.listFiles { f -> f.name.endsWith(".obf") }!!.sorted())
         println("карт: ${maps.size}")

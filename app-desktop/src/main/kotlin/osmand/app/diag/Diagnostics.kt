@@ -16,11 +16,13 @@ import java.util.zip.ZipOutputStream
  * ([Scrub]): домашняя папка и имя пользователя, токены, почта, координаты (до градусов).
  */
 object Diagnostics {
-    val version: String get() = Diagnostics::class.java.`package`?.implementationVersion ?: System.getProperty("jpackage.app-version") ?: "dev"
+    val version: String get() = BuildInfo.current.version
 
     fun system(): String = buildString {
         val rt = Runtime.getRuntime()
+        val b = BuildInfo.current
         appendLine("Rumb $version")
+        appendLine("сборка: коммит ${b.commit ?: "?"} от ${b.date ?: "?"}, ядро ${b.core ?: "?"}, OsmAnd ${b.osmand ?: "?"}")
         appendLine("ОС: ${System.getProperty("os.name")} ${System.getProperty("os.version")} ${System.getProperty("os.arch")}" +
             (System.getenv("XDG_CURRENT_DESKTOP")?.let { ", стол $it" } ?: "") + (System.getenv("XDG_SESSION_TYPE")?.let { ", сеанс $it" } ?: ""))
         appendLine("Java: ${System.getProperty("java.vendor")} ${System.getProperty("java.version")}, память до ${rt.maxMemory() / 1_048_576} МБ, ядер ${rt.availableProcessors()}")
@@ -95,7 +97,7 @@ object Diagnostics {
     }
 
     /** Куда сообщать об ошибках: задачи публичного репозитория (решение автора 21.12.2026). */
-    const val ISSUES_URL = "https://github.com/eugene-vereshchagin/rumb/issues/new"
+    const val ISSUES_URL = "${ProjectLinks.REPO}/issues/new"
 
     /** Страница новой задачи с готовым текстом: описание, система, сводка; архив прикрепляет человек. */
     fun issueUrl(comment: String, storeStats: String, archive: File): String {

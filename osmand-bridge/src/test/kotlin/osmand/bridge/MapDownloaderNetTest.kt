@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 class MapDownloaderNetTest {
     @Test
     fun downloadsSmallMap() {
-        val dir = System.getProperty("osmand.netTest")?.let(::File) ?: return
+        val dir = requested("osmand.netTest")
         val catalog = MapCatalog(File(dir, "indexes.xml.gz")).load(refresh = false)
         val map = catalog.first { it.fileName == "South-georgia-and-south-sandwich-islands_southamerica_2.obf.zip" }
         val maps = File(dir, "maps")
@@ -30,7 +30,7 @@ class MapDownloaderNetTest {
     /** Изолинии (zip с .srtm.obf) и файл высот (.tif без архива) — маленькие, ~9 и ~14 МБ. */
     @Test
     fun downloadsContoursAndHeightmap() {
-        val dir = System.getProperty("osmand.netTest")?.let(::File) ?: return
+        val dir = requested("osmand.netTest")
         val catalog = MapCatalog(File(dir, "indexes.xml.gz")).load(refresh = false)
         val maps = File(dir, "maps")
         for (name in listOf("South-georgia-and-south-sandwich-islands_southamerica_2.srtm.obf.zip",
