@@ -71,8 +71,8 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
             f.parentFile.mkdirs()
             val tmp = File(f.parentFile, f.name + ".tmp")
             tmp.writeBytes(jpeg)
-            replace(tmp, f)
             touched += "photos/$pointId/$name"
+            replace(tmp, f)
         }
 
         /** Убрать файл фото (в истории git он остаётся). */
@@ -95,8 +95,8 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
                 f.parentFile.mkdirs()
                 val tmp = File(f.parentFile, f.name + ".tmp")
                 tmp.writeBytes(bytes)
-                replace(tmp, f)
                 touched += "settings/$device/$rel"
+                replace(tmp, f)
             }
             if (root.isDirectory) root.walkBottomUp().forEach { f ->
                 val rel = f.relativeTo(root).path.replace(File.separatorChar, '/')
@@ -119,8 +119,8 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
                 target.parentFile.mkdirs()
                 val tmp = File(target.parentFile, target.name + ".tmp")
                 gpx.copyTo(tmp, overwrite = true)
-                replace(tmp, target)
                 touched += "tracks/${t.id}.gpx"
+                replace(tmp, target)
             }
             require(trackFile(t.id).isFile) { "Нет содержимого трека ${t.id}" }
             tracks[t.id] = t
@@ -146,8 +146,8 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
             f.parentFile.mkdirs()
             val tmp = File(f.parentFile, f.name + ".tmp")
             tmp.writeText(text + "\n")
-            replace(tmp, f)
             touched += path
+            replace(tmp, f)
         }
     }
 
@@ -156,9 +156,16 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
      * коммита нет, возвращается null.
      */
     @Synchronized
-    fun change(message: String, block: Change.() -> Unit): StoreCommit? {
+    fun change(message: String, block: Change.() -> Unit): StoreCommit? = StoreWrite.run(git) { repaired ->
+        if (repaired) reload()
         val c = Change()
-        c.block()
+        val done = runCatching { c.block() }
+        // отказ до первой записи хранилище не испортил; после — исключение оставит отметку, и файлы сохранит починка
+        if (done.isFailure && c.touched.isEmpty() && c.removed.isEmpty()) done
+        else { done.getOrThrow(); Result.success(commit(message, c)) }
+    }.getOrThrow() as StoreCommit?
+
+    private fun commit(message: String, c: Change): StoreCommit? {
         if (c.touched.isEmpty() && c.removed.isEmpty()) return null
         if (c.touched.isNotEmpty()) {
             val add = git.add()
@@ -185,7 +192,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
      * перечитывает все файлы.
      */
     @Synchronized
-    fun refreshIndex() { git.add().addFilepattern(".").call() }
+    fun refreshIndex() { StoreWrite.run(git) { git.add().addFilepattern(".").call() } }
 
     /** Устройства, чьи настройки есть в хранилище (`settings/<устройство>/`). */
     fun settingsDevices(): List<String> =
@@ -299,8 +306,15 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
         fun open(dir: File): DataStore {
             dir.mkdirs()
             val git = if (File(dir, ".git").isDirectory) Git.open(dir) else Git.init().setDirectory(dir).setInitialBranch("main").call()
+            try { return open(dir, git) } catch (e: Throwable) { git.close(); throw e }
+        }
+
+        private fun open(dir: File, git: Git): DataStore {
+            StoreWrite.repairIfNeeded(git)
+            StoreWrite.durable(git)
             val store = DataStore(dir, git)
-            if (!git.repository.resolve("HEAD").let { it != null }) {
+            if (git.repository.resolve("HEAD") == null) StoreWrite.run(git) {
+                if (git.repository.resolve("HEAD") != null) return@run // пока ждали, создала другая копия
                 File(dir, "README.md").writeText(
                     """
                     |# Точки и треки OsmAnd Desktop
@@ -325,12 +339,7 @@ class DataStore private constructor(val dir: File, private val git: Git) : Close
             return store
         }
 
-        private fun replace(tmp: File, target: File) {
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
-        }
+        private fun replace(tmp: File, target: File) = StoreWrite.replaceFile(tmp, target)
     }
 
     /** Автор коммитов: из настроек git пользователя, иначе — приложение. */

@@ -6,7 +6,7 @@ import org.eclipse.jgit.api.MergeResult
 import org.eclipse.jgit.api.ResetCommand
 import org.eclipse.jgit.lib.Constants
 import org.eclipse.jgit.lib.ObjectId
-import org.eclipse.jgit.lib.PersonIdent
+import org.eclipse.jgit.lib.RefUpdate
 import org.eclipse.jgit.merge.ContentMergeStrategy
 import org.eclipse.jgit.revwalk.RevWalk
 import org.eclipse.jgit.revwalk.filter.RevFilter
@@ -99,11 +99,6 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null, privat
         else SyncStatus(r, count(g, head, rem), count(g, rem, head))
     }
 
-    private fun ident(g: Git): PersonIdent {
-        val c = g.repository.config
-        return PersonIdent(c.getString("user", null, "name") ?: "Rumb", c.getString("user", null, "email") ?: "rumb@localhost")
-    }
-
     /**
      * Получить, слить и (если [send]) отправить. [prefer] — как решать конфликт; null —
      * не решать, а вернуть [SyncResult.Conflict]. Служебные файлы (README, .gitignore) при
@@ -125,15 +120,25 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null, privat
     private fun syncImpl(send: Boolean, prefer: Prefer?): SyncResult = git { g ->
         val remote = g.repository.config.getString("remote", "origin", "url") ?: return@git SyncResult.Failed("сервер не задан")
         if (remote.startsWith("git@") || remote.startsWith("ssh://")) return@git SyncResult.Failed("адрес SSH не поддерживается: нужен https://")
-        if (g.status().call().uncommittedChanges.any { !it.endsWith(".tmp") }) return@git SyncResult.Failed("в хранилище несохранённые изменения")
+        StoreWrite.repairIfNeeded(g)
+        if (dirty(g)) return@git SyncResult.Failed(UNSAVED)
         try {
-            g.fetch().setRemote("origin").setRefSpecs(RefSpec("+refs/heads/*:refs/remotes/origin/*"))
+            val got = g.fetch().setRemote("origin").setRefSpecs(RefSpec("+refs/heads/*:refs/remotes/origin/*"))
                 .setCredentialsProvider(auth?.provider()).setTimeout(60).call()
+            // «что на сервере» не записалось — без этой проверки обмен ответил бы, что нового нет
+            got.trackingRefUpdates.firstOrNull { it.result in NOT_WRITTEN }
+                ?.let { return@git SyncResult.Failed("не удалось получить: ${it.localName} — ${it.result}") }
         } catch (e: Exception) { return@git SyncResult.Failed("не удалось получить: " + message(e), isAuth(e)) }
-        if (gate != null && !gate.tryAcquire()) return@git SyncResult.Failed("прервано: приложение закрывается")
-        val received = try {
-            when (val m = mergeIncoming(g, prefer)) { is Incoming.Stop -> return@git m.result; is Incoming.Merged -> m.received }
-        } finally { gate?.release() }
+        val merged = try {
+            val rem = g.repository.resolve(remoteRef)
+            StoreWrite.run(g, merge = rem) {
+                // пока получали, файлы могли поменять руками: слияние поверх них их потеряло бы
+                if (dirty(g)) return@run Incoming.Stop(SyncResult.Failed(UNSAVED))
+                if (gate != null && !gate.tryAcquire()) return@run Incoming.Stop(SyncResult.Failed("прервано: приложение закрывается"))
+                try { mergeIncoming(g, rem, prefer) } finally { gate?.release() }
+            }
+        } catch (e: StoreBusyException) { return@git SyncResult.Failed(e.message!!) }
+        val received = when (merged) { is Incoming.Stop -> return@git merged.result; is Incoming.Merged -> merged.received }
         var sent = 0
         if (send) {
             val head = g.repository.resolve(Constants.HEAD)
@@ -154,19 +159,21 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null, privat
         SyncResult.Ok(received, sent)
     }
 
+    private fun dirty(g: Git) = g.status().call().uncommittedChanges.any { !it.endsWith(".tmp") }
+
     private sealed class Incoming {
         data class Merged(val received: Int) : Incoming()
         data class Stop(val result: SyncResult) : Incoming()
     }
 
     /** Слить полученное (origin/main) в свою ветку; не вышло или решает человек — всё как было. */
-    private fun mergeIncoming(g: Git, prefer: Prefer?): Incoming {
+    private fun mergeIncoming(g: Git, rem: ObjectId?, prefer: Prefer?): Incoming {
         var received = 0
-        val rem = g.repository.resolve(remoteRef)
         if (rem != null) {
+            StoreWrite.clearWay(g, rem)
             received = count(g, rem, g.repository.resolve(Constants.HEAD))
             if (received > 0) {
-                val m = g.merge().include(rem).setCommit(true).setMessage("Слияние с сервером")
+                val m = g.merge().include(rem).setCommit(true).setMessage(StoreWrite.MERGE_MESSAGE)
                     .setFastForward(MergeCommand.FastForwardMode.FF)
                     .apply { when (prefer) { Prefer.MINE -> setContentMergeStrategy(ContentMergeStrategy.OURS); Prefer.THEIRS -> setContentMergeStrategy(ContentMergeStrategy.THEIRS); null -> {} } }
                     .call()
@@ -176,7 +183,7 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null, privat
                     if (m.mergeStatus == MergeResult.MergeStatus.CONFLICTING && files.isNotEmpty() && files.all { it in service }) {
                         g.checkout().setStage(org.eclipse.jgit.api.CheckoutCommand.Stage.OURS).also { c -> files.forEach { c.addPath(it) } }.call()
                         g.add().also { a -> files.forEach { a.addFilepattern(it) } }.call()
-                        g.commit().setMessage("Слияние с сервером").setAuthor(ident(g)).setCommitter(ident(g)).call()
+                        g.commit().setMessage(StoreWrite.MERGE_MESSAGE).setAuthor(StoreWrite.ident(g)).setCommitter(StoreWrite.ident(g)).call()
                     } else {
                         g.reset().setMode(ResetCommand.ResetType.HARD).setRef(Constants.HEAD).call()
                         g.repository.writeMergeHeads(null); g.repository.writeMergeCommitMsg(null)
@@ -189,6 +196,10 @@ class StoreSync(private val dir: File, private val auth: GitAuth? = null, privat
     }
 
     companion object {
+        private val NOT_WRITTEN = setOf(RefUpdate.Result.LOCK_FAILURE, RefUpdate.Result.IO_FAILURE, RefUpdate.Result.REJECTED,
+            RefUpdate.Result.REJECTED_OTHER_REASON, RefUpdate.Result.REJECTED_MISSING_OBJECT)
+        private const val UNSAVED = "в хранилище несохранённые изменения"
+
         private fun all(e: Throwable) = generateSequence(e) { it.cause }.mapNotNull { it.message }.joinToString(" — ")
 
         /** Сервер не пустил (нет входа или он неверный). */
