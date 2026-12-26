@@ -119,7 +119,7 @@ jobs:
       - name: Мост к OsmAnd на настоящих картах
         working-directory: rumb
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb xauth libegl1 libgl1
           M="$GITHUB_WORKSPACE/maps"; mkdir -p "$RUNNER_TEMP/net"
           xvfb-run -a ./gradlew --no-daemon :osmand-bridge:test -PsearchObf="$M/obf" -ProuteProbe="$M/obf" \
             -PgeotiffDir="$M/geotiff" -PnetTest="$RUNNER_TEMP/net"

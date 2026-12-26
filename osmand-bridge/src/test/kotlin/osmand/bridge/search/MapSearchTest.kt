@@ -10,9 +10,9 @@ import kotlin.test.assertTrue
 /** Поиск по настоящей карте — только если задана -Dosmand.searchObf=<папка с .obf>. */
 class MapSearchTest {
     private fun phrases(lang: String): Map<String, String> {
-        val f = File("../../OsmAnd/OsmAnd/res/values${if (lang == "en") "" else "-$lang"}/phrases.xml")
-        if (!f.exists()) return emptyMap()
-        return Regex("""<string name="([^"]+)">(.*?)</string>""").findAll(f.readText()).associate { it.groupValues[1] to it.groupValues[2] }
+        // те же названия, что в программе
+        val f = File("../app-desktop/src/main/resources/i18n/phrases/$lang.txt.gz")
+        return java.util.zip.GZIPInputStream(f.inputStream()).bufferedReader().useLines { l -> l.filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') } }
     }
 
     @Test
