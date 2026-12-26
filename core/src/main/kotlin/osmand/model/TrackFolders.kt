@@ -37,8 +37,8 @@ object TrackFolders {
 
     /** Записи папок для переноса [from] (со вложенными) в [to]; сами треки — [Ignored.moveTracks]. */
     fun move(store: DataStore, from: String, to: String): List<TrackFolder> {
-        val old = all(store).filter { inside(it, from) }
         val live = Roots.records(store).associateBy { it.name }
+        val old = (all(store) + live.keys).filter { inside(it, from) }
         // отметка особой папки переезжает вместе с ней; у папки, что уже стоит на новом месте, остаётся своя
         val roles = old.associate { clean(to + it.removePrefix(from)) to live[it]?.role }.filterKeys { it.isNotEmpty() }
         val new = roles.keys
