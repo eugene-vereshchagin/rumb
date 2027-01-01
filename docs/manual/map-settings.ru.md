@@ -70,7 +70,7 @@ rumb подхватит её при следующем запуске. Она п
 
 ## Остальное {#other}
 
-В {ui:app_cfg_map} — стиль карты (все стили OsmAnd и {ui:app_style_road}), готовые виды, день и ночь, размер текста. В {ui:app_layers} — рельеф ({ui:relief_3d} с вертикальным увеличением до ×5 и тенями), {ui:app_quick_contours}, {ui:app_quick_regions} и подробности стиля — настройки OsmAnd, перенесённые как есть. Файлы рельефа и горизонталей качаются в [«Картах»](/docs/maps-download/).
+В {ui:app_cfg_map} — стиль карты (все стили OsmAnd и {ui:app_style_road}), готовые виды, день и ночь, размер текста. В {ui:app_layers} — рельеф ({ui:relief_3d} с тенями; горы можно сделать выше настоящих, до 500 %: {ui:app_highlight}, «{ui:app_mountain_height}»), {ui:app_quick_contours}, {ui:app_quick_regions} и подробности стиля — настройки OsmAnd, перенесённые как есть. Файлы рельефа и горизонталей качаются в [«Картах»](/docs/maps-download/).
 
 {{< shot file="terrain-ridge" title="{ui:relief_3d}" >}}Главный Кавказский хребет, Домбай и Теберда: офлайн-карта с рельефом и тенями.{{< /shot >}}
 

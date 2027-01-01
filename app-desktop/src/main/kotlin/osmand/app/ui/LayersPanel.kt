@@ -169,8 +169,7 @@ fun LayersPanel(s: AppSettings, styles: MapStyles?, map: MapController, wikimapi
             Contours(s, def, { Toggle(QuickToggle.CONTOURS, t("app_contours_hint")) }, ::setStyle)
             Toggle(QuickToggle.RELIEF, t("app_relief_descr"))
             if (s.terrainRelief) {
-                ChoiceRow(t(PageRow.EXAGGERATION.key), EXAGGERATION.map { Choice(it, "×" + (if (it % 1f == 0f) "%.0f" else "%.1f").format(t.locale, it)) },
-                    selected = EXAGGERATION.minBy { kotlin.math.abs(it - s.terrainExaggeration) }, indent = 16.dp) { v -> onChange { it.copy(terrainExaggeration = v) } }
+                LinkRow(t(PageRow.EXAGGERATION.key), heightPercent(s.terrainExaggeration)) { onOpen(Panel.HIGHLIGHT) }
                 SwitchRow(t(PageRow.RELIEF_SHADOWS.key), t("app_relief_shadows_descr"), checked = s.terrainShadows, indent = 16.dp) { v -> onChange { it.copy(terrainShadows = v) } }
             }
             for (l in terrain) LayerSwitch(s, l, onChange)

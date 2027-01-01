@@ -239,3 +239,6 @@ internal fun StringProperty(t: Strings, p: StyleProperty, values: Map<String, St
 const val CONTOURS_DEFAULT = "13"
 
 internal val EXAGGERATION = listOf(0.5f, 1f, 1.5f, 2f, 3f, 4f, 5f)
+
+/** Высота гор в процентах от настоящей. */
+internal fun heightPercent(v: Float) = "${Math.round(v * 100)} %"

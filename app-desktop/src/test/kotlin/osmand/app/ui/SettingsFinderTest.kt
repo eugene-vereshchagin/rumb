@@ -31,6 +31,9 @@ class SettingsFinderTest {
         has("крестик", "app_center_mark"); has("спутник", "app_layer_esri_sat"); has("тёмная", "daynight_mode_app_theme")
         has("темная", "daynight"); has("изолинии", "app_quick_contours"); has("прокси", "proxy_pref_title"); has("компас", "map_widget_compass")
         has("треки", "shared_string_tracks"); has("сетка", "app_quick_utm_grid")
+        for (q in listOf("увеличение высоты гор", "вертикальное увеличение", "высота гор", "горы выше реальной")) {
+            val f = assertNotNull(find(q).firstOrNull { it.title == ru("app_mountain_height") }, q); assertEquals(Panel.HIGHLIGHT, f.panel)
+        }
         assertTrue(find("ъъъ").isEmpty()); assertTrue(find("  ").isEmpty())
     }
 

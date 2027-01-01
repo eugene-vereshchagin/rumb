@@ -45,7 +45,7 @@ enum class MenuEntry(val section: MenuSection, val icon: ImageVector, val titleK
  */
 enum class PageRow(val page: Panel, val key: String) {
     SECOND_MAP(Panel.LAYERS, "app_layers_second"), PLACES_ANY_ZOOM(Panel.LAYERS, "app_poi_layer_title"),
-    ONLINE_OFFLINE(Panel.LAYERS, "app_online_offline"), CONTOURS_FROM(Panel.LAYERS, "app_contours_from"), EXAGGERATION(Panel.LAYERS, "vertical_exaggeration"),
+    ONLINE_OFFLINE(Panel.LAYERS, "app_online_offline"), CONTOURS_FROM(Panel.LAYERS, "app_contours_from"), EXAGGERATION(Panel.HIGHLIGHT, "app_mountain_height"),
     RELIEF_SHADOWS(Panel.LAYERS, "cast_shadows"),
     MAP_LANGUAGE(Panel.CONFIGURE_MAP, "map_locale"), LOCAL_NAMES(Panel.CONFIGURE_MAP, "show_local_names"),
     LABELS_BY_COUNTRY(Panel.CONFIGURE_MAP, "app_labels_by_country"), LOOK(Panel.CONFIGURE_MAP, "app_quick_look"),

@@ -261,6 +261,11 @@ fun HighlightPanel(st: HighlightState, svc: HighlightService, api: osmand.app.se
                     SwitchRow(t("app_quick_peaks"), t("app_peaks_descr"), checked = s.peakFlags) { v -> onChange { it.copy(peakFlags = v) } }
                     SwitchRow(t(QuickToggle.BORDERS.key), t("app_borders_descr"), checked = s.borders) { v -> onChange { it.copy(borders = v) } }
                     if (s.borders) BorderKinds(s, onChange)
+                    // высота гор — здесь (автор, 02.01.2027); выбрали — рельеф нужен, включаем и его
+                    val height = EXAGGERATION.minBy { kotlin.math.abs(it - s.terrainExaggeration) }
+                    ChoiceRow(t(PageRow.EXAGGERATION.key), EXAGGERATION.map { Choice(it, heightPercent(it)) }, height) { v -> onChange { it.copy(terrainExaggeration = v, terrainRelief = true) } }
+                    Text(t(if (s.terrainRelief) "app_mountain_height_descr" else "app_mountain_height_off"), Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (!st.active) return@LazyColumn

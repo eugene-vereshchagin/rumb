@@ -70,7 +70,7 @@ On the phone: Rumb menu → “Import map from file” → choose the file in me
 
 ## Everything else {#other}
 
-Map style (all OsmAnd styles and {ui:app_style_road}), day and night, terrain ({ui:relief_3d} with vertical exaggeration up to ×5 and shadows), {ui:rendering_attr_contourLines_name} and {ui:show_borders_of_downloaded_maps} are OsmAnd settings, carried over as they are. Terrain and contour files are downloaded in [“Maps”](/docs/maps-download/).
+Map style (all OsmAnd styles and {ui:app_style_road}), day and night, terrain ({ui:relief_3d} with shadows; mountains can be drawn taller than they are, up to 500%: {ui:app_highlight}, “{ui:app_mountain_height}”), {ui:rendering_attr_contourLines_name} and {ui:show_borders_of_downloaded_maps} are OsmAnd settings, carried over as they are. Terrain and contour files are downloaded in [“Maps”](/docs/maps-download/).
 
 {{< shot file="terrain-ridge" title="{ui:relief_3d}" >}}The Main Caucasian Range, Dombay and Teberda: an offline map with terrain and shadows.{{< /shot >}}
 
