@@ -16,12 +16,13 @@ import org.lwjgl.system.Platform
  * Контекст один на процесс и живёт до выхода (см. [EglOffscreenContext.close]).
  */
 object GlContext { // тексты ошибок видит человек на любом языке — они по-английски
-    fun create(): AutoCloseable =
+    fun create(): AutoCloseable = LoadLock.use {
         when (Platform.get()) {
             Platform.WINDOWS -> createGlfw()
             Platform.MACOSX -> createCgl()
             else -> EglOffscreenContext.create()
         }
+    }
 
     /**
      * Профиль Core: система даёт до OpenGL 4.1 (в старом профиле — только 2.1, ядру мало).
