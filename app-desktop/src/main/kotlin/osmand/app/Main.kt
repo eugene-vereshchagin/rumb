@@ -461,10 +461,10 @@ private fun PoiLayerOnMap(poi: osmand.app.search.PoiService, places: PlacesContr
     val px = LocalDensity.current.density
     val sets = if (s.poiLayerOn) s.poiLayer else emptySet()
     val all = s.anyZoom && osmand.app.ui.QuickToggle.MAP_POI.isOn(s)
-    LaunchedEffect(sets, all, files) {
+    LaunchedEffect(sets, all, files, s.placeSets) {
         if (!all && sets.isEmpty()) { poi.clear(); return@LaunchedEffect }
         map.camera.debounce(500).collect { cam ->
-            map.visibleArea { b -> if (b != null) poi.query(b.minLat, b.minLon, b.maxLat, b.maxLon, sets, files, allAtZoom = if (all) cam.zoom.toInt() else null) }
+            map.visibleArea { b -> if (b != null) poi.query(b.minLat, b.minLon, b.maxLat, b.maxLon, sets, files, allAtZoom = if (all) cam.zoom.toInt() else null, sets = s.placeSets) }
         }
     }
     val st by poi.state.collectAsState()

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.Dispatchers
 
 import kotlinx.coroutines.withContext
+import osmand.app.withTracksShown
 import osmand.app.layerOn
 import osmand.app.i18n.LocalStrings
 
@@ -403,7 +404,7 @@ fun MainScreen(
                                     uiScope.launch {
                                         val id = savePlan(plan, name, s.routeProfile, places, elevation)
                                         plan.editingTrackId = id
-                                        settings.value = settings.value.copy(visibleTracks = settings.value.visibleTracks + id)
+                                        settings.value = settings.value.withTracksShown(id)
                                     }
                                 },
                                 onShowPoint = { map.showPoint(it.first, it.second) },
@@ -441,7 +442,7 @@ fun MainScreen(
                                 },
                                 onSettings = { f -> settings.value = f(settings.value) }, onImport = { screen.panel = Panel.IMPORT }, elevation = elevation)
                             Panel.CONFIGURE_SCREEN -> ConfigureScreenPanel(s, onChange = { f -> settings.value = f(settings.value) })
-                            Panel.LAYERS -> LayersPanel(s, styles, map, search.wikimapia, installed.filter { it.own }, onChange = { f -> settings.value = f(settings.value) }, onOpen = { screen.panel = it })
+                            Panel.LAYERS -> LayersPanel(s, styles, map, search.wikimapia, installed.filter { it.own }, placesData, onChange = { f -> settings.value = f(settings.value) }, onOpen = { screen.panel = it })
                             Panel.CONFIGURE_MAP -> {
                                 val country by maps.labelCountry.collectAsState()
                                 ConfigureMapPanel(s, styles, onChange = { f -> settings.value = f(settings.value) }, country = country,
@@ -774,7 +775,7 @@ fun MainScreen(
                 RecordSavedBar(n, visitsState.suggestions.count { it.trackId == recState.savedId },
                     onShow = {
                         recState.savedId?.let { id ->
-                            settings.value = settings.value.copy(visibleTracks = settings.value.visibleTracks + id)
+                            settings.value = settings.value.withTracksShown(id)
                             screen.places.pointId = null
                             screen.places.trackId = id
                             screen.panel = Panel.MY_PLACES

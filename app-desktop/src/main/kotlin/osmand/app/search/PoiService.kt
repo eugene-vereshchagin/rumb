@@ -10,11 +10,18 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.hypot
 
-/** Набор типов мест для слоя «места на любом масштабе»: подпись, цвет значка, типы OsmAnd. Наборы — в data/places.json. */
-data class PoiPreset(val name: String, val titleKey: String, val color: Int, val subtypes: Set<String>) {
+/**
+ * Набор типов мест для слоя «места на любом масштабе»: подпись, цвет значка, типы OsmAnd. Наборы человека — в настройках
+ * ([osmand.app.AppSettings.placeSets]); пока он их не менял — начальные, из data/places.json. [name] — постоянный id,
+ * [title] — своё название, иначе строка интерфейса [titleKey].
+ */
+data class PoiPreset(val name: String, val titleKey: String?, val color: Int, val subtypes: Set<String>, val title: String? = null) {
+    fun title(t: osmand.app.i18n.Strings): String = title ?: titleKey?.let { t(it) } ?: name
+
     companion object {
         /** Места, не попавшие ни в один набор. */
         const val OTHER_COLOR = 0xFF546E7A.toInt()
+        /** Начальные наборы. */
         val entries: List<PoiPreset> get() = PlaceTypes.presets.map { it.first }
         /** Что включено сначала. */
         val DEFAULT: Set<PoiPreset> get() = PlaceTypes.presets.filter { it.second }.mapTo(LinkedHashSet()) { it.first }
@@ -43,7 +50,9 @@ class PoiService {
      * Места наборов [presets] и, если задан [allAtZoom] (масштаб карты), — места всех типов; их
      * прореживает поиск OsmAnd: не больше одного на клетку ~32 px, чтобы значки не слились.
      */
-    fun query(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double, presets: Set<PoiPreset>, maps: List<File>, limit: Int = 1500, allAtZoom: Int? = null) {
+    fun query(minLat: Double, minLon: Double, maxLat: Double, maxLon: Double, presets: Set<PoiPreset>, maps: List<File>, limit: Int = 1500, allAtZoom: Int? = null,
+              /** Все наборы человека — для цвета остальных мест. */
+              sets: List<PoiPreset> = PoiPreset.entries) {
         val my = gen.incrementAndGet()
         if (presets.isEmpty() && allAtZoom == null) { _state.value = PoiLayerState(); return }
         _state.value = _state.value.copy(busy = true)
@@ -54,7 +63,7 @@ class PoiService {
             if (mk != mapsKey) { f.setMaps(maps); mapsKey = mk }
             val bySub = HashMap<String, PoiPreset>()
             // выбранные наборы — целиком, не прореживая; цвет по набору есть и у остальных
-            val colors = if (allAtZoom != null) PoiPreset.entries else presets
+            val colors = if (allAtZoom != null) presets + sets else presets
             colors.forEach { p -> p.subtypes.forEach { bySub.putIfAbsent(it, p) } }
             val chosen = presets.flatMapTo(HashSet()) { it.subtypes }
             val r = runCatching {

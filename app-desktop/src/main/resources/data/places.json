@@ -1,5 +1,5 @@
 {
-  "about": "Наборы мест. types — типы мест OsmAnd. presets — «места на любом масштабе»; highlight — частое в «Подсветить места»; popular — кнопки пустого поиска; outer — понятия Викиданных и категории Викимапии для типа (нет — спрашиваем у них).",
+  "about": "Наборы мест. types — типы мест OsmAnd. presets — начальные наборы «мест на любом масштабе»: человек меняет их в настройках (places.sets); highlight — частое в «Подсветить места»; popular — кнопки пустого поиска; outer — понятия Викиданных и категории Викимапии для типа (нет — спрашиваем у них).",
   "presets": [
     {"name": "CAVES", "titleKey": "app_poi_caves", "color": "#5D4037", "types": ["cave_entrance"], "default": true},
     {"name": "WATER", "titleKey": "app_poi_water", "color": "#1E88E5", "types": ["drinking_water", "spring", "water_point", "water_well", "fountain"], "default": true},

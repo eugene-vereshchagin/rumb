@@ -41,7 +41,7 @@ import osmand.app.AppSettings
 import osmand.app.i18n.LocalStrings
 
 /** Переставить элемент списка на [d] позиций (−1 вверх, +1 вниз). */
-private fun <T> List<T>.moved(i: Int, d: Int): List<T> {
+internal fun <T> List<T>.moved(i: Int, d: Int): List<T> {
     val j = i + d
     if (j !in indices) return this
     return toMutableList().also { val x = it.removeAt(i); it.add(j, x) }
@@ -91,7 +91,7 @@ fun QuickBarEditor(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> U
             IconButton(onClick = { set { it.moved(i, 1) } }, enabled = i < items.lastIndex) { Icon(Icons.Filled.ArrowDownward, null, Modifier.size(18.dp)) }
             IconButton(onClick = { set { l -> l.filterIndexed { k, _ -> k != i } } }) { Icon(Icons.Filled.Close, t("shared_string_delete"), Modifier.size(18.dp)) }
         }
-        if (item is QuickGroup) GroupEditor(item, onChange = { f -> setGroup(i, f) })
+        if (item is QuickGroup) GroupEditor(item, s.placeSets, onChange = { f -> setGroup(i, f) })
     }
     if (items.isEmpty()) Text(t("app_qb_empty"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
 
@@ -107,7 +107,7 @@ fun QuickBarEditor(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> U
     }
     if (adding) {
         val onBar = items.filterIsInstance<QuickButton>().map { it.action }.toSet()
-        ActionChips(QuickAction.ALL.filter { it !in onBar }) { a -> set { it + QuickButton(a) } }
+        ActionChips(QuickAction.all(s.placeSets).filter { it !in onBar }) { a -> set { it + QuickButton(a) } }
     }
     TextButton(onClick = { set { QuickBarCodec.DEFAULT } }, modifier = Modifier.padding(start = 8.dp)) {
         Icon(Icons.Filled.Restore, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("app_qb_reset"))
@@ -117,7 +117,7 @@ fun QuickBarEditor(s: AppSettings, onChange: ((AppSettings) -> AppSettings) -> U
 /** Группа в редакторе: название, значок, её кнопки (порядок, удаление), добавить кнопку. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GroupEditor(g: QuickGroup, onChange: ((QuickGroup) -> QuickGroup) -> Unit) {
+private fun GroupEditor(g: QuickGroup, sets: List<osmand.app.search.PoiPreset>, onChange: ((QuickGroup) -> QuickGroup) -> Unit) {
     val t = LocalStrings.current
     Surface(Modifier.fillMaxWidth().padding(start = 40.dp, end = 12.dp, bottom = 6.dp), shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -147,7 +147,7 @@ private fun GroupEditor(g: QuickGroup, onChange: ((QuickGroup) -> QuickGroup) ->
             }
             var adding by remember { mutableStateOf(false) }
             TextButton(onClick = { adding = !adding }) { Icon(Icons.Filled.Add, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(t("app_qb_add_to_group")) }
-            if (adding) ActionChips(QuickAction.ALL.filter { it !in g.actions }) { a -> onChange { x -> x.copy(actions = x.actions + a) } }
+            if (adding) ActionChips(QuickAction.all(sets).filter { it !in g.actions }) { a -> onChange { x -> x.copy(actions = x.actions + a) } }
         }
     }
 }

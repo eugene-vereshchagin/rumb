@@ -288,6 +288,8 @@ data class AppSettings(
     /** Дополнять подсветку местами из Викимапии (нужен ключ). */
     val highlightWikimapia: Boolean = false,
     val poiLayer: Set<osmand.app.search.PoiPreset> = osmand.app.search.PoiPreset.DEFAULT,
+    /** Наборы мест, если человек их менял (одни на все профили); null — начальные. Менять — [osmand.app.search.withPlaceSets]. */
+    val ownPlaceSets: List<osmand.app.search.PoiPreset>? = null,
     /** Общие репозитории с друзьями. */
     val sharedRepos: List<osmand.app.places.SharedRepo> = emptyList(),
     /** client id OAuth-приложения GitHub для входа по коду (пусто — встроенный, если есть). */
@@ -321,6 +323,8 @@ data class AppSettings(
     /** Действующий масштаб: заданный или системный. */
     val effectiveScale: Float get() = if (uiScale > 0f) uiScale else UiScale.system
     fun shows(e: ScreenElement) = e !in hidden
+    /** Наборы мест этого человека по порядку. */
+    val placeSets: List<osmand.app.search.PoiPreset> get() = ownPlaceSets ?: osmand.app.search.PoiPreset.entries
 
     /** Все настройки плоско, как ключи файла (текущий профиль — без префикса). */
     fun flat(): Properties {
@@ -406,6 +410,7 @@ data class AppSettings(
         p["highlight.wikimapia"] = highlightWikimapia.toString()
         p["map.poi.layerOn"] = poiLayerOn.toString()
         p["map.poi.layer"] = poiLayer.joinToString(",") { it.name }
+        ownPlaceSets?.let { p["places.sets"] = osmand.app.search.PlaceSets.encode(it) }
         p["shared.repos"] = osmand.app.places.SharedRepo.encode(sharedRepos)
         p["rec.minInterval"] = record.minIntervalSec.toString()
         p["rec.minDistance"] = record.minDistance.toString()
@@ -531,6 +536,8 @@ data class AppSettings(
         /** Настройки из плоских ключей (текущий профиль — без префикса); чего нет — из [def]. */
         fun fromProperties(p: Properties, def: AppSettings): AppSettings {
             val initialMaps = def.mapsDir
+            val ownSets = p.getProperty("places.sets")?.let(osmand.app.search.PlaceSets::decode)
+            val sets = ownSets ?: osmand.app.search.PoiPreset.entries
             fun d(k: String) = p.getProperty(k)?.toDoubleOrNull()
             fun f(k: String) = p.getProperty(k)?.toFloatOrNull()
             fun b(k: String) = p.getProperty(k)?.toBoolean()
@@ -585,7 +592,7 @@ data class AppSettings(
                 zoomButtons = b("screen.zoomButtons") ?: true,
                 scaleBar = b("screen.scaleBar") ?: true,
                 centerMark = b("screen.centerMark") ?: false,
-                quickBar = p.getProperty("screen.quickBar")?.let { osmand.app.ui.QuickBarCodec.decode(it) }
+                quickBar = p.getProperty("screen.quickBar")?.let { osmand.app.ui.QuickBarCodec.decode(it, sets) }
                     // прежние закреплённые переключатели — кнопками
                     ?: p.getProperty("screen.quickPinned")?.split(',')
                         ?.mapNotNull { n -> osmand.app.ui.QuickToggle.entries.firstOrNull { it.name == n.trim() } }?.distinct()
@@ -652,8 +659,9 @@ data class AppSettings(
                 highlightWikidata = p.getProperty("highlight.wikidata")?.toBoolean() ?: false,
                 highlightWikimapia = p.getProperty("highlight.wikimapia")?.toBoolean() ?: false,
                 poiLayerOn = p.getProperty("map.anyZoom") != null && p.getProperty("map.poi.layerOn")?.toBoolean() ?: false,
-                poiLayer = (p.getProperty("map.poi.layer") ?: p.getProperty("poi.layer"))?.let { v -> v.split(',').mapNotNull { n -> osmand.app.search.PoiPreset.entries.firstOrNull { it.name == n } }.toSet() }
-                    ?: osmand.app.search.PoiPreset.DEFAULT,
+                poiLayer = (p.getProperty("map.poi.layer") ?: p.getProperty("poi.layer"))?.let { v -> v.split(',').mapNotNull { n -> sets.firstOrNull { it.name == n } }.toSet() }
+                    ?: osmand.app.search.PoiPreset.DEFAULT.mapNotNull { d -> sets.firstOrNull { it.name == d.name } }.toSet(),
+                ownPlaceSets = ownSets,
                 sharedRepos = osmand.app.places.SharedRepo.decode(p.getProperty("shared.repos")),
                 record = osmand.model.record.RecordConfig(
                     minIntervalSec = (p.getProperty("rec.minInterval")?.toIntOrNull() ?: 2).coerceIn(1, 60),
@@ -694,6 +702,13 @@ fun decodeLabelRules(s: String?): Map<String, MapLabels> = s.orEmpty().split(';'
 /** Подписи для места: правило страны (или её части) из [regionChain] — от мелкого к крупному. */
 fun AppSettings.labelsFor(regionChain: List<String>): MapLabels =
     if (!labelsByCountry) labels else regionChain.firstNotNullOfOrNull { labelRules[it] } ?: labels
+
+/** Отметить треки «глазом» — и включить сам слой, иначе отмеченное не появилось бы. */
+fun AppSettings.withTracksShown(ids: Collection<String>) = copy(visibleTracks = visibleTracks + ids, showTracks = true)
+fun AppSettings.withTracksShown(id: String) = withTracksShown(listOf(id))
+
+/** То же для папок точек. */
+fun AppSettings.withFoldersShown(ids: Collection<String>) = copy(hiddenGroups = hiddenGroups - ids.toSet(), showPoints = true)
 
 /** Параметры маршрута профиля [profile]. */
 fun AppSettings.routeParamsFor(profile: String): Set<String> =

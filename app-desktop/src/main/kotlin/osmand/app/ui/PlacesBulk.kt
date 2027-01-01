@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import osmand.app.withTracksShown
 import osmand.app.AppSettings
 import osmand.app.i18n.LocalStrings
 import osmand.app.i18n.Strings
@@ -291,8 +292,8 @@ internal fun TracksBulkBar(data: PlacesData, settings: AppSettings, sel: PlacesS
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (!sel.ignored) {
-                OutlinedButton(onClick = { onSettings { s -> s.copy(visibleTracks = s.visibleTracks + ids) } },
-                    enabled = ids.any { it !in settings.visibleTracks }) { Text(t("shared_string_show_on_map")) }
+                OutlinedButton(onClick = { onSettings { s -> s.withTracksShown(ids) } },
+                    enabled = !settings.showTracks || ids.any { it !in settings.visibleTracks }) { Text(t("shared_string_show_on_map")) }
                 OutlinedButton(onClick = { onSettings { s -> s.copy(visibleTracks = s.visibleTracks - ids) } },
                     enabled = ids.any { it in settings.visibleTracks }) { Text(t("app_eye_hide")) }
             }

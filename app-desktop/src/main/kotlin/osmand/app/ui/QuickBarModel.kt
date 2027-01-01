@@ -40,7 +40,7 @@ sealed class QuickAction(val id: String) {
 
     fun label(t: Strings): String = when (this) {
         is Toggle -> t(q.key)
-        is Poi -> t(p.titleKey)
+        is Poi -> p.title(t)
         is Look -> t(p.key)
         is Day -> t(d.titleKey)
     }
@@ -65,10 +65,11 @@ sealed class QuickAction(val id: String) {
     }
 
     companion object {
-        val ALL: List<QuickAction> = QuickToggle.entries.map { Toggle(it) } + PoiPreset.entries.map { Poi(it) } +
-            LookPreset.entries.map { Look(it) } + DayNight.entries.map { Day(it) }
-        private val byId = ALL.associateBy { it.id }
-        fun of(id: String): QuickAction? = byId[id.trim()]
+        private val FIXED: List<QuickAction> = QuickToggle.entries.map { Toggle(it) } + LookPreset.entries.map { Look(it) } + DayNight.entries.map { Day(it) }
+        private val byId = FIXED.associateBy { it.id }
+        /** Всё, что можно вынести кнопкой; [sets] — наборы мест человека. */
+        fun all(sets: List<PoiPreset>): List<QuickAction> = FIXED + sets.map { Poi(it) }
+        fun of(id: String, sets: List<PoiPreset>): QuickAction? = id.trim().let { i -> byId[i] ?: sets.firstOrNull { "poi:${it.name}" == i }?.let { Poi(it) } }
     }
 }
 
@@ -124,11 +125,11 @@ object QuickBarCodec {
         }
     }
 
-    fun decode(s: String): List<QuickItem> = s.split(';').mapNotNull { e ->
+    fun decode(s: String, sets: List<PoiPreset> = PoiPreset.entries): List<QuickItem> = s.split(';').mapNotNull { e ->
         if (e.startsWith("g|")) {
             val v = e.split('|', limit = 4)
             if (v.size < 4) null else QuickGroup(java.net.URLDecoder.decode(v[1], "UTF-8"), v[2],
-                v[3].split(',').mapNotNull { QuickAction.of(it) }.distinct())
-        } else QuickAction.of(e)?.let { QuickButton(it) }
+                v[3].split(',').mapNotNull { QuickAction.of(it, sets) }.distinct())
+        } else QuickAction.of(e, sets)?.let { QuickButton(it) }
     }
 }

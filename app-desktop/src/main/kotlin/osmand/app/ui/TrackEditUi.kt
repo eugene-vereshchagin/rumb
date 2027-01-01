@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import osmand.app.withTracksShown
 import osmand.app.AppSettings
 import osmand.app.i18n.LocalStrings
 import osmand.app.places.PlacesController
@@ -84,7 +85,7 @@ fun TrackEditSection(
     fun save(parts: List<Pair<String, TrackProfile>>, message: String) = scope.launch {
         val ids = places.saveEditedTracks(tr, parts, message)
         if (ids.isNotEmpty()) {
-            onSettings { it.copy(visibleTracks = it.visibleTracks + ids) }
+            onSettings { it.withTracksShown(ids) }
             done = t("app_track_edit_done", parts.joinToString(", ") { "«${it.first}»" })
             open = false
         }

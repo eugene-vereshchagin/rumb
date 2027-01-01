@@ -40,7 +40,8 @@ private val ALONG_WIDTH = listOf(200.0, 500.0, 1000.0, 3000.0)
 fun RouteAlongSection(plan: RoutePlanState, poi: PoiService, files: List<java.io.File>, map: osmand.app.MapController, s: AppSettings) {
     val t = LocalStrings.current
     val legsReady = plan.points.size >= 2 && plan.legs.isNotEmpty() && plan.legs.none { it == null }
-    var presets by remember { mutableStateOf(emptySet<PoiPreset>()) }
+    var chosen by remember { mutableStateOf(emptySet<String>()) }
+    val presets = remember(chosen, s.placeSets) { s.placeSets.filterTo(LinkedHashSet<PoiPreset>()) { it.name in chosen } }
     var width by remember { mutableStateOf(500.0) }
     var hits by remember { mutableStateOf<List<AlongHit>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
@@ -67,8 +68,8 @@ fun RouteAlongSection(plan: RoutePlanState, poi: PoiService, files: List<java.io
     SectionDivider()
     SectionTitle(t("app_along_title"))
     FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (p in PoiPreset.entries) FilterChip(selected = p in presets, onClick = { presets = if (p in presets) presets - p else presets + p },
-            label = { Text(t(p.titleKey)) })
+        for (p in s.placeSets) FilterChip(selected = p in presets, onClick = { chosen = if (p.name in chosen) chosen - p.name else chosen + p.name },
+            label = { Text(p.title(t)) })
     }
     if (presets.isEmpty()) return
     ChoiceRow(t("app_along_width"), ALONG_WIDTH.map { Choice(it, formatLength(t, it, s.units)) }, width) { width = it }

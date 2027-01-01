@@ -64,7 +64,9 @@ import osmand.app.layerCatalog
 import osmand.app.layerOn
 import osmand.app.secondMap
 import osmand.app.shownLayers
+import osmand.app.withFoldersShown
 import osmand.app.withLayer
+import osmand.app.withTracksShown
 import osmand.app.withOsmandMap
 import osmand.app.withSecondMap
 import osmand.app.toggleMap
@@ -87,7 +89,7 @@ internal fun LayerInfo.title(t: Strings) = name ?: t(nameKey!!)
  * Под заголовком свёрнутого раздела видно, что в нём включено.
  */
 @Composable
-fun LayersPanel(s: AppSettings, styles: MapStyles?, map: MapController, wikimapia: osmand.app.search.Wikimapia, own: List<osmand.app.InstalledMap>,
+fun LayersPanel(s: AppSettings, styles: MapStyles?, map: MapController, wikimapia: osmand.app.search.Wikimapia, own: List<osmand.app.InstalledMap>, data: osmand.app.places.PlacesData,
                 onChange: ((AppSettings) -> AppSettings) -> Unit, onOpen: (Panel) -> Unit) {
     val t = LocalStrings.current
     var adding by remember { mutableStateOf(false) }
@@ -107,12 +109,26 @@ fun LayersPanel(s: AppSettings, styles: MapStyles?, map: MapController, wikimapi
     fun props(l: List<StyleProperty>) = l.map { t.attrName(it) to it.isSet(s.styleValues) }
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        SectionTitle(t("app_layers_base"))
-        BaseMaps(s, catalog, onChange, onAdd = { adding = true }, onOpenFile = { opening = it })
-        LinkRow(t("app_on_style"), t("map_locale") + ": " + if (s.labelsByCountry) t("app_labels_by_country_short") else t.mapLanguageName(s.labels.locale)) { onOpen(Panel.CONFIGURE_MAP) }
-
+        val bases = listOf(t("app_layer_osmand") to (s.baseMap() == null)) + catalog.filter { it.kind == LayerKind.BASE }.map { it.title(t) to (s.baseMap()?.id == it.id) }
+        // название раздела — тоже среди искомого: поиск настроек ведёт к картам по нему
+        ExpandableGroup(t("app_layers_base"), bases.firstOrNull { it.second }?.first, names = listOf(t("app_layers_base"))) {
+            BaseMaps(s, catalog, onChange, onAdd = { adding = true }, onOpenFile = { opening = it })
+            LinkRow(t("app_on_style"), t("map_locale") + ": " + if (s.labelsByCountry) t("app_labels_by_country_short") else t.mapLanguageName(s.labels.locale)) { onOpen(Panel.CONFIGURE_MAP) }
+        }
+        val lines = catalog.filter { it.kind == LayerKind.LINES }
+        Group(t(MapGroup.OVER.titleKey), listOf(t(PageRow.SECOND_MAP.key) to (s.secondMap() != null)) + lines.map { it.title(t) to s.layerOn(it.id) }) {
+            SecondMap(s, catalog, onChange)
+            for (l in lines) {
+                LayerSwitch(s, l, onChange)
+                if (l.id == "wikimapia" && s.layerOn(l.id)) WikimapiaKey(s, wikimapia, onChange)
+            }
+        }
         Group(t(MapGroup.OWN.titleKey), toggles(MapGroup.OWN), open = true) {
-            Toggle(QuickToggle.MY_POINTS)
+            val folders = data.groups.filter { !it.deleted }.map { it.id }
+            val seen = folders.count { it !in s.hiddenGroups }
+            Toggle(QuickToggle.MY_POINTS, if (folders.isEmpty()) null else t("app_own_folders_n", seen, folders.size))
+            if (folders.isNotEmpty()) AllOrNone(showAll = seen < folders.size || !s.showPoints, hideAll = seen > 0,
+                onShow = { onChange { it.withFoldersShown(folders) } }, onHide = { onChange { it.copy(hiddenGroups = it.hiddenGroups + folders) } })
             if (s.showPoints) {
                 FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (st in osmand.model.PointStatus.entries) FilterChip(st in s.pointStatuses, onClick = {
@@ -121,7 +137,12 @@ fun LayersPanel(s: AppSettings, styles: MapStyles?, map: MapController, wikimapi
                 }
                 Toggle(QuickToggle.MY_NAMES, t("app_point_names_descr"))
             }
-            Toggle(QuickToggle.MY_TRACKS, t("app_show_tracks_descr"))
+            val tracks = data.tracks.map { it.id }
+            val marked = tracks.count { it in s.visibleTracks }
+            Toggle(QuickToggle.MY_TRACKS, if (tracks.isEmpty()) t("app_show_tracks_descr") else if (marked == 0) t("app_own_tracks_none") else t("app_own_tracks_n", marked, tracks.size))
+            if (tracks.isNotEmpty()) AllOrNone(showAll = marked < tracks.size || !s.showTracks, hideAll = marked > 0,
+                onShow = { onChange { it.withTracksShown(tracks) } }, onHide = { onChange { it.copy(visibleTracks = it.visibleTracks - tracks.toSet()) } })
+            LinkRow(t("app_own_pick"), t("app_own_pick_descr")) { onOpen(Panel.MY_PLACES) }
             LinkRow(t("app_cfg_points"), t("app_menu_cfg_points_hint")) { onOpen(Panel.POINTS_SETTINGS) }
         }
         Group(t(MapGroup.PLACES.titleKey), toggles(MapGroup.PLACES), open = true) {
@@ -135,11 +156,12 @@ fun LayersPanel(s: AppSettings, styles: MapStyles?, map: MapController, wikimapi
             Toggle(QuickToggle.ANY_ZOOM_POI, t("app_on_any_zoom_descr"))
             Text(t(PageRow.PLACES_ANY_ZOOM.key), Modifier.anchored(t(PageRow.PLACES_ANY_ZOOM.key)).padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyLarge)
             FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (p in osmand.app.search.PoiPreset.entries) QuickAction.Poi(p).let { a ->
-                    FilterChip(a.isOn(s), onClick = { onChange { a.click(it) } }, label = { Text(t(p.titleKey)) },
+                for (p in s.placeSets) QuickAction.Poi(p).let { a ->
+                    FilterChip(a.isOn(s), onClick = { onChange { a.click(it) } }, label = { Text(p.title(t)) },
                         leadingIcon = { Box(Modifier.size(10.dp).background(Color(p.color), CircleShape)) })
                 }
             }
+            PlaceSetsEditor(s, onChange)
             LinkRow(t("app_highlight"), t("app_menu_highlight_hint")) { onOpen(Panel.HIGHLIGHT) }
         }
         val terrain = catalog.filter { it.kind == LayerKind.TERRAIN }
@@ -156,14 +178,6 @@ fun LayersPanel(s: AppSettings, styles: MapStyles?, map: MapController, wikimapi
         }
         if (def != null) styleProps(def, MapGroup.TRAILS).let { l ->
             if (l.isNotEmpty()) Group(t(MapGroup.TRAILS.titleKey), props(l)) { l.forEach { p -> PropertyRow(t, def, p, s.styleValues, ::setStyle) } }
-        }
-        val lines = catalog.filter { it.kind == LayerKind.LINES }
-        Group(t(MapGroup.OVER.titleKey), listOf(t(PageRow.SECOND_MAP.key) to (s.secondMap() != null)) + lines.map { it.title(t) to s.layerOn(it.id) }) {
-            SecondMap(s, catalog, onChange)
-            for (l in lines) {
-                LayerSwitch(s, l, onChange)
-                if (l.id == "wikimapia" && s.layerOn(l.id)) WikimapiaKey(s, wikimapia, onChange)
-            }
         }
         if (own.isNotEmpty()) own.distinctBy { it.folder }.let { l ->
             Group(t("app_layers_own"), l.map { it.title to (it.folder !in s.mapsOff) }, open = true) {
@@ -194,6 +208,16 @@ fun LayersPanel(s: AppSettings, styles: MapStyles?, map: MapController, wikimapi
         opening = null
         onChange { it.withNewLayer { id -> CustomLayer(id, name, "", spec) } }
     } }
+}
+
+/** «Показать все» и «Скрыть все» под переключателем слоя: меняют отметки-«глаза» в «Точках и треках». */
+@Composable
+private fun AllOrNone(showAll: Boolean, hideAll: Boolean, onShow: () -> Unit, onHide: () -> Unit) {
+    val t = LocalStrings.current
+    Row(Modifier.padding(horizontal = 8.dp)) {
+        TextButton(onClick = onShow, enabled = showAll) { Text(t("app_own_show_all")) }
+        TextButton(onClick = onHide, enabled = hideAll) { Text(t("app_own_hide_all")) }
+    }
 }
 
 private fun AppSettings.withNewLayer(make: (String) -> CustomLayer): AppSettings {

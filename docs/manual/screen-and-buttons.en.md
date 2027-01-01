@@ -16,7 +16,7 @@ The round button at the top (Ctrl+L) opens the {ui:app_layers} page: [all the to
 
 - {ui:app_quick_map_poi} — places from the downloaded maps with their labels: turn it off and they are gone from the map.
 - {ui:app_quick_any_zoom_poi} — everything switched on stays visible when zoomed out: your points and the places from the maps (thinned out so the icons don't merge).
-- {ui:app_poi_layer_title} — separate buttons by type: water, fuel, lodging.
+- {ui:app_poi_layer_title} — separate buttons by type: water, fuel, lodging. The sets themselves are edited on the {ui:app_layers} page, {ui:app_place_sets_edit}: name, color, place types, order; {ui:app_place_sets_new} and {ui:app_place_sets_standard} are there too. All profiles share the same sets, and they are kept on this computer.
 
 To edit: {ui:shared_string_settings} → {ui:app_cfg_screen} → {ui:app_qb_title} — order, removing, {ui:app_qb_to_group}, a group's name and icon, {ui:app_qb_reset}. Each profile has its own bar.
 

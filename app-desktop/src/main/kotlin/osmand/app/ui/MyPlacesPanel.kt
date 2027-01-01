@@ -23,6 +23,8 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import osmand.app.withTracksShown
+import osmand.app.withFoldersShown
 import osmand.app.GeoBounds
 import kotlin.coroutines.resume
 import androidx.compose.foundation.background
@@ -548,6 +550,7 @@ private fun PointsList(
         if (ids.all { byId[it]?.groupId == gid }) return null
         return DropFolder(gid, data.groupById[gid]?.name ?: t("app_no_group"))
     }
+    if (!settings.showPoints && !sel.ignored) LayerOffRow(t("app_own_points_off")) { onSettings { it.copy(showPoints = true) } }
     DragList(drag, sel.pointsScroll, Modifier.weight(1f),
         // отмеченная строка тащит всех отмеченных, прочая — себя; чужие точки не тащатся
         pick = { key -> if (sel.flat || sel.byTags || key !in byId) emptySet() else
@@ -607,7 +610,7 @@ private fun PointsList(
                         onToggle = { if (key in sel.openGroups) sel.openGroups.remove(key) else sel.openGroups.add(key) },
                         ids = ids, checked = sel.checked, onChecked = { sel.checked = it },
                         // глазок папки — и для всех вложенных
-                        eye = eye.takeIf { !sel.ignored }, onEye = { onSettings { s -> s.copy(hiddenGroups = if (eye == Eye.ALL) s.hiddenGroups + groups else s.hiddenGroups - groups) } },
+                        eye = eye.takeIf { !sel.ignored }, onEye = { onSettings { s -> if (eye == Eye.ALL) s.copy(hiddenGroups = s.hiddenGroups + groups) else s.withFoldersShown(groups) } },
                         onEdit = if (g != null && g.from == null) ({ sel.editGroup = g }) else null,
                         menu = { listOfNotNull(
                             if (g != null && g.from == null) RowAction(t("app_folder_edit"), Icons.Filled.Edit) { sel.editGroup = g } else null,
@@ -703,17 +706,17 @@ private fun TracksList(
     val byId = data.tracks.associateBy { it.id }
     val row: @Composable (Track, Boolean) -> Unit = { tr, flat ->
         TrackRow(tr, settings, sel, t, flat, onVisible = {
-            onSettings { s -> s.copy(visibleTracks = if (tr.id in s.visibleTracks) s.visibleTracks - tr.id else s.visibleTracks + tr.id) }
+            onSettings { s -> if (tr.id in s.visibleTracks) s.copy(visibleTracks = s.visibleTracks - tr.id) else s.withTracksShown(tr.id) }
         }, onShow = {
             // «Игнора» на карте нет — там щелчок сразу открывает карточку
             if (sel.ignored) sel.trackId = tr.id else {
                 sel.focus = tr.id
-                if (tr.id !in settings.visibleTracks) onSettings { s -> s.copy(visibleTracks = s.visibleTracks + tr.id) }
+                onSettings { s -> s.withTracksShown(tr.id) }
                 map.showTrack(tr)
             }
         }, menu = { listOfNotNull(
             if (sel.ignored) null else RowAction(t("app_fit_track"), Icons.Filled.ZoomOutMap) {
-                sel.focus = tr.id; onSettings { s -> s.copy(visibleTracks = s.visibleTracks + tr.id) }; map.showTrack(tr) },
+                sel.focus = tr.id; onSettings { s -> s.withTracksShown(tr.id) }; map.showTrack(tr) },
             RowAction(t("shared_string_edit"), Icons.Filled.Edit) { sel.trackId = tr.id },
             RowAction(t("app_track_look"), Icons.Filled.Palette) { sel.ask = ListAsk("look", setOf(tr.id)) },
             if (osmand.app.places.SharedIds.repo(tr.id) == null) RowAction(t("app_to_group"), Icons.Filled.Folder) { sel.ask = ListAsk("folder", setOf(tr.id)) } else null,
@@ -734,6 +737,7 @@ private fun TracksList(
         return DropFolder(f, f.ifEmpty { t("app_root_folder") })
     }
     Column(Modifier.fillMaxSize()) {
+    if (!settings.showTracks && !sel.ignored) LayerOffRow(t("app_own_tracks_off")) { onSettings { it.copy(showTracks = true) } }
     DragList(drag, sel.tracksScroll, Modifier.weight(1f),
         pick = { key -> if (sel.flat || key !in byId) emptySet() else
             (if (key in sel.checkedTracks) sel.checkedTracks else setOf(key.toString())).filterTo(HashSet()) { it in byId && osmand.app.places.SharedIds.repo(it) == null } },
@@ -761,7 +765,7 @@ private fun TracksList(
                         ids = ids, checked = sel.checkedTracks, onChecked = { sel.checkedTracks = it }, drop = drag.over(folder),
                         // показать или скрыть всю папку (то, что видно в списке)
                         eye = if (sel.ignored || list.isEmpty()) null else Eye.of(shown, list.size),
-                        onEye = { onSettings { s -> s.copy(visibleTracks = if (shown == list.size) s.visibleTracks - ids.toSet() else s.visibleTracks + ids) } },
+                        onEye = { onSettings { s -> if (shown == list.size) s.copy(visibleTracks = s.visibleTracks - ids.toSet()) else s.withTracksShown(ids) } },
                         onEdit = if (own) ({ edit = folder }) else null,
                         menu = { listOfNotNull(
                             if (list.isNotEmpty()) RowAction(t("app_folder_tracks_look"), Icons.Filled.Palette) { sel.ask = ListAsk("look", ids.toSet()) } else null,
@@ -1150,7 +1154,7 @@ private fun TrackCard(
             Hint(t("app_export_gpx")) { IconButton(onClick = { scope.launch { exported = exportTracks(places, listOf(tr), t)?.text } }) { Icon(Icons.Filled.FileUpload, t("app_export_gpx")) } }
             Hint(t("app_fit_track")) {
                 IconButton(onClick = {
-                    if (!visible) onSettings { s -> s.copy(visibleTracks = s.visibleTracks + tr.id) }
+                    onSettings { s -> s.withTracksShown(tr.id) }
                     fit()
                 }) { Icon(Icons.Filled.ZoomOutMap, null) }
             }
@@ -1158,7 +1162,7 @@ private fun TrackCard(
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             exported?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
             SwitchRow(t("shared_string_show_on_map"), checked = visible) { v ->
-                onSettings { s -> s.copy(visibleTracks = if (v) s.visibleTracks + tr.id else s.visibleTracks - tr.id) }
+                onSettings { s -> if (v) s.withTracksShown(tr.id) else s.copy(visibleTracks = s.visibleTracks - tr.id) }
                 if (v) fit()
             }
             if (tr.kind == TrackKind.PLAN && tr.stats.routePoints >= 2) androidx.compose.material3.FilledTonalButton(onClick = { onEditPlan(tr) },
@@ -1348,3 +1352,11 @@ private fun TagFilterChip(sel: PlacesSelection, tags: List<Pair<String, Int>>) {
         confirmButton = { TextButton(onClick = { open = false }) { Text(t("shared_string_close")) } },
         dismissButton = { if (chosen.isNotEmpty()) TextButton(onClick = { sel.tags = emptySet() }) { Text(t("shared_string_clear")) } })
 }
+
+/** Слой выключен целиком: «глаза» в списке есть, а на карте ничего — сказать и дать включить. */
+@Composable
+private fun LayerOffRow(text: String, onTurnOn: () -> Unit) =
+    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+        TextButton(onClick = onTurnOn) { Text(tr("app_own_turn_on")) }
+    }
